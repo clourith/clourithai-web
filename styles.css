@@ -62,3 +62,151 @@
     padding-right: 65px;
   }
 }
+
+/* ===== CLOURITHAI: DISEÑO ADAPTABLE A TODAS LAS PANTALLAS ===== */
+
+/* Pantallas grandes y panorámicas */
+@media (min-width: 1600px) {
+  .content-grid {
+    max-width: none;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 22%);
+    gap: clamp(25px, 2vw, 45px);
+  }
+
+  .main-area {
+    padding-left: clamp(30px, 3vw, 70px);
+    padding-right: clamp(30px, 3vw, 70px);
+  }
+
+  .sidebar {
+    width: clamp(248px, 15vw, 320px);
+  }
+
+  .chat-body {
+    min-height: clamp(280px, 25vh, 480px);
+    padding: clamp(22px, 2vw, 38px);
+  }
+
+  .message-content {
+    font-size: clamp(12px, .75vw, 16px);
+  }
+
+  .panel-card {
+    padding: clamp(16px, 1.2vw, 25px);
+  }
+
+  .welcome-orb {
+    transform: scale(1.2);
+  }
+}
+
+/* Portátiles y escritorio */
+@media (min-width: 851px) and (max-width: 1599px) {
+  .content-grid {
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr) 278px;
+  }
+}
+
+/* Tablets */
+@media (max-width: 850px) {
+  .sidebar {
+    width: 68px;
+  }
+
+  .main-area {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .content-grid {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+  }
+
+  .right-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Móviles */
+@media (max-width: 560px) {
+  .app-shell {
+    min-width: 0;
+  }
+
+  .sidebar {
+    width: 55px;
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+
+  .main-area {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .content-grid {
+    padding-top: 16px;
+    gap: 18px;
+  }
+
+  .welcome-row {
+    min-height: 95px;
+  }
+
+  .feature-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .feature {
+    padding: 10px;
+  }
+
+  .right-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chat-top {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .model-select {
+    max-width: 125px;
+    overflow: hidden;
+  }
+
+  .composer {
+    margin-left: 8px;
+    margin-right: 8px;
+  }
+
+  .composer-hint {
+    display: none;
+  }
+
+  .suggestions {
+    grid-template-columns: 1fr;
+    margin-left: 0;
+  }
+
+  .suggestion:not(:first-child) {
+    display: none;
+  }
+}
+
+/* Evita desbordamientos en cualquier dispositivo */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.app-shell,
+.main-area,
+.workspace,
+.content-grid {
+  min-width: 0;
+}
