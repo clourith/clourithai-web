@@ -210,3 +210,149 @@ body {
 .content-grid {
   min-width: 0;
 }
+
+/* ===== CLOURITHAI: MEJORA DE LEGIBILIDAD ===== */
+
+body {
+  font-size: 16px;
+}
+
+.sidebar {
+  font-size: 15px;
+}
+
+.brand b {
+  font-size: 22px;
+}
+
+.nav-item,
+.history-item {
+  font-size: 14px;
+}
+
+.nav-label,
+.breadcrumb {
+  font-size: 12px;
+}
+
+.new-chat {
+  font-size: 15px;
+}
+
+.user-card b {
+  font-size: 13px;
+}
+
+.user-card small {
+  font-size: 12px;
+}
+
+h1 {
+  font-size: clamp(32px, 3vw, 46px);
+}
+
+.subtitle {
+  font-size: 15px;
+}
+
+.eyebrow {
+  font-size: 11px;
+}
+
+.feature b {
+  font-size: 13px;
+}
+
+.feature small {
+  font-size: 11px;
+}
+
+.section-heading h2 {
+  font-size: 20px;
+}
+
+.section-heading p {
+  font-size: 12px;
+}
+
+.chat-top {
+  min-height: 65px;
+}
+
+.assistant-identity b {
+  font-size: 14px;
+}
+
+.assistant-identity small {
+  font-size: 11px;
+}
+
+.message-content {
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.message-time {
+  font-size: 11px;
+}
+
+.suggestion b {
+  font-size: 12px;
+}
+
+.suggestion small {
+  font-size: 10px;
+}
+
+.composer input {
+  font-size: 14px;
+}
+
+.panel-title h3 {
+  font-size: 15px;
+}
+
+.model-row b,
+.tool-row b {
+  font-size: 12px;
+}
+
+.model-row small,
+.tool-row small {
+  font-size: 10px;
+}
+
+.privacy-card b {
+  font-size: 12px;
+}
+
+.privacy-card p {
+  font-size: 11px;
+}
+
+footer {
+  font-size: 11px;
+}
+
+@media (max-width: 560px) {
+  body {
+    font-size: 15px;
+  }
+
+  h1 {
+    font-size: 29px;
+  }
+
+  .feature b {
+    font-size: 12px;
+  }
+
+  .message-content {
+    font-size: 14px;
+  }
+
+  .panel-title h3 {
+    font-size: 14px;
+  }
+}
+
