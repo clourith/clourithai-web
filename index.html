@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080b18">
+  <title>ClourithAI — Tu IA, sin límites</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="ClourithAI inicio">
+        <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+        <span><b>Clourith<span>AI</span></b><small>Tu IA, sin límites</small></span>
+      </a>
+      <button class="new-chat" id="newChat"><span>＋</span> Nueva conversación</button>
+      <div class="nav-label">ESPACIO DE TRABAJO</div>
+      <nav class="main-nav">
+        <a class="nav-item active" href="#"><span class="nav-icon">⌂</span> Inicio</a>
+        <a class="nav-item" href="#"><span class="nav-icon">◉</span> Chat IA</a>
+        <a class="nav-item" href="#"><span class="nav-icon">◇</span> Modelos</a>
+        <a class="nav-item" href="#"><span class="nav-icon">✧</span> Agentes</a>
+        <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
+        <a class="nav-item" href="#"><span class="nav-icon">⟳</span> Automatizaciones</a>
+      </nav>
+      <div class="nav-label history-label">RECIENTES</div>
+      <div class="history">
+        <button class="history-item">Ideas para mi proyecto</button>
+        <button class="history-item">Resumen de documentos</button>
+        <button class="history-item">Ayuda con código</button>
+      </div>
+      <div class="sidebar-bottom">
+        <a class="nav-item" href="#"><span class="nav-icon">⚙</span> Configuración</a>
+        <div class="user-card"><div class="avatar">C</div><div><b>ClourithAI</b><small>Espacio personal</small></div><span class="dots">•••</span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb">Espacio de trabajo <span>/</span> <b>Inicio</b></div>
+        <div class="top-actions"><span class="secure"><i></i> Entorno privado</span><button class="icon-button" aria-label="Notificaciones">♧</button><div class="mini-avatar">C</div></div>
+      </header>
+
+      <div class="content-grid">
+        <section class="workspace">
+          <div class="welcome-row">
+            <div>
+              <div class="eyebrow"><span class="spark">✦</span> TU CENTRO DE INTELIGENCIA</div>
+              <h1>¿Qué vamos a crear <span>hoy?</span></h1>
+              <p class="subtitle">Pregunta, crea, automatiza y convierte tus ideas en realidad.</p>
+            </div>
+            <div class="welcome-orb"><div class="orb-core">✧</div><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-dot"></div></div>
+          </div>
+
+          <div class="feature-strip">
+            <div class="feature"><span class="feature-icon blue">✧</span><div><b>IA avanzada</b><small>Modelos locales</small></div></div>
+            <div class="feature"><span class="feature-icon violet">⌁</span><div><b>Privacidad</b><small>Tus datos contigo</small></div></div>
+            <div class="feature"><span class="feature-icon cyan">⟳</span><div><b>Automatización</b><small>Flujos inteligentes</small></div></div>
+          </div>
+
+          <div class="section-heading"><div><h2>Asistente IA</h2><p>Tu espacio para pensar, crear y resolver.</p></div><span class="live-pill"><i></i> LISTO PARA CONECTAR</span></div>
+          <section class="chat-card">
+            <div class="chat-top"><div class="assistant-identity"><div class="assistant-icon">✧</div><div><b>ClourithAI</b><small>Asistente inteligente</small></div></div><div class="model-select"><span class="status-dot"></span> qwen2.5:3b <span>⌄</span></div></div>
+            <div class="chat-body" id="chatBody">
+              <div class="assistant-message">
+                <div class="message-avatar">✧</div>
+                <div class="message-content"><b>¡Hola! Soy ClourithAI.</b><p>Estoy aquí para ayudarte a explorar ideas, analizar información, crear contenido y mucho más. ¿Por dónde empezamos?</p><span class="message-time">Ahora</span></div>
+              </div>
+              <div class="suggestions">
+                <button class="suggestion" data-prompt="Ayúdame a desarrollar una idea"><span>✦</span><b>Explorar ideas</b><small>Dar forma a un proyecto</small></button>
+                <button class="suggestion" data-prompt="Ayúdame a analizar un documento"><span>▤</span><b>Analizar documentos</b><small>Extraer lo importante</small></button>
+                <button class="suggestion" data-prompt="Ayúdame a crear código"><span>⌘</span><b>Generar código</b><small>Construir algo nuevo</small></button>
+              </div>
+            </div>
+            <form class="composer" id="chatForm">
+              <button type="button" class="attach" title="Adjuntar (próximamente)">＋</button>
+              <input id="chatInput" autocomplete="off" placeholder="Escribe tu mensaje..." aria-label="Escribe tu mensaje">
+              <span class="composer-hint">Intro ↵</span>
+              <button class="send-button" type="submit" aria-label="Enviar">➤</button>
+            </form>
+            <div class="chat-disclaimer">La conexión del chat con tu modelo local se activará en la siguiente fase.</div>
+          </section>
+        </section>
+
+        <aside class="right-panel">
+          <div class="panel-card models-card">
+            <div class="panel-title"><h3>Modelos IA</h3><a href="#">Ver todos</a></div>
+            <div class="model-row"><span class="model-symbol qwen">Q</span><div><b>Qwen 2.5 · 3B</b><small>Modelo local</small></div><span class="running">Activo</span></div>
+            <div class="model-row muted"><span class="model-symbol">L</span><div><b>Llama</b><small>Disponible al instalar</small></div><span class="pending">Pendiente</span></div>
+            <div class="model-row muted"><span class="model-symbol">M</span><div><b>Mistral</b><small>Disponible al instalar</small></div><span class="pending">Pendiente</span></div>
+          </div>
+          <div class="panel-card tools-card">
+            <div class="panel-title"><h3>Herramientas</h3><span class="tiny-count">03</span></div>
+            <a class="tool-row" href="#"><span class="tool-icon purple">✧</span><span><b>Agentes IA</b><small>Asistentes especializados</small></span><span class="chevron">›</span></a>
+            <a class="tool-row" href="#"><span class="tool-icon blue">⟳</span><span><b>n8n Automatizaciones</b><small>Flujos conectados</small></span><span class="chevron">›</span></a>
+            <a class="tool-row" href="#"><span class="tool-icon cyan">▤</span><span><b>Gestión de archivos</b><small>Documentos y recursos</small></span><span class="chevron">›</span></a>
+          </div>
+          <div class="privacy-card"><div class="privacy-icon">◈</div><div><b>Tu espacio, tus reglas</b><p>ClourithAI prioriza el uso de modelos alojados en tu propio servidor.</p><span><i></i> Infraestructura privada</span></div></div>
+        </aside>
+      </div>
+      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
