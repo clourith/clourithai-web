@@ -356,3 +356,335 @@ footer {
   }
 }
 
+
+/* ===== CLOURITHAI: ESCALA VISUAL MEJORADA ===== */
+
+/* Navegación */
+.sidebar {
+  width: 265px;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+}
+
+.brand b {
+  font-size: 23px;
+}
+
+.nav-item {
+  min-height: 46px;
+  font-size: 14px;
+  gap: 14px;
+}
+
+.nav-icon {
+  width: 22px;
+  font-size: 21px;
+}
+
+.new-chat {
+  height: 49px;
+  font-size: 15px;
+}
+
+.new-chat span {
+  font-size: 23px;
+}
+
+/* Cabecera y bienvenida */
+.topbar {
+  height: 76px;
+}
+
+.icon-button {
+  font-size: 21px;
+}
+
+h1 {
+  font-size: clamp(34px, 3vw, 46px);
+}
+
+.subtitle {
+  font-size: 15px;
+}
+
+.welcome-orb {
+  transform: scale(1.25);
+}
+
+/* Tarjetas de características */
+.feature {
+  min-height: 76px;
+  padding: 16px;
+  gap: 13px;
+}
+
+.feature-icon {
+  width: 39px;
+  height: 39px;
+  font-size: 21px;
+}
+
+.feature b {
+  font-size: 13px;
+}
+
+.feature small {
+  font-size: 11px;
+}
+
+/* Chat */
+.chat-top {
+  min-height: 68px;
+  padding-left: 21px;
+  padding-right: 21px;
+}
+
+.assistant-icon {
+  width: 38px;
+  height: 38px;
+  font-size: 20px;
+}
+
+.assistant-identity b {
+  font-size: 14px;
+}
+
+.model-select {
+  padding: 10px 12px;
+  font-size: 11px;
+}
+
+.chat-body {
+  padding: 28px;
+  min-height: 320px;
+}
+
+.message-avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+}
+
+.message-content {
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.suggestion {
+  padding: 15px;
+  min-height: 85px;
+}
+
+.suggestion span {
+  font-size: 19px;
+}
+
+.suggestion b {
+  font-size: 12px;
+}
+
+.suggestion small {
+  font-size: 10px;
+}
+
+/* Caja de escritura y botones */
+.composer {
+  height: 58px;
+  margin: 0 18px 12px;
+  padding: 0 12px;
+  gap: 12px;
+}
+
+.composer input {
+  font-size: 14px;
+}
+
+.attach {
+  font-size: 26px;
+}
+
+.send-button {
+  width: 39px;
+  height: 39px;
+  font-size: 18px;
+  border-radius: 9px;
+}
+
+/* Panel lateral */
+.panel-card {
+  padding: 20px;
+}
+
+.panel-title h3 {
+  font-size: 15px;
+}
+
+.model-row {
+  padding: 12px 0;
+  gap: 12px;
+}
+
+.model-symbol,
+.tool-icon {
+  width: 35px;
+  height: 35px;
+  font-size: 17px;
+}
+
+.model-row b,
+.tool-row b {
+  font-size: 12px;
+}
+
+.model-row small,
+.tool-row small {
+  font-size: 10px;
+}
+
+.tool-row {
+  padding: 12px 0;
+}
+
+.privacy-card {
+  padding: 17px;
+}
+
+.privacy-icon {
+  width: 35px;
+  height: 35px;
+  font-size: 17px;
+}
+
+/* Botones y zonas táctiles en móviles */
+@media (max-width: 850px) {
+  .nav-item {
+    min-height: 46px;
+  }
+
+  .main-area {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
+
+@media (max-width: 560px) {
+  .sidebar {
+    width: 58px;
+  }
+
+  .main-area {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .chat-body {
+    padding: 19px 13px;
+    min-height: 250px;
+  }
+
+  .composer {
+    margin-left: 8px;
+    margin-right: 8px;
+  }
+
+  .feature {
+    min-height: 65px;
+  }
+
+  .right-panel {
+    gap: 12px;
+  }
+
+  .welcome-orb {
+    display: none;
+  }
+}
+
+/* ===== CLOURITHAI: FONDO CON LUCES ANIMADAS ===== */
+
+body {
+  position: relative;
+  isolation: isolate;
+  background-color: #080b18;
+}
+
+/* Luz azul ambiental */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -35%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 20% 30%,
+      rgba(36, 105, 255, .24), transparent 35%),
+    radial-gradient(ellipse at 75% 25%,
+      rgba(135, 65, 255, .22), transparent 38%),
+    radial-gradient(ellipse at 55% 85%,
+      rgba(30, 180, 230, .13), transparent 35%);
+  filter: blur(55px);
+  animation: ambientLights 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Destellos violetas y azules */
+body::after {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 15% 75%,
+      rgba(65, 120, 255, .16), transparent 20%),
+    radial-gradient(circle at 85% 65%,
+      rgba(155, 80, 255, .16), transparent 23%);
+  filter: blur(45px);
+  animation: floatingGlow 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Mantiene la interfaz por encima de las luces */
+.app-shell {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes ambientLights {
+  0% {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(3%, 2%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-1%, 4%, 0) scale(1.03);
+  }
+}
+
+@keyframes floatingGlow {
+  0% {
+    transform: translate3d(3%, -2%, 0);
+    opacity: .55;
+  }
+  50% {
+    transform: translate3d(-3%, 3%, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(2%, -3%, 0);
+    opacity: .7;
+  }
+}
+
+/* Accesibilidad: reducir movimiento si el dispositivo lo solicita */
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
+  }
+}
+
