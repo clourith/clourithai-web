@@ -688,3 +688,92 @@ body::after {
   }
 }
 
+/* ===== CLOURITHAI: BRILLO NEÓN Y EFECTOS ===== */
+
+/* Chat protagonista */
+.chat-card {
+  position: relative;
+  border-color: rgba(91, 135, 255, .42);
+  box-shadow:
+    0 0 18px rgba(54, 111, 255, .12),
+    0 0 45px rgba(125, 75, 255, .10),
+    0 18px 55px rgba(0, 0, 0, .35);
+  transition: box-shadow .35s ease, border-color .35s ease;
+}
+
+.chat-card:hover {
+  border-color: rgba(120, 151, 255, .7);
+  box-shadow:
+    0 0 25px rgba(54, 111, 255, .2),
+    0 0 65px rgba(125, 75, 255, .16),
+    0 18px 55px rgba(0, 0, 0, .35);
+}
+
+/* Brillo sutil en las tarjetas */
+.panel-card,
+.feature,
+.suggestion {
+  transition:
+    border-color .3s ease,
+    box-shadow .3s ease,
+    transform .3s ease;
+}
+
+.panel-card:hover,
+.feature:hover,
+.suggestion:hover {
+  border-color: rgba(112, 142, 255, .48);
+  box-shadow: 0 0 22px rgba(79, 111, 255, .12);
+}
+
+/* Botones con resplandor */
+.new-chat,
+.send-button {
+  transition: filter .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+
+.new-chat:hover,
+.send-button:hover {
+  filter: brightness(1.2);
+  box-shadow: 0 0 22px rgba(86, 119, 255, .4);
+  transform: translateY(-1px);
+}
+
+/* Brillo en los iconos */
+.brand-mark,
+.assistant-icon {
+  box-shadow:
+    0 0 15px rgba(73, 125, 255, .35),
+    0 0 30px rgba(143, 82, 255, .2);
+}
+
+/* Movimiento suave del núcleo luminoso */
+.orb-core {
+  animation: corePulse 4s ease-in-out infinite;
+}
+
+@keyframes corePulse {
+  0%, 100% {
+    box-shadow: 0 0 25px #667bff77, 0 0 50px #6948d733;
+  }
+  50% {
+    box-shadow: 0 0 42px #667bffbb, 0 0 80px #6948d766;
+  }
+}
+
+/* Accesibilidad */
+@media (prefers-reduced-motion: reduce) {
+  .orb-core {
+    animation: none;
+  }
+
+  .chat-card,
+  .panel-card,
+  .feature,
+  .suggestion,
+  .new-chat,
+  .send-button {
+    transition: none;
+  }
+}
+
