@@ -2411,3 +2411,21 @@ footer span {
     line-height: 1.5;
     tab-size: 4;
 }
+
+
+.workspace-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+}
+.workspace-preview-header h4 { margin: 0; }
+.workspace-preview {
+    display: block;
+    width: 100%;
+    min-height: 360px;
+    border: 1px solid var(--border, rgba(255,255,255,.14));
+    border-radius: 10px;
+    background: white;
+}
