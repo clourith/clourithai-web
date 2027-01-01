@@ -727,6 +727,26 @@ def test_cancel_queued_run_prevents_worker_dispatch(monkeypatch, tmp_path):
                 row = await db.get(AutomationRun, "00000000-0000-0000-0000-00000000ca11")
                 assert row.status == "cancelled"
         asyncio.run(verify())
+
+        async def create_dispatched():
+            async with sessions() as db:
+                db.add(AutomationRun(
+                    id="00000000-0000-0000-0000-00000000ca12",
+                    template_id="template-cancel", user_id="user-cancel",
+                    idempotency_key="cancel-dispatched-0001", input_json="{}", status="dispatching",
+                ))
+                await db.commit()
+        asyncio.run(create_dispatched())
+        dispatched = TestClient(core.app).post(
+            "/api/v1/automations/runs/00000000-0000-0000-0000-00000000ca12/cancel"
+        )
+        assert dispatched.status_code == 409, dispatched.text
+
+        async def verify_dispatched():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "00000000-0000-0000-0000-00000000ca12")
+                assert row.status == "dispatching"
+        asyncio.run(verify_dispatched())
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
