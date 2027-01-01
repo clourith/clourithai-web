@@ -117,6 +117,11 @@ class MemoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
+
 async def require_api_token(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -166,11 +171,6 @@ async def require_api_token(
         ).hexdigest()
         if not hmac.compare_digest(signature, expected_signature):
             raise HTTPException(status_code=403, detail="CSRF validation failed")
-
-
-async def get_db():
-    async with SessionLocal() as session:
-        yield session
 
 
 @app.get("/healthz")
