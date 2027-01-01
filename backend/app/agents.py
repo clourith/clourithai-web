@@ -403,6 +403,38 @@ def normalize_osv_batch_results(
     return findings, complete
 
 
+async def fetch_bounded_osv_batch(
+    client: httpx.AsyncClient, queries: list[dict[str, Any]],
+    max_response_bytes: int = 2_000_000,
+) -> tuple[int, Any | None]:
+    """Fetch OSV JSON with a hard streamed response-size limit."""
+    async with client.stream(
+        "POST", "https://api.osv.dev/v1/querybatch",
+        json={"queries": queries},
+        headers={"Content-Type": "application/json"},
+    ) as response:
+        if response.status_code != 200:
+            return response.status_code, None
+        content_length = response.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_response_bytes:
+                    return response.status_code, None
+            except ValueError:
+                return response.status_code, None
+        chunks: list[bytes] = []
+        received = 0
+        async for chunk in response.aiter_bytes():
+            received += len(chunk)
+            if received > max_response_bytes:
+                return response.status_code, None
+            chunks.append(chunk)
+        try:
+            return response.status_code, json.loads(b"".join(chunks))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return response.status_code, None
+
+
 def decode_github_file_content(payload: Any, max_bytes: int) -> bytes | None:
     """Decode bounded GitHub Contents API base64 without accepting malformed input."""
     if not isinstance(payload, dict) or payload.get("encoding") != "base64":
@@ -785,15 +817,10 @@ async def scan_agent_locked_dependencies(
                 "version": item["version"],
             } for item in items]
             async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
-                osv_response = await client.post(
-                    "https://api.osv.dev/v1/querybatch",
-                    json={"queries": queries},
-                    headers={"Content-Type": "application/json"},
-                )
-            if osv_response.status_code != 200:
+                osv_status, payload = await fetch_bounded_osv_batch(client, queries)
+            if osv_status != 200 or payload is None:
                 scan_status = "unavailable"
             else:
-                payload = osv_response.json()
                 osv_results, batch_complete = normalize_osv_batch_results(items, payload)
                 if not batch_complete:
                     scan_status = "partial"
