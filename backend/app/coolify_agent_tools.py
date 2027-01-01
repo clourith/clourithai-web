@@ -96,8 +96,6 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
-]
-
     {
         "type": "function",
         "function": {
@@ -126,6 +124,8 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+]
+
 _TOOL_RESOURCES = {
     "coolify_list_applications": "applications",
     "coolify_list_services": "services",
