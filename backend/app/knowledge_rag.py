@@ -16,6 +16,7 @@ from app.config import settings
 from app.db import Base, FileTextChunk, User
 
 from app.files import get_db, knowledge_router
+from app.model_manager import read_bounded_ollama_json
 
 
 EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
@@ -69,24 +70,26 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[list[float]]:
     base_url = settings.ollama_base_url.rstrip("/")
-    response = await client.post(
+    async with client.stream(
+        "POST",
         f"{base_url}/api/embed",
         json={"model": EMBEDDING_MODEL, "input": inputs, "keep_alive": "30s"},
-    )
-    if response.status_code == 404:
-        # Compatibility with older Ollama releases that expose /api/embeddings.
-        vectors = []
-        for value in inputs:
-            legacy = await client.post(
-                f"{base_url}/api/embeddings",
-                json={"model": EMBEDDING_MODEL, "prompt": value, "keep_alive": "30s"},
-            )
-            legacy.raise_for_status()
-            vector = legacy.json().get("embedding")
-            vectors.append(_validated_vector(vector))
-        return vectors
-    response.raise_for_status()
-    payload = response.json()
+    ) as response:
+        if response.status_code == 404:
+            # Compatibility with older Ollama releases that expose /api/embeddings.
+            vectors = []
+            for value in inputs:
+                async with client.stream(
+                    "POST",
+                    f"{base_url}/api/embeddings",
+                    json={"model": EMBEDDING_MODEL, "prompt": value, "keep_alive": "30s"},
+                ) as legacy:
+                    legacy.raise_for_status()
+                    payload = await read_bounded_ollama_json(legacy, max_bytes=1_000_000)
+                vectors.append(_validated_vector(payload.get("embedding")))
+            return vectors
+        response.raise_for_status()
+        payload = await read_bounded_ollama_json(response, max_bytes=8_000_000)
     vectors = payload.get("embeddings")
     if not isinstance(vectors, list) or len(vectors) != len(inputs):
         raise ValueError("Ollama returned an unexpected embedding response")
@@ -98,11 +101,15 @@ async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[li
 
 
 async def _require_embedding_model(client: httpx.AsyncClient) -> None:
-    response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-    response.raise_for_status()
+    async with client.stream("GET", f"{settings.ollama_base_url.rstrip('/')}/api/tags") as response:
+        response.raise_for_status()
+        payload = await read_bounded_ollama_json(response, max_bytes=1_000_000)
+    models = payload.get("models")
+    if not isinstance(models, list) or len(models) > 5_000:
+        raise HTTPException(status_code=502, detail="El catálogo local de modelos no es válido.")
     installed = {
-        item.get("name") for item in response.json().get("models", [])
-        if isinstance(item, dict)
+        item.get("name") for item in models
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
     }
     if EMBEDDING_MODEL not in installed and f"{EMBEDDING_MODEL}:latest" not in installed:
         raise HTTPException(
