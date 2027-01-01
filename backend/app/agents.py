@@ -199,8 +199,8 @@ def parse_locked_dependencies(
         payload = json.loads(raw_text)
         if not isinstance(payload, dict):
             return []
-        packages = payload.get("packages", {})
-        if isinstance(packages, dict):
+        packages = payload.get("packages")
+        if isinstance(packages, dict) and packages:
             for package_path, details in packages.items():
                 if len(dependencies) >= limit:
                     break
