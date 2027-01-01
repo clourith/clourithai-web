@@ -22,6 +22,7 @@ def test_login_session_csrf_and_logout(monkeypatch):
     monkeypatch.setattr(core, "engine", test_engine)
     monkeypatch.setattr(core, "SessionLocal", test_sessions)
     monkeypatch.setattr(core.settings, "api_token", "service-secret")
+    monkeypatch.setattr(core.settings, "bootstrap_admin_username", "admin")
     monkeypatch.setattr(core.settings, "admin_password_hash", PasswordHasher().hash("test-password"))
     monkeypatch.setattr(core.settings, "auth_pepper", "test-pepper")
     monkeypatch.setattr(core.settings, "environment", "development")
@@ -36,6 +37,8 @@ def test_login_session_csrf_and_logout(monkeypatch):
 
     core.app.dependency_overrides[core.get_db] = override_get_db
     from app.auth import get_auth_db
+    import app.auth as auth_module
+    monkeypatch.setattr(auth_module, "SessionLocal", test_sessions)
     core.app.dependency_overrides[get_auth_db] = override_auth_db
 
     try:
@@ -43,10 +46,10 @@ def test_login_session_csrf_and_logout(monkeypatch):
             denied = client.get("/api/v1/models")
             assert denied.status_code == 401
 
-            failed = client.post("/api/v1/auth/login", json={"password": "wrong"})
+            failed = client.post("/api/v1/auth/login", json={"username": "admin", "password": "wrong"})
             assert failed.status_code == 401
 
-            logged_in = client.post("/api/v1/auth/login", json={"password": "test-password"})
+            logged_in = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
             assert logged_in.status_code == 200
             csrf = logged_in.json()["csrf_token"]
             assert "clourithai_session" in client.cookies
