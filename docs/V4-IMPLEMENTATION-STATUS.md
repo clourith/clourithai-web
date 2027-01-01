@@ -20,11 +20,11 @@
 | Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
-| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |\n| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
+| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
+| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
 ## Especificado, pero todavía no implementado
 
-| Multi-Agent Collaboration Engine | Especificación de arquitectura, modos de colaboración, debate, verificación, límites de recursos, privacidad y fases de implementación | Orquestador multi-modelo, workers, UI y pruebas aún pendientes |
 
 - Interfaz de login, administración de usuarios y permisos.
 - UI de Projects/Tasks, Kanban, calendario y panel de actividad.
@@ -61,7 +61,8 @@
 - La ejecución `53085188244` pasó backend tests y migraciones tras reparar los fallos anteriores.
 - La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
-- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.\n- Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
+- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.
+- Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
 
