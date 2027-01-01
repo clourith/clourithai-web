@@ -65,8 +65,18 @@ async def healthz():
 async def transcribe(request: Request):
     if len(SHARED_SECRET) < 32:
         raise HTTPException(status_code=503, detail="Voice worker authentication is not configured")
-    raw = await request.body()
-    if not raw or len(raw) > MAX_AUDIO_BYTES:
+    # Read incrementally so an oversized request cannot be fully buffered in RAM
+    # before the configured audio limit is enforced.
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Audio is empty or exceeds the configured limit")
+        if chunk:
+            chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
         raise HTTPException(status_code=413, detail="Audio is empty or exceeds the configured limit")
     timestamp = request.headers.get("X-ClourithAI-Timestamp", "")
     signature = request.headers.get("X-ClourithAI-Signature", "")
