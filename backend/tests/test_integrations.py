@@ -402,3 +402,31 @@ def test_github_branch_helper_resolves_base_and_creates_branch(monkeypatch):
         asyncio.run(integrations.github_create_branch(
             "ghp-secret", "acme/demo", "../escape", "main"
         ))
+
+
+
+def test_github_pull_request_rejects_unsafe_repository_and_branch_refs(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    async def unexpected_client(*args, **kwargs):
+        raise AssertionError("Invalid pull request input must be rejected before network access")
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", unexpected_client)
+    payload = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Review changes", head="../escape",
+        base="main", confirm=True,
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", payload))
+    assert error.value.status_code == 422
+
+    valid_branch_payload = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Review changes", head="contributor:feature/new-ui",
+        base="main", confirm=True,
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(integrations.github_create_pull_request(
+            "ghp-secret", "https://evil.example/acme", valid_branch_payload
+        ))
+    assert error.value.status_code == 422
