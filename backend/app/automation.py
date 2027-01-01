@@ -130,6 +130,8 @@ def run_out(row: AutomationRun) -> dict:
         "id": row.id, "template_id": row.template_id, "task_run_id": row.task_run_id, "status": row.status,
         "input": json.loads(row.input_json or "{}"),
         "response_summary": row.response_summary, "error_code": row.error_code,
+        "progress_stage": row.progress_stage, "progress_percent": row.progress_percent,
+        "progress_sequence": row.progress_sequence,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "started_at": row.started_at.isoformat() if row.started_at else None,
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
@@ -250,6 +252,58 @@ class AutomationCallback(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AutomationProgress(BaseModel):
+    stage: str = Field(min_length=1, max_length=80, pattern=r"^[\\w .:/-]{1,80}$")
+    percent: int | None = Field(default=None, ge=0, le=100)
+    sequence: int = Field(ge=1, le=2_147_483_647)
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/api/v1/automation-progress/{run_id}")
+async def automation_progress(
+    run_id: UUID,
+    payload: AutomationProgress,
+    x_clourithai_timestamp: str = Header(alias="X-ClourithAI-Timestamp"),
+    x_clourithai_signature: str = Header(alias="X-ClourithAI-Signature"),
+    db: AsyncSession = Depends(get_db),
+):
+    if len(settings.automation_webhook_secret.strip()) < 32:
+        raise HTTPException(status_code=503, detail="Automation callback is not configured")
+    try:
+        timestamp_value = int(x_clourithai_timestamp)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid progress signature")
+    now_epoch = int(datetime.now(timezone.utc).timestamp())
+    if abs(now_epoch - timestamp_value) > 300:
+        raise HTTPException(status_code=401, detail="Expired progress signature")
+    raw = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    signed = f"{x_clourithai_timestamp}.{run_id}.{digest}".encode("utf-8")
+    expected = hmac.new(settings.automation_webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_clourithai_signature):
+        raise HTTPException(status_code=401, detail="Invalid progress signature")
+
+    row = (await db.execute(
+        select(AutomationRun).where(AutomationRun.id == str(run_id)).with_for_update()
+    )).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Automation run not found")
+    if row.status != "running":
+        raise HTTPException(status_code=409, detail="Automation run is not awaiting progress")
+    if payload.sequence <= row.progress_sequence:
+        raise HTTPException(status_code=409, detail="Progress sequence must increase")
+    if (payload.percent is not None and row.progress_percent is not None
+            and payload.percent < row.progress_percent):
+        raise HTTPException(status_code=409, detail="Progress percentage cannot move backwards")
+    row.progress_stage = payload.stage.strip()
+    row.progress_percent = payload.percent if payload.percent is not None else row.progress_percent
+    row.progress_sequence = payload.sequence
+    row.response_summary = row.progress_stage
+    await db.commit()
+    await db.refresh(row)
+    return run_out(row)
+
+
 @router.post("/api/v1/automation-callback/{run_id}")
 async def automation_callback(
     run_id: UUID,
@@ -289,6 +343,8 @@ async def automation_callback(
     now = datetime.now(timezone.utc)
     row.status = payload.status
     row.response_summary = payload.summary.strip() or None
+    if payload.status == "succeeded":
+        row.progress_percent = 100
     row.error_code = payload.error_code if payload.status == "failed" else None
     row.finished_at = now
     db.add(UserNotification(
