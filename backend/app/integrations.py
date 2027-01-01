@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,14 @@ GITHUB_HEADERS = {
 class GitHubConnectRequest(BaseModel):
     credential_id: UUID
     label: str = Field(min_length=1, max_length=120)
+
+    @field_validator("label")
+    @classmethod
+    def non_blank_label(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Connection label cannot be blank")
+        return value
 
 
 class GitHubBranchCreate(BaseModel):
