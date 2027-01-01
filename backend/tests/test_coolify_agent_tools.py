@@ -121,3 +121,14 @@ def test_read_tool_bounds_large_coolify_lists(monkeypatch):
     assert result["returned"] == 100
     assert len(result["items"]) == 100
     assert result["truncated"] is True
+
+def test_invalid_tool_names_are_rejected_safely():
+    admin = SimpleNamespace(role="admin")
+
+    async def run():
+        for invalid_name in (None, "", [], {}):
+            with pytest.raises(HTTPException) as exc:
+                await coolify_agent_tools.execute_tool(invalid_name, {}, admin)
+            assert exc.value.status_code == 400
+
+    asyncio.run(run())
