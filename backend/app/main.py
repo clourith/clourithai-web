@@ -810,6 +810,11 @@ from app.agents import router as agents_router
 app.include_router(agents_router, dependencies=[Depends(require_api_token)])
 
 
+# Multi-Agent Collaboration: local models collaborate sequentially to protect VPS memory.
+from app.collaboration import router as collaboration_router
+app.include_router(collaboration_router)
+
+
 # Integration Hub: user-owned external connections; GitHub starts read-only.
 from app.integrations import router as integrations_router
 app.include_router(integrations_router)
