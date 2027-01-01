@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import os
@@ -79,21 +80,25 @@ async def transcribe(request: Request):
         with tempfile.NamedTemporaryFile(prefix="clourith-voice-", suffix="." + extension, delete=False) as audio:
             audio.write(raw)
             temp_path = audio.name
-        model = await __import__("asyncio").to_thread(_get_model)
-        segments, info = await __import__("asyncio").to_thread(
-            lambda: model.transcribe(
+        def run_transcription():
+            model = _get_model()
+            segments, info = model.transcribe(
                 temp_path,
                 language=None if language == "auto" else language,
                 beam_size=1,
                 vad_filter=True,
                 condition_on_previous_text=False,
             )
-        )
-        text = " ".join(segment.text.strip() for segment in segments if segment.text.strip()).strip()
+            transcript = " ".join(
+                segment.text.strip() for segment in segments if segment.text.strip()
+            ).strip()
+            return transcript, getattr(info, "language", None), getattr(info, "duration", None)
+
+        text, detected_language, duration = await asyncio.to_thread(run_transcription)
         return {
             "text": text,
-            "language": getattr(info, "language", None),
-            "duration_seconds": getattr(info, "duration", None),
+            "language": detected_language,
+            "duration_seconds": duration,
             "model": MODEL_SIZE,
             "processing": "local_cpu",
             "audio_retained": False,
