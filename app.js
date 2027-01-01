@@ -717,12 +717,16 @@ async function reviewAgentRepository(repository) {
                 '&commit_sha=' + encodeURIComponent(pin)
             );
         }
-        const vulnerabilitySummary = securityScan?.vulnerable_packages?.length
-            ? securityScan.vulnerable_packages.map(item =>
-                item.name + '@' + item.version + ': ' +
-                item.vulnerabilities.map(vulnerability => vulnerability.id).join(', ')
-            ).join('\\n')
-            : 'No se han devuelto paquetes vulnerables en las versiones consultadas.';
+        const vulnerabilitySummary = securityScan?.scan_status !== 'completed'
+            ? 'La consulta de vulnerabilidades no está disponible; no se puede interpretar como resultado limpio.'
+            : securityScan?.vulnerable_packages?.length
+                ? securityScan.vulnerable_packages.map(item =>
+                    item.name + '@' + item.version + ': ' +
+                    item.vulnerabilities.map(vulnerability => vulnerability.id).join(', ')
+                ).join('\\n')
+                : (securityScan?.dependency_count
+                    ? 'Sin avisos OSV devueltos para las versiones exactas consultadas.'
+                    : 'No se detectaron versiones exactas compatibles en los lockfiles admitidos.');
         window.alert(
             'Revisión preliminar de ' + repository +
             '\\nEstado: ' + report.review_status +
