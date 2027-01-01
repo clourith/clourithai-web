@@ -280,3 +280,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Devuelve avisos cuando hay duplicados exactos, observaciones pendientes o diversidad de fuentes baja.
 - El informe no marca hechos como verdaderos, no resuelve contradicciones semánticas y no promociona automáticamente observaciones a memoria. La revisión humana continúa siendo obligatoria.
 - La ruta está protegida para administrador y cuenta con pruebas de duplicados y cobertura de revisión.
+
+- La vista de Administración incluye ahora un listado de ejecuciones de aprendizaje y una acción para consultar el informe de calidad y sus avisos. La interfaz no marca ni aprueba conocimiento automáticamente.
