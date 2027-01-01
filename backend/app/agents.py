@@ -709,26 +709,36 @@ async def scan_agent_source_code(
                     skipped += 1
                     continue
                 candidates.append(path)
-            if len(candidates) > 100:
-                skipped += len(candidates) - 100
-                candidates = candidates[:100]
-            for path in candidates:
-                if total_bytes >= 4_000_000:
-                    skipped += 1
-                    continue
-                content_response = await client.get(
-                    f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
-                    params={"ref": sha},
-                )
+            if len(candidates) > 20:
+                skipped += len(candidates) - 20
+                candidates = candidates[:20]
+
+            semaphore = asyncio.Semaphore(5)
+
+            async def fetch_source(path: str) -> bytes | None:
+                async with semaphore:
+                    content_response = await client.get(
+                        f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
+                        params={"ref": sha},
+                    )
                 if content_response.status_code != 200:
-                    skipped += 1
-                    continue
+                    return None
                 content_payload = content_response.json()
                 if content_payload.get("encoding") != "base64" or not isinstance(content_payload.get("content"), str):
+                    return None
+                raw_content = base64.b64decode(content_payload["content"], validate=False)
+                return raw_content if len(raw_content) <= 256_000 else None
+
+            fetched = await asyncio.gather(
+                *(fetch_source(path) for path in candidates),
+                return_exceptions=True,
+            )
+            for path, result in zip(candidates, fetched):
+                if isinstance(result, BaseException) or result is None:
                     skipped += 1
                     continue
-                raw = base64.b64decode(content_payload["content"], validate=False)
-                if len(raw) > 256_000 or total_bytes + len(raw) > 4_000_000:
+                raw = result
+                if total_bytes + len(raw) > 4_000_000:
                     skipped += 1
                     continue
                 total_bytes += len(raw)
