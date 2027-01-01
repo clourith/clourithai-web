@@ -1086,6 +1086,30 @@ async function loadIntegrationWorkspace() {
     }
 }
 
+async function githubOperationHeaders(operation, connectionId, payload) {
+    const canonicalPayload = { ...payload };
+    delete canonicalPayload.confirm;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(canonicalPayload)));
+    const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    const storageKey = 'clourithai_github_operation_' + operation + '_' + connectionId;
+    let previous = null;
+    try { previous = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch (_) {}
+    const key = previous?.fingerprint === fingerprint && previous?.key
+        ? previous.key
+        : crypto.randomUUID();
+    try { sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key })); } catch (_) {}
+    return { 'Idempotency-Key': key, 'X-ClourithAI-Operation-Storage-Key': storageKey };
+}
+
+function clearGithubOperationKey(headers) {
+    const storageKey = headers?.['X-ClourithAI-Operation-Storage-Key'];
+    if (!storageKey) return;
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+        if (saved?.key === headers['Idempotency-Key']) sessionStorage.removeItem(storageKey);
+    } catch (_) {}
+}
+
 async function connectGithubCredential(credentialId, label) {
     const feedback = document.getElementById('githubConnectFeedback');
     try {
@@ -1112,10 +1136,14 @@ async function createGithubBranch(connectionId, repository) {
     );
     if (!approved) return;
     try {
+        const payload = { repository, branch: branchName.trim(), base: base.trim(), confirm: true };
+        const operationHeaders = await githubOperationHeaders('branch.create', connectionId, payload);
         const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/branches', {
             method: 'POST',
-            body: JSON.stringify({ repository, branch: branchName.trim(), base: base.trim(), confirm: true })
+            headers: operationHeaders,
+            body: JSON.stringify(payload)
         });
+        clearGithubOperationKey(operationHeaders);
         window.alert('Rama creada: ' + result.branch + '\\nCommit base: ' + result.sha);
     } catch (error) {
         window.alert('No se pudo crear la rama: ' + error.message);
@@ -1137,10 +1165,14 @@ async function createGithubPullRequest(connectionId, repository) {
     );
     if (!approved) return;
     try {
+        const payload = { repository, title: title.trim(), head: head.trim(), base: base.trim(), body, confirm: true };
+        const operationHeaders = await githubOperationHeaders('pull_request.create', connectionId, payload);
         const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/pull-requests', {
             method: 'POST',
-            body: JSON.stringify({ repository, title: title.trim(), head: head.trim(), base: base.trim(), body, confirm: true })
+            headers: operationHeaders,
+            body: JSON.stringify(payload)
         });
+        clearGithubOperationKey(operationHeaders);
         window.alert('Pull request creado: #' + result.number + '\\n' + result.url);
     } catch (error) {
         window.alert('No se pudo crear el pull request: ' + error.message);
@@ -1168,13 +1200,17 @@ async function commitGithubFile(connectionId, repository) {
     );
     if (!approved) return;
     try {
+        const payload = {
+            repository, path: path.trim(), content, message: message.trim(),
+            branch: branch.trim(), confirm: true
+        };
+        const operationHeaders = await githubOperationHeaders('file.commit', connectionId, payload);
         const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/files', {
             method: 'POST',
-            body: JSON.stringify({
-                repository, path: path.trim(), content, message: message.trim(),
-                branch: branch.trim(), confirm: true
-            })
+            headers: operationHeaders,
+            body: JSON.stringify(payload)
         });
+        clearGithubOperationKey(operationHeaders);
         window.alert('Commit creado: ' + result.commit_sha + '\\n' + result.commit_url);
     } catch (error) {
         window.alert('No se pudo crear el commit: ' + error.message);
