@@ -170,3 +170,16 @@ write but before the local success transaction commits leaves an
 must inspect GitHub and reconcile the external state. The local database and
 GitHub REST API do not share an atomic transaction; this mechanism prevents
 blind duplicate replays but does not claim distributed exactly-once execution.
+
+
+## 11. Agent Hub dependency inspection resource limits
+
+The Agent Hub security inventory is a read-only inspection feature. It never executes repository code, package lifecycle scripts, workflows or installers. The current v4-architecture implementation applies these explicit bounds:
+
+- GitHub recursive tree JSON is streamed and capped at 8,000,000 decompressed bytes before JSON parsing; the parsed tree is additionally limited to 50,000 entries. Truncated GitHub trees are rejected rather than treated as complete.
+- At most eight supported lockfiles are inspected per repository revision. Each lockfile is limited to 1,000,000 decoded bytes, and lockfile parsing is capped at 5,000 exact dependencies per file.
+- At most 200 exact dependency versions are sent to OSV in one batch. The OSV response is streamed and capped at 2,000,000 decompressed bytes; malformed, oversized or incomplete responses are never reported as a clean scan.
+- OSV vulnerability records require a valid non-empty identifier. Invalid records, malformed aliases, truncated vulnerability lists and missing batch results mark the scan partial. The UI displays findings from partial results and explicitly warns that additional findings may be missing.
+- These limits are availability safeguards, not proof of package safety. The report covers only exact versions found in supported lockfiles and is not a full dependency graph, malware scan, license review or installation approval.
+
+The corresponding regression tests cover lazy lockfile iteration, malformed OSV records, bounded OSV response parsing, and bounded GitHub tree JSON parsing. The last two tests must be confirmed by completed successful GitHub Actions runs before this section is considered CI-verified.
