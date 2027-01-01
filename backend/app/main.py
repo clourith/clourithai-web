@@ -12,7 +12,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,21 +22,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-    app_name: str = "ClourithAI Core API"
-    environment: str = "development"
-    api_token: str = ""
-    ollama_base_url: str = "http://ollama-api:11434"
-    ollama_model: str = "qwen2.5:3b"
-    allowed_origins: str = "https://app.clourithai.es"
-    request_timeout_seconds: float = 120.0
-    database_url: str = "sqlite+aiosqlite:///./clourithai.db"
-    conversation_context_messages: int = 20
-
-
-settings = Settings()
 engine, SessionLocal = make_database(settings.database_url)
 
 
