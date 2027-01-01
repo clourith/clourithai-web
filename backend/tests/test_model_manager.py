@@ -456,3 +456,30 @@ def test_huggingface_catalog_reader_enforces_response_and_structure_budgets():
             )
 
     asyncio.run(run_checks())
+
+
+def test_ollama_progress_events_are_bounded_across_chunks():
+    import asyncio
+    import httpx
+    import pytest
+    import app.model_manager as manager
+
+    async def run_checks():
+        class ChunkStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"status":"pulling'
+                yield b'"}\n{"status":"done"}\n'
+
+        response = httpx.Response(200, stream=ChunkStream())
+        lines = [line async for line in manager.iter_bounded_ollama_events(response, max_line_bytes=64)]
+        assert lines == [b'{"status":"pulling"}', b'{"status":"done"}']
+
+        class OversizedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"x" * 65
+
+        oversized = httpx.Response(200, stream=OversizedStream())
+        with pytest.raises(ValueError):
+            _ = [line async for line in manager.iter_bounded_ollama_events(oversized, max_line_bytes=64)]
+
+    asyncio.run(run_checks())
