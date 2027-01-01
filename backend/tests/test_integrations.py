@@ -35,7 +35,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                 ModelAccessGrant(user_id="user-a", resource_type="provider",
                                  resource_id="github", allowed=True),
                 UserApiCredential(
-                    id="credential-a", user_id="user-a", provider="github", label="Personal GitHub",
+                    id="00000000-0000-0000-0000-0000000000aa", user_id="user-a", provider="github", label="Personal GitHub",
                     encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode(),
                     nonce=base64.urlsafe_b64encode(nonce).decode(), key_version="v1",
                     masked_suffix=token[-4:], is_active=True,
@@ -78,7 +78,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
     try:
         client = TestClient(core.app)
         connected = client.post("/api/v1/integrations/github/connect",
-                                json={"credential_id": "credential-a", "label": "Mi GitHub"})
+                                json={"credential_id": "00000000-0000-0000-0000-0000000000aa", "label": "Mi GitHub"})
         assert connected.status_code == 201, connected.text
         result = connected.json()
         assert result["external_username"] == "alice-gh"
@@ -109,7 +109,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
             async with sessions() as db:
                 row = await db.get(IntegrationConnection, connection_id)
                 assert row.status == "revoked"
-                credential = await db.get(UserApiCredential, "credential-a")
+                credential = await db.get(UserApiCredential, "00000000-0000-0000-0000-0000000000aa")
                 assert token not in credential.encrypted_secret
 
         asyncio.run(verify_persisted())
