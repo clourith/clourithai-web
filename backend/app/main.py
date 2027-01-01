@@ -16,13 +16,11 @@ from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, make_database
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, engine, SessionLocal
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
 
-
-engine, SessionLocal = make_database(settings.database_url)
 
 
 @asynccontextmanager
@@ -31,6 +29,8 @@ async def lifespan(_: FastAPI):
     if settings.environment.lower() == "development":
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
+    from app.model_manager import recover_interrupted_pull_jobs
+    await recover_interrupted_pull_jobs()
     yield
     await engine.dispose()
 
