@@ -29,8 +29,8 @@ def _validated_vector(value: object) -> list[float]:
     if not isinstance(value, list) or not value or len(value) > MAX_EMBEDDING_DIMENSIONS:
         raise ValueError("Ollama returned an invalid embedding shape")
     vector = [float(item) for item in value]
-    if not all(math.isfinite(item) for item in vector):
-        raise ValueError("Ollama returned a non-finite embedding value")
+    if not all(math.isfinite(item) and abs(item) <= 1_000_000 for item in vector):
+        raise ValueError("Ollama returned an invalid embedding value")
     return vector
 
 # Register the table in SQLAlchemy metadata as well as in Alembic so local
@@ -63,7 +63,8 @@ def _cosine(left: list[float], right: list[float]) -> float:
     right_norm = math.sqrt(sum(b * b for b in right))
     if not left_norm or not right_norm:
         return -1.0
-    return dot / (left_norm * right_norm)
+    similarity = dot / (left_norm * right_norm)
+    return similarity if math.isfinite(similarity) else -1.0
 
 
 async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[list[float]]:
