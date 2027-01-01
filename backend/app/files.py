@@ -58,7 +58,7 @@ def _extract_document_text(filename: str, data: bytes) -> str:
             pages.append(page.extract_text() or "")
             if sum(len(item) for item in pages) >= MAX_INDEX_BYTES:
                 break
-        return "\\n\\n".join(pages)[:MAX_INDEX_BYTES]
+        return "\n\n".join(pages)[:MAX_INDEX_BYTES]
     if extension == ".docx":
         with ZipFile(BytesIO(data)) as archive:
             entries = archive.infolist()
@@ -69,7 +69,7 @@ def _extract_document_text(filename: str, data: bytes) -> str:
         for table in document.tables:
             for row in table.rows:
                 parts.append(" | ".join(cell.text for cell in row.cells))
-        return "\\n".join(parts)[:MAX_INDEX_BYTES]
+        return "\n".join(parts)[:MAX_INDEX_BYTES]
     return data[:MAX_INDEX_BYTES].decode("utf-8", errors="replace")
 
 
@@ -79,7 +79,7 @@ def _text_chunks(filename: str, data: bytes) -> list[str]:
         return []
     try:
         extracted = _extract_document_text(filename, data)
-    except (BadZipFile, ValueError, OSError, Exception):
+    except Exception:
         return []
     text = extracted.replace(chr(0), "").strip()
     if not text:
