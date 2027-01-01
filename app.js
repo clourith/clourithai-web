@@ -1695,6 +1695,46 @@ async function loadProjects() {
     }
 }
 
+async function loadProjectEvents() {
+    if (!selectedProjectId) return;
+    const container = document.getElementById('projectEvents');
+    if (!container) return;
+    try {
+        const data = await apiRequest('/api/v1/projects/' + encodeURIComponent(selectedProjectId) + '/events?limit=50');
+        container.replaceChildren();
+        const labels = {
+            'project.created': 'Proyecto creado',
+            'project.updated': 'Proyecto actualizado',
+            'project.archived': 'Proyecto archivado',
+            'task.created': 'Tarea creada',
+            'task.updated': 'Tarea actualizada',
+            'task.cancelled': 'Tarea cancelada',
+            'workspace.file.created': 'Archivo creado',
+            'workspace.file.updated': 'Archivo editado',
+            'workspace.file.deleted': 'Archivo eliminado',
+            'workspace.archive.imported': 'ZIP importado'
+        };
+        if (!data.events?.length) {
+            addEmptyState(container, 'Todavía no hay actividad registrada.');
+            return;
+        }
+        data.events.forEach(item => {
+            const row = document.createElement('article');
+            row.className = 'project-event-row';
+            const title = document.createElement('b');
+            title.textContent = labels[item.event_type] || item.event_type;
+            const meta = document.createElement('small');
+            const detail = item.details?.path ? ' · ' + item.details.path :
+                item.details?.file_count ? ' · ' + item.details.file_count + ' archivos' : '';
+            meta.textContent = (item.created_at ? new Date(item.created_at).toLocaleString() : 'Fecha no disponible') + detail;
+            row.append(title, meta);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudo cargar la actividad: ' + error.message);
+    }
+}
+
 async function openProject(project) {
     selectedProjectId = project.id;
     document.getElementById('selectedProjectName').textContent = project.name;
@@ -1703,6 +1743,7 @@ async function openProject(project) {
     createProjectForm.classList.add('hidden');
     projectDetail.classList.remove('hidden');
     await loadTasks();
+    await loadProjectEvents();
 }
 
 async function createSubtask(projectId, parentId, parentTitle) {
@@ -1873,6 +1914,7 @@ document.getElementById('showProjectForm').addEventListener('click', () => {
     createProjectForm.classList.toggle('hidden');
     if (!createProjectForm.classList.contains('hidden')) createProjectForm.querySelector('[name="name"]').focus();
 });
+document.getElementById('refreshProjectEvents')?.addEventListener('click', loadProjectEvents);
 document.getElementById('backToProjects').addEventListener('click', () => {
     selectedProjectId = null;
     projectDetail.classList.add('hidden');
