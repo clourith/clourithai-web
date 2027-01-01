@@ -116,6 +116,17 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         rows_after_credential_revoke = client.get("/api/v1/integrations/connections").json()["connections"]
         assert rows_after_credential_revoke[0]["status"] == "revoked"
 
+        replaced_credential = client.post("/api/v1/auth/credentials", json={
+            "provider": "github", "label": "Personal GitHub", "api_key": token
+        })
+        assert replaced_credential.status_code == 201, replaced_credential.text
+        assert replaced_credential.json()["id"] == "00000000-0000-0000-0000-0000000000aa"
+        reconnected_after_replace = client.post("/api/v1/integrations/github/connect", json={
+            "credential_id": replaced_credential.json()["id"], "label": "Mi GitHub"
+        })
+        assert reconnected_after_replace.status_code == 201
+        assert client.get("/api/v1/integrations/connections").json()["connections"][0]["status"] == "active"
+
         async def verify_persisted():
             async with sessions() as db:
                 row = await db.get(IntegrationConnection, connection_id)
