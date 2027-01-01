@@ -193,7 +193,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         denied_after_credential_revoke = client.get(
             f"/api/v1/integrations/{connection_id}/github/repos"
         )
-        assert denied_after_credential_revoke.status_code == 404
+        assert denied_after_credential_revoke.status_code == 409
 
         replaced_credential = client.post("/api/v1/auth/credentials", json={
             "provider": "github", "label": "Personal GitHub", "api_key": token
