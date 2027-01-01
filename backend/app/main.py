@@ -41,7 +41,6 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     session_id: UUID | None = Field(default=None, alias="sessionId")
-    session_id_snake: UUID | None = Field(default=None, alias="session_id")
     message: str = Field(min_length=1, max_length=20000)
     model: str | None = None
 
@@ -82,7 +81,7 @@ async def readyz() -> dict[str, Any]:
 
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
 async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
-    session_id = payload.session_id or payload.session_id_snake
+    session_id = payload.session_id
     if session_id is None:
         raise HTTPException(status_code=422, detail="sessionId or session_id is required")
 
