@@ -348,3 +348,8 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - **Agent Hub:** búsqueda de agentes públicos; la instalación/ejecución arbitraria sigue desactivada hasta completar revisión y sandbox.
 - **Staging:** existe un runbook en `docs/V4-STAGING-DEPLOYMENT-RUNBOOK.md`. No se ha desplegado v4 en el VPS de producción.
 - El estado detallado y los límites conocidos se mantienen en `docs/V4-IMPLEMENTATION-STATUS.md`.
+
+
+### Web Research
+
+Set `SEARXNG_BASE_URL` to the private base URL of a trusted SearXNG instance (for example `http://searxng:8080`). When unset, `/api/v1/research/search` returns HTTP 503. Search results are external untrusted data; this module does not claim source verification or full-page fact checking. `WEB_RESEARCH_TIMEOUT_SECONDS` controls the outbound request timeout.
