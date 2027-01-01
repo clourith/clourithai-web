@@ -83,8 +83,13 @@ def safe_workspace_path(value: str) -> str:
     parts = path.split("/")
     if any(part in {"", ".", ".."} or part == ".git" for part in parts):
         raise HTTPException(status_code=422, detail="Invalid workspace path")
-    if any(part.lower() in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"} or
-           part.lower().endswith((".pem", ".key", ".p12", ".pfx")) for part in parts):
+    if any(
+        part.lower() == ".env" or
+        (part.lower().startswith(".env.") and part.lower() != ".env.example") or
+        part.lower() in {"id_rsa", "id_ed25519", "credentials.json", "service-account.json"} or
+        part.lower().endswith((".pem", ".key", ".p12", ".pfx"))
+        for part in parts
+    ):
         raise HTTPException(status_code=422, detail="Secret or private-key files are not allowed in the workspace")
     if not re.fullmatch(r"[A-Za-z0-9._@+ -]+(?:/[A-Za-z0-9._@+ -]+)*", path):
         raise HTTPException(status_code=422, detail="Workspace path contains unsupported characters")
@@ -596,6 +601,7 @@ async def import_project_workspace_zip(
         raise HTTPException(status_code=400, detail="Empty workspace archive")
 
     incoming: dict[str, str] = {}
+    normalized_paths: set[str] = set()
     total_bytes = 0
     try:
         with ZipFile(BytesIO(raw), "r") as archive:
@@ -617,8 +623,12 @@ async def import_project_workspace_zip(
                 if total_bytes > WORKSPACE_TOTAL_MAX_BYTES:
                     raise HTTPException(status_code=413, detail="Workspace ZIP exceeds the 10 MiB expanded limit")
                 content = archive.read(info).decode("utf-8")
-                if relative_path in incoming:
-                    raise HTTPException(status_code=422, detail="Duplicate paths in workspace ZIP")
+                if "\\x00" in content:
+                    raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
+                normalized = relative_path.casefold()
+                if normalized in normalized_paths:
+                    raise HTTPException(status_code=422, detail="Duplicate or case-colliding paths in workspace ZIP")
+                normalized_paths.add(normalized)
                 incoming[relative_path] = content
     except HTTPException:
         raise
