@@ -76,7 +76,12 @@ Desde el directorio `backend`, configurar `DATABASE_URL` y ejecutar:
 alembic upgrade head
 ```
 
-Para revisar el estado: `alembic current`. Para generar futuras migraciones: `alembic revision --autogenerate -m "descripcion"
+Para revisar el estado: `alembic current`.
+
+Para generar futuras migraciones:
+
+```bash
+alembic revision --autogenerate -m "descripcion"
 ```
 
 Revisar el archivo generado y probar upgrade/downgrade antes de integrarlo.
