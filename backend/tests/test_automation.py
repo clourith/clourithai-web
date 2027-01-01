@@ -20,6 +20,19 @@ from app.db import AutomationAccessGrant, AutomationRun, AutomationSchedule, Aut
 class FakeResponse:
     status_code = 202
 
+    def __init__(self, callback=None, body=None, headers=None):
+        self.callback = callback
+        self.body = body
+        self.request_headers = headers or {}
+
+    async def __aenter__(self):
+        if self.callback is not None:
+            await self.callback(self.body, self.request_headers)
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
 
 class FakeAsyncClient:
     calls = 0
@@ -34,16 +47,15 @@ class FakeAsyncClient:
     async def __aexit__(self, *args):
         return False
 
-    async def post(self, url, content, headers):
+    def stream(self, method, url, content, headers):
         type(self).calls += 1
+        assert method == "POST"
         assert url == "https://n8n.example.test/webhook/approved-workflow"
         assert headers["X-ClourithAI-Signature"]
         assert headers["X-ClourithAI-Run-ID"]
         body = json.loads(content)
         assert body["workflow_key"] == "approved-workflow"
-        if type(self).callback_handler is not None:
-            await type(self).callback_handler(body, headers)
-        return FakeResponse()
+        return FakeResponse(type(self).callback_handler, body, headers)
 
 
 def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
