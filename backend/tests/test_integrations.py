@@ -701,3 +701,55 @@ def test_github_write_response_is_streamed_and_bounded():
             assert exc.value.status_code == 502
 
     asyncio.run(run_checks())
+
+
+def test_github_write_helpers_reject_malformed_success_payloads(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    class BadPullRequestResponse:
+        status_code = 201
+        def json(self):
+            return {"number": "not-an-integer", "title": "Feature",
+                    "html_url": "https://github.com/acme/demo/pull/42",
+                    "state": "open", "draft": False}
+
+    class BadPullRequestClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, headers, json):
+            return BadPullRequestResponse()
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", BadPullRequestClient)
+    payload = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Feature", head="feature", base="main", confirm=True,
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", payload))
+    assert exc.value.status_code == 502
+
+    class BadBaseResponse:
+        status_code = 200
+        def json(self):
+            return {"object": "not-an-object"}
+
+    class BadBaseClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, headers):
+            return BadBaseResponse()
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", BadBaseClient)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(integrations.github_create_branch(
+            "ghp-secret", "acme/demo", "feature/safe", "main"
+        ))
+    assert exc.value.status_code == 502
