@@ -197,3 +197,42 @@ La evaluación devuelve una categoría \`recommended\`, \`limited\`, \`not_recom
 - Las rutas Core aceptan el token de servicio o una sesión web válida. Las rutas mutables con sesión requieren CSRF; el token de servicio no requiere CSRF.
 - Esto todavía no completa el despliegue seguro: falta configurar el proxy Nginx de mismo origen, aislar el puerto del Core en la red privada, verificar cabeceras proxy y probar integración extremo a extremo. No publicar el Core hasta completar esa fase.
 - En la SPA se usarán rutas relativas y nunca se copiará `API_TOKEN` al navegador. No hay registro público ni contraseña predeterminada.
+
+
+## Multiuser authentication and secret configuration (development work)
+
+The v4 branch now contains the first implementation layer for named accounts:
+- The first administrator is bootstrapped once, only when the `users` table is empty.
+- Set `BOOTSTRAP_ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH`; the latter must be an Argon2id hash, never a plaintext password.
+- Set a random `AUTH_PEPPER` secret. The admin bootstrap does not run if this is missing.
+- Normal users are created by the administrator through `POST /api/v1/admin/users`, and can be disabled through `PATCH /api/v1/admin/users/{user_id}/status`. Disabling revokes their active sessions.
+- Administrator-only routes require the admin role and CSRF validation.
+- Model catalogue search, pull, download-job controls, and deletion are administrator-only. Normal users' chat requests require an explicit local-model grant.
+- Learning pipeline routes are temporarily administrator-only until ownership/sharing rules are implemented.
+- Conversations and memories have user ownership fields; chat and memory access are filtered by the authenticated user.
+
+### Initial secrets
+
+Generate these locally or in a secure password manager; put them only in Coolify secrets/environment variables, never in Git:
+- `AUTH_PEPPER`: high-entropy random secret.
+- `ADMIN_PASSWORD_HASH`: Argon2id hash of the chosen admin password.
+- `CREDENTIALS_ENCRYPTION_KEY`: URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM).
+- `BOOTSTRAP_ADMIN_USERNAME`: initial admin username.
+- `API_TOKEN`: service-to-service secret; it is not a substitute for an individual user session on user-scoped routes.
+
+Example commands for generating values in a trusted local Python environment:
+
+```python
+import base64, secrets
+from argon2 import PasswordHasher
+
+print("AUTH_PEPPER=", secrets.token_urlsafe(48))
+print("CREDENTIALS_ENCRYPTION_KEY=", base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
+print("ADMIN_PASSWORD_HASH=", PasswordHasher().hash("REPLACE_WITH_A_LONG_UNIQUE_PASSWORD"))
+```
+
+The example password is a placeholder: replace it before generating the hash. Do not paste secrets into chat or commit them.
+
+### Remaining before staging
+
+This is not yet a production-ready multiuser release. The credential vault stores each user's API key encrypted, but provider adapters still need to retrieve/decrypt the credential only at call time and enforce the provider grant and budget. Key rotation, audit log coverage, complete ownership of learning/project/file data, quotas, frontend login/admin UI, and end-to-end cross-account tests remain required. Do not deploy until the migration, tests, router authorization, and staging review all pass.
