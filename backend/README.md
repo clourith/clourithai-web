@@ -5,8 +5,10 @@ Estado: prototipo interno en la rama `v4-architecture`. No está desplegado ni c
 ## Funciones
 - `GET /healthz`: comprobación básica.
 - `GET /readyz`: comprueba Ollama y la base de datos.
+- `GET /api/v1/models`: inventario de modelos instalados en Ollama.
 - `POST /api/v1/chat`: conversación con Ollama y persistencia de turnos.
 - Mantiene contexto de los últimos `CONVERSATION_CONTEXT_MESSAGES` mensajes por sesión.
+- Solo permite seleccionar modelos que aparezcan en el inventario local de Ollama; no descarga modelos a partir de peticiones de chat.
 - Acepta `sessionId` para compatibilidad con el frontend y `session_id` internamente.
 - Token Bearer obligatorio en producción.
 - CORS configurable y limitado por defecto a `https://app.clourithai.es`.
