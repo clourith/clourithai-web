@@ -122,4 +122,14 @@ def test_searxng_json_reader_enforces_response_budget():
             await research.read_bounded_search_json(malformed, max_bytes=100)
         assert error.value.status_code == 502
 
+        class ChunkStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"results":'
+                yield b'[] }'
+
+        streamed = httpx.Response(200, stream=ChunkStream())
+        with pytest.raises(HTTPException) as error:
+            await research.read_bounded_search_json(streamed, max_bytes=8)
+        assert error.value.status_code == 502
+
     asyncio.run(run_checks())
