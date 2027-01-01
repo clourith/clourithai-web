@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.db import ModelAccessGrant, ModelExecutionLease, User
 
@@ -76,5 +77,11 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> str | Non
 async def release_model_execution_lease(db, lease_id: str | None) -> None:
     if not lease_id:
         return
-    await db.execute(delete(ModelExecutionLease).where(ModelExecutionLease.id == lease_id))
-    await db.commit()
+    # Release in an independent session so a failed inference cannot commit
+    # unrelated pending chat messages or other request changes.
+    session_factory = async_sessionmaker(bind=db.bind, expire_on_commit=False)
+    async with session_factory() as release_db:
+        await release_db.execute(
+            delete(ModelExecutionLease).where(ModelExecutionLease.id == lease_id)
+        )
+        await release_db.commit()
