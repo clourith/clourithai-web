@@ -142,3 +142,65 @@ def test_coolify_bounds_string_fields_and_ignores_nested_objects():
         "name": "n" * 4096,
         "status": "running",
     }]
+
+def test_coolify_get_uses_private_endpoint_bearer_and_disables_redirects(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(coolify.settings, "coolify_api_token", "read-only-test-token")
+    monkeypatch.setattr(coolify.settings, "coolify_base_url", "http://coolify:8080/api/v1")
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def aiter_bytes(self):
+            yield b'[{"uuid":"app-1","name":"staging","status":"running","environment_variables":{"secret":"no"}}]'
+
+        def raise_for_status(self):
+            return None
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs["timeout"] == 12.0
+            assert kwargs["follow_redirects"] is False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def stream(self, method, url, headers):
+            assert method == "GET"
+            assert url == "http://coolify:8080/api/v1/applications"
+            assert headers["Authorization"] == "Bearer read-only-test-token"
+            return FakeResponse()
+
+    monkeypatch.setattr(coolify.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(coolify._coolify_get("applications"))
+
+    assert result == [{"uuid": "app-1", "name": "staging", "status": "running"}]
+
+
+def test_coolify_get_does_not_make_requests_without_token(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(coolify.settings, "coolify_api_token", "")
+
+    class UnexpectedClient:
+        def __init__(self, **_kwargs):
+            raise AssertionError("Coolify must not be contacted without a token")
+
+    monkeypatch.setattr(coolify.httpx, "AsyncClient", UnexpectedClient)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(coolify._coolify_get("applications"))
+
+    assert exc.value.status_code == 503
+
