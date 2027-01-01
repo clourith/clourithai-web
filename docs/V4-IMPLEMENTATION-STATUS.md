@@ -229,3 +229,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Si no se puede obtener un tamaño verificable (por ejemplo, referencias Hugging Face/custom), el administrador debe confirmar expresamente la estimación introducida antes del preflight.
 - La estimación se etiqueta como procedente del manifest oficial o como estimación manual confirmada. La evaluación de RAM/disco sigue siendo aproximada.
 - El host del registro es constante, sin URLs arbitrarias, y los nombres de modelo se validan antes de construir la ruta.
+
+
+## Collaboration Engine — consejo de tres modelos
+
+- Añadido modo `council`: primer modelo redacta, segundo revisa y tercero sintetiza una respuesta final.
+- Los tres modelos deben ser distintos, estar instalados y contar con permiso del usuario.
+- Se ejecutan secuencialmente y se conserva la política de no cargar modelos grandes simultáneamente en el VPS actual.
+- La interfaz permite seleccionar el tercer modelo y evita selecciones duplicadas.
+- Tests verifican orden de ejecución, participantes y respuesta sintetizada.
+- El planner multiagente con subtareas y workers especializados sigue siendo una fase posterior.
