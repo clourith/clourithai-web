@@ -166,11 +166,12 @@ def test_agent_security_inventory_extracts_exact_versions_from_supported_lockfil
 
     npm = parse_locked_dependencies(
         "package-lock.json",
-        '{"lockfileVersion":3,"packages":{"":{"name":"demo"},"node_modules/left-pad":{"version":"1.3.0"},"node_modules/@scope/tool":{"version":"2.1.0"}}}',
+        '{"lockfileVersion":3,"packages":{"":{"name":"demo"},"node_modules/left-pad":{"version":"1.3.0"},"node_modules/@scope/tool":{"version":"2.1.0"},"node_modules/parent/node_modules/@nested/pkg":{"version":"3.0.0"}}}',
     )
     assert {(item["name"], item["version"]) for item in npm} == {
         ("left-pad", "1.3.0"),
         ("@scope/tool", "2.1.0"),
+        ("@nested/pkg", "3.0.0"),
     }
 
     cargo = parse_locked_dependencies(
