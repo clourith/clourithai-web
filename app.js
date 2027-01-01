@@ -2178,11 +2178,12 @@ async function loadModelHub() {
     const installedList = document.getElementById('installedModels');
     const jobsList = document.getElementById('modelJobs');
     try {
-        const [inventory, jobs, hardware, advice] = await Promise.all([
+        const [inventory, jobs, hardware, advice, serviceHealth] = await Promise.all([
             apiRequest('/api/v1/model-hub/installed'),
             apiRequest('/api/v1/model-hub/jobs'),
             apiRequest('/api/v1/system/hardware'),
-            apiRequest('/api/v1/models/advisor')
+            apiRequest('/api/v1/models/advisor'),
+            apiRequest('/api/v1/system/services')
         ]);
 
         const hardwareSummary = document.getElementById('hardwareSummary');
@@ -2209,6 +2210,33 @@ async function loadModelHub() {
             val.textContent = value;
             row.append(name, val);
             hardwareSummary.appendChild(row);
+        });
+
+        const serviceList = document.getElementById('systemServices');
+        serviceList.replaceChildren();
+        const serviceLabels = {
+            database: 'Base de datos',
+            ollama: 'Ollama',
+            n8n: 'n8n',
+            voice_worker: 'Transcripción local',
+            searxng: 'Búsqueda web'
+        };
+        const statusLabels = {
+            healthy: 'Disponible',
+            unavailable: 'No disponible',
+            unhealthy: 'Respuesta con error',
+            not_configured: 'No configurado'
+        };
+        serviceHealth.services.forEach(service => {
+            const row = document.createElement('article');
+            row.className = 'hardware-stat';
+            const name = document.createElement('span');
+            name.textContent = serviceLabels[service.name] || service.name;
+            const state = document.createElement('b');
+            state.textContent = statusLabels[service.status] || service.status;
+            state.className = 'service-status ' + service.status;
+            row.append(name, state);
+            serviceList.appendChild(row);
         });
 
         const adviceList = document.getElementById('modelAdvice');
