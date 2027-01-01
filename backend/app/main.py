@@ -3,18 +3,19 @@ from __future__ import annotations
 import hmac
 import logging
 from contextlib import asynccontextmanager
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, Message, make_database
+from app.db import Base, Conversation, Memory, Message, make_database
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
@@ -40,19 +41,19 @@ engine, SessionLocal = make_database(settings.database_url)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Prototype bootstrap only; use versioned Alembic migrations before production.
+    # Prototype bootstrap only; use Alembic migrations before staging/production.
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
 
 
-app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.allowed_origins.split(",") if origin.strip()],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
@@ -68,6 +69,53 @@ class ChatResponse(BaseModel):
     reply: str
     sessionId: str
     model: str
+
+
+MemoryScope = Literal["global", "project", "session"]
+MemoryStatus = Literal["candidate", "verified", "contested", "archived"]
+
+
+class MemoryCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=12000)
+    scope: MemoryScope = "global"
+    scope_id: str | None = Field(default=None, max_length=200)
+    category: str = Field(default="general", min_length=1, max_length=80)
+    importance: int = Field(default=3, ge=1, le=5)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    status: MemoryStatus = "verified"
+    source_type: str = Field(default="user", min_length=1, max_length=40)
+    source_ref: str | None = Field(default=None, max_length=500)
+
+
+class MemoryUpdate(BaseModel):
+    content: str | None = Field(default=None, min_length=1, max_length=12000)
+    scope: MemoryScope | None = None
+    scope_id: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, min_length=1, max_length=80)
+    importance: int | None = Field(default=None, ge=1, le=5)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    status: MemoryStatus | None = None
+    source_type: str | None = Field(default=None, min_length=1, max_length=40)
+    source_ref: str | None = Field(default=None, max_length=500)
+    model_config = ConfigDict(extra="forbid")
+
+
+class MemoryResponse(BaseModel):
+    id: str
+    content: str
+    scope: str
+    scope_id: str | None
+    category: str
+    importance: int
+    confidence: float
+    status: str
+    source_type: str
+    source_ref: str | None
+    created_at: datetime
+    updated_at: datetime
+    last_verified_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 async def require_api_token(authorization: str | None = Header(default=None)) -> None:
@@ -129,7 +177,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     previous = (await db.execute(
         select(Message)
         .where(Message.conversation_id == session_id)
-        .order_by(Message.created_at.desc())
+        .order_by(Message.created_at.desc(), Message.id.desc())
         .limit(settings.conversation_context_messages)
     )).scalars().all()
     history = [
@@ -173,3 +221,88 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     db.add(Message(conversation_id=session_id, role="assistant", content=reply, model=model))
     await db.commit()
     return ChatResponse(reply=reply, sessionId=session_id, model=model)
+
+
+def validate_scope(scope: str, scope_id: str | None) -> None:
+    if scope in {"project", "session"} and not scope_id:
+        raise HTTPException(status_code=422, detail=f"scope_id is required for {scope} memories")
+    if scope == "global" and scope_id is not None:
+        raise HTTPException(status_code=422, detail="scope_id must be empty for global memories")
+
+
+@app.post("/api/v1/memories", response_model=MemoryResponse, status_code=201,
+          dependencies=[Depends(require_api_token)])
+async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db)) -> Memory:
+    validate_scope(payload.scope, payload.scope_id)
+    now = datetime.now(timezone.utc) if payload.status == "verified" else None
+    memory = Memory(**payload.model_dump(), last_verified_at=now)
+    db.add(memory)
+    await db.commit()
+    await db.refresh(memory)
+    return memory
+
+
+@app.get("/api/v1/memories/search", response_model=list[MemoryResponse],
+         dependencies=[Depends(require_api_token)])
+async def search_memories(
+    q: str | None = Query(default=None, max_length=500),
+    scope: MemoryScope | None = None,
+    scope_id: str | None = Query(default=None, max_length=200),
+    category: str | None = Query(default=None, max_length=80),
+    memory_status: MemoryStatus | None = Query(default=None, alias="status"),
+    include_archived: bool = False,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[Memory]:
+    stmt = select(Memory)
+    if q and q.strip():
+        stmt = stmt.where(Memory.content.ilike(f"%{q.strip()}%"))
+    if scope:
+        stmt = stmt.where(Memory.scope == scope)
+    if scope_id is not None:
+        stmt = stmt.where(Memory.scope_id == scope_id)
+    if category:
+        stmt = stmt.where(Memory.category == category)
+    if memory_status:
+        stmt = stmt.where(Memory.status == memory_status)
+    elif not include_archived:
+        stmt = stmt.where(Memory.status != "archived")
+    stmt = stmt.order_by(Memory.importance.desc(), Memory.updated_at.desc()).limit(limit)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+@app.get("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
+         dependencies=[Depends(require_api_token)])
+async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> Memory:
+    memory = await db.get(Memory, str(memory_id))
+    if memory is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return memory
+
+
+@app.patch("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
+           dependencies=[Depends(require_api_token)])
+async def update_memory(memory_id: UUID, payload: MemoryUpdate,
+                        db: AsyncSession = Depends(get_db)) -> Memory:
+    memory = await db.get(Memory, str(memory_id))
+    if memory is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    changes = payload.model_dump(exclude_unset=True)
+    for key, value in changes.items():
+        setattr(memory, key, value)
+    validate_scope(memory.scope, memory.scope_id)
+    if changes.get("status") == "verified":
+        memory.last_verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(memory)
+    return memory
+
+
+@app.delete("/api/v1/memories/{memory_id}", status_code=204,
+            dependencies=[Depends(require_api_token)])
+async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
+    memory = await db.get(Memory, str(memory_id))
+    if memory is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    await db.delete(memory)
+    await db.commit()
