@@ -54,9 +54,9 @@ def test_postgres_model_limit_serializes_concurrent_reservations():
             start.set()
             results = await asyncio.gather(first, second)
 
-            leases = [item for item in results if isinstance(item, str)]
+            leases = [item for item in results if isinstance(item, list)]
             denied = [item for item in results if isinstance(item, HTTPException)]
-            assert len(leases) == 1, results
+            assert len(leases) == 1 and len(leases[0]) == 1, results
             assert len(denied) == 1 and denied[0].status_code == 429, results
 
             async with sessions() as db:
