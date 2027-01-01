@@ -127,3 +127,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La interfaz muestra estados de escucha, errores y permisos, y conserva el borrador que ya estuviera escrito.
 - Requiere HTTPS y un navegador compatible (principalmente Chrome/Edge actuales). Si el navegador no ofrece SpeechRecognition, el botón informa de ello.
 - La API Web Speech puede utilizar un servicio de reconocimiento del proveedor del navegador y su tratamiento del audio depende del navegador/configuración. Esta implementación no instala Whisper ni procesa el audio localmente en el VPS. Para dictado totalmente local se deberá añadir más adelante un motor Whisper.cpp/faster-whisper en infraestructura propia.
+
+- Validación CI del código de dictado: ejecución `53092296321` completada correctamente. Pasaron pytest, validación de rutas semánticas, migraciones, comprobación JavaScript, build Docker frontend y validación Nginx. La CI no sustituye una prueba manual de permisos de micrófono en un navegador real.
