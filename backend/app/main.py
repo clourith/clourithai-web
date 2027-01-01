@@ -177,6 +177,7 @@ async def require_api_token(
         ).hexdigest()
         if not hmac.compare_digest(signature, expected_signature):
             raise HTTPException(status_code=403, detail="CSRF validation failed")
+    return user
 
 
 @app.get("/healthz")
@@ -249,6 +250,22 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         raise HTTPException(status_code=502, detail="Could not verify the local model inventory")
     if model not in installed_models:
         raise HTTPException(status_code=422, detail="Requested model is not installed in local Ollama")
+    if current_user.role != "admin":
+        from app.db import ModelAccessGrant
+        grants = list((await db.execute(select(ModelAccessGrant).where(
+            ModelAccessGrant.user_id == current_user.id,
+            ModelAccessGrant.allowed.is_(True),
+        ))).scalars().all())
+        exact_allow = any(g.resource_type == "model" and g.resource_id == model for g in grants)
+        category_allow = any(g.resource_type == "local_models" and g.resource_id == "*" for g in grants)
+        exact_deny = (await db.execute(select(ModelAccessGrant.id).where(
+            ModelAccessGrant.user_id == current_user.id,
+            ModelAccessGrant.resource_type == "model",
+            ModelAccessGrant.resource_id == model,
+            ModelAccessGrant.allowed.is_(False),
+        ))).scalar_one_or_none()
+        if exact_deny or not (exact_allow or category_allow):
+            raise HTTPException(status_code=403, detail="You are not authorized to use this model")
 
     request_id = request.headers.get("x-request-id", "not-provided")
     logger.info("chat request_id=%s session_id=%s model=%s", request_id, session_id, model)
