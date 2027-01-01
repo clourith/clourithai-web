@@ -264,6 +264,24 @@ async def set_user_status(user_id: str, payload: UserStatusUpdate, admin: User =
             "sessions_revoked": not payload.is_active}
 
 
+@admin_router.get("/users/{user_id}/model-grants")
+async def list_model_grants(user_id: str, _: User = Depends(require_admin),
+                            db: AsyncSession = Depends(get_auth_db)):
+    from app.db import ModelAccessGrant
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    rows = list((await db.execute(select(ModelAccessGrant).where(
+        ModelAccessGrant.user_id == user_id
+    ).order_by(ModelAccessGrant.resource_type, ModelAccessGrant.resource_id))).scalars().all())
+    return {"user_id": user_id, "grants": [
+        {"resource_type": row.resource_type, "resource_id": row.resource_id,
+         "allowed": row.allowed, "max_concurrent": row.max_concurrent,
+         "budget_limit_micros": row.budget_limit_micros}
+        for row in rows
+    ]}
+
+
 @admin_router.put("/users/{user_id}/model-grants")
 async def set_model_grant(user_id: str, payload: ModelGrantUpdate, _: User = Depends(require_admin),
                           db: AsyncSession = Depends(get_auth_db)):
