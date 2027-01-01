@@ -195,3 +195,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Es un registro de auditoría de aplicación, no un registro inmutable frente a un administrador de base de datos o un atacante con acceso al servidor. Para mayor garantía futura se necesita exportación remota/WORM y alertas de integridad.
 
 - El worker también notifica fallos por workflow desactivado, usuario bloqueado, permiso revocado, bridge no configurado, error de despacho y recuperación tras reinicio; las notificaciones se crean dentro de la transacción de estado correspondiente.
+
+
+## Dictado por voz — transparencia de privacidad
+
+- El botón de micrófono existente utiliza Web Speech API del navegador para transcribir y escribir en el campo del chat.
+- Esta implementación no garantiza procesamiento local: según navegador y sistema, el audio puede enviarse al servicio de reconocimiento del proveedor del navegador. La interfaz ahora lo advierte explícitamente.
+- La sustitución por Whisper/faster-whisper autoalojado en CPU, con audio enviado únicamente al endpoint privado de ClourithAI y sin conservar grabaciones, queda como siguiente mejora de privacidad.
