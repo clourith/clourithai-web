@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0019, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes y workspace de proyectos; upgrade head validado por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0020, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes y workspace de proyectos; upgrade head validado por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -394,3 +394,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La compatibilidad del protocolo no implica que cualquier modelo quepa en cualquier servidor. El preflight de RAM, disco, contexto y CPU sigue siendo obligatorio.
 - El VPS actual, según el inventario conocido (aprox. 24 GB RAM, 8 vCPU y sin GPU NVIDIA), no tiene memoria suficiente para las variantes Qwen4 35B-A3B Q4_K_M de unos 36–40 GB; el sistema debe marcarlas como no recomendadas y no iniciar su descarga. La variante de menor cuantización tampoco debe considerarse viable sin medición real de memoria y prueba aislada.
 - La rama de desarrollo no actualiza automáticamente la instalación Ollama de producción. Antes de probar Qwen4 en staging, actualizar el runtime aislado a una versión compatible y comprobar inventario, inferencia, visión y llamadas a herramientas con un modelo pequeño de referencia.
+
+## Validación reciente — Model Hub y compatibilidad Qwen4
+
+- CI 53151229211 (commit 244e2036): completado correctamente. Corrige el parseo semántico de la versión de Ollama y valida el requisito mínimo de Qwen4.
+- CI 53151257778 (commit 118cc8d7): completado correctamente. Documentación del Model Hub alineada con la implementación.
+- CI 53151294399 (commit cb934857): completado correctamente. Añade una prueba que bloquea la descarga de Qwen4 35B en un entorno de 24 GiB de RAM cuando la evaluación de hardware lo clasifica como no recomendable.
+- El backend acepta referencias con namespace para modelos Ollama y referencias hf.co/... compatibles con el formato de importación de Ollama. La búsqueda en Hugging Face es solo descubrimiento: no garantiza que un repositorio sea ejecutable ni que su licencia permita cualquier uso. Los repositorios HF sin manifiesto OCI requieren tamaño estimado confirmado por el administrador antes de iniciar la descarga.
+- La compatibilidad con Qwen4 y variantes abliterated queda cubierta por validación de referencia y preflight de runtime; no equivale a haber descargado o ejecutado cada variante. No se ha actualizado Ollama ni instalado ningún modelo en producción.
