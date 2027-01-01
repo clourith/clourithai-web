@@ -1453,11 +1453,17 @@ async function loadModelHub() {
         const hardwareSummary = document.getElementById('hardwareSummary');
         hardwareSummary.replaceChildren();
         const stats = [
-            ['CPU', `${hardware.cpu_cores} núcleos`],
-            ['RAM total', formatBytes(hardware.ram_total_bytes)],
-            ['RAM disponible', formatBytes(hardware.ram_available_bytes)],
+            ['CPU disponible', `${hardware.cpu_cores} núcleos`],
+            ['Carga media (1/5/15 min)', hardware.load_average_1_5_15 ? hardware.load_average_1_5_15.map(value => Number(value).toFixed(2)).join(' / ') : 'No disponible'],
+            ['RAM total efectiva', formatBytes(hardware.ram_total_bytes)],
+            ['RAM disponible efectiva', formatBytes(hardware.ram_available_bytes)],
+            ['Límite RAM del contenedor', formatBytes(hardware.cgroup_memory_limit_bytes)],
+            ['RAM usada por contenedor', formatBytes(hardware.cgroup_memory_current_bytes)],
+            ['CPU quota del contenedor', hardware.cgroup_cpu_quota_cores ? hardware.cgroup_cpu_quota_cores + ' núcleos' : 'Sin límite detectado'],
             ['Disco libre', formatBytes(hardware.disk_free_bytes)],
-            ['GPU detectada', hardware.gpu_device_detected ? 'Sí · VRAM sin medir' : 'No detectada']
+            ['Tiempo activo', hardware.uptime_seconds === null ? 'No disponible' : Math.floor(hardware.uptime_seconds / 86400) + ' d ' + Math.floor((hardware.uptime_seconds % 86400) / 3600) + ' h'],
+            ['GPU detectada', hardware.gpu_device_detected ? 'Sí · VRAM sin medir' : 'No detectada'],
+            ['Temperatura', hardware.thermal_sensors?.length ? hardware.thermal_sensors.map(sensor => sensor.sensor + ': ' + sensor.celsius + ' °C').join(' · ') : 'Sensores no expuestos']
         ];
         stats.forEach(([label, value]) => {
             const row = document.createElement('div');
