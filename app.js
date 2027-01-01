@@ -1406,6 +1406,7 @@ const createProjectForm = document.getElementById('createProjectForm');
 const createTaskForm = document.getElementById('createTaskForm');
 let selectedProjectId = null;
 let draggedTask = null;
+let calendarMonth = new Date();
 let selectedTaskForAutomation = null;
 let automationRefreshTimer = null;
 
@@ -1922,17 +1923,95 @@ createTaskForm.addEventListener('submit', async event => {
 });
 
 // ---------- Private task calendar ----------
+function calendarLocalDate(date) {
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function setCalendarMonth(monthDate) {
+    calendarMonth = new Date(monthDate.getFullYear(), monthDate.getMonth(), 1);
+    const start = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+    const end = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0);
+    document.getElementById('calendarStart').value = calendarLocalDate(start);
+    document.getElementById('calendarEnd').value = calendarLocalDate(end);
+    loadCalendar();
+}
+
+function openCalendarProject(event) {
+    showWorkspaceView('projects');
+    openProject({ id: event.project_id, name: event.project_name, description: '' });
+}
+
+function renderCalendarMonth(events, startValue) {
+    const grid = document.getElementById('calendarMonthGrid');
+    const label = document.getElementById('calendarMonthLabel');
+    if (!grid || !label) return;
+    const startDate = new Date(startValue + 'T12:00:00');
+    calendarMonth = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+    label.textContent = calendarMonth.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    grid.replaceChildren();
+    ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].forEach(day => {
+        const heading = document.createElement('div');
+        heading.className = 'calendar-weekday';
+        heading.textContent = day;
+        grid.appendChild(heading);
+    });
+    const firstDayOffset = (calendarMonth.getDay() + 6) % 7;
+    const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+    const eventsByDay = new Map();
+    events.forEach(item => {
+        const key = calendarLocalDate(new Date(item.due_at));
+        if (!eventsByDay.has(key)) eventsByDay.set(key, []);
+        eventsByDay.get(key).push(item);
+    });
+    for (let index = 0; index < firstDayOffset; index++) {
+        const blank = document.createElement('div');
+        blank.className = 'calendar-day is-outside';
+        grid.appendChild(blank);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+        const date = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
+        const key = calendarLocalDate(date);
+        const cell = document.createElement('section');
+        cell.className = 'calendar-day';
+        const number = document.createElement('b');
+        number.className = 'calendar-day-number';
+        number.textContent = String(day);
+        cell.appendChild(number);
+        const dayEvents = eventsByDay.get(key) || [];
+        dayEvents.slice(0, 3).forEach(item => {
+            const eventButton = document.createElement('button');
+            eventButton.type = 'button';
+            eventButton.className = 'calendar-day-event priority-' + item.priority;
+            eventButton.textContent = item.title;
+            eventButton.title = item.project_name + ' · ' + item.title;
+            eventButton.addEventListener('click', () => openCalendarProject(item));
+            cell.appendChild(eventButton);
+        });
+        if (dayEvents.length > 3) {
+            const more = document.createElement('small');
+            more.textContent = '+' + (dayEvents.length - 3) + ' más';
+            cell.appendChild(more);
+        }
+        grid.appendChild(cell);
+    }
+    const totalCells = firstDayOffset + daysInMonth;
+    const trailing = (7 - (totalCells % 7)) % 7;
+    for (let index = 0; index < trailing; index++) {
+        const blank = document.createElement('div');
+        blank.className = 'calendar-day is-outside';
+        grid.appendChild(blank);
+    }
+}
+
 async function loadCalendar() {
     const startInput = document.getElementById('calendarStart');
     const endInput = document.getElementById('calendarEnd');
     const container = document.getElementById('calendarEvents');
     if (!startInput || !endInput || !container) return;
-    const localDate = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    if (!startInput.value) startInput.value = localDate(new Date());
-    if (!endInput.value) {
-        const end = new Date();
-        end.setDate(end.getDate() + 30);
-        endInput.value = localDate(end);
+    if (!startInput.value || !endInput.value) {
+        const now = new Date();
+        setCalendarMonth(now);
+        return;
     }
     if (endInput.value < startInput.value) {
         addEmptyState(container, 'La fecha final debe ser posterior a la inicial.');
@@ -1943,6 +2022,7 @@ async function loadCalendar() {
         const query = '?start=' + encodeURIComponent(startInput.value + 'T00:00:00Z') +
             '&end=' + encodeURIComponent(endInput.value + 'T23:59:59Z');
         const data = await apiRequest('/api/v1/tasks/calendar' + query);
+        renderCalendarMonth(data.events || [], startInput.value);
         container.replaceChildren();
         if (!data.events?.length) {
             addEmptyState(container, 'No hay tareas con vencimiento en este intervalo.');
@@ -1966,10 +2046,7 @@ async function loadCalendar() {
             open.type = 'button';
             open.className = 'small-action';
             open.textContent = 'Abrir proyecto';
-            open.addEventListener('click', () => {
-                showWorkspaceView('projects');
-                openProject({ id: event.project_id, name: event.project_name, description: '' });
-            });
+            open.addEventListener('click', () => openCalendarProject(event));
             row.append(info, open);
             container.appendChild(row);
         });
@@ -1987,6 +2064,12 @@ async function loadCalendar() {
 document.getElementById('refreshCalendar')?.addEventListener('click', loadCalendar);
 document.getElementById('calendarStart')?.addEventListener('change', loadCalendar);
 document.getElementById('calendarEnd')?.addEventListener('change', loadCalendar);
+document.getElementById('calendarPrevMonth')?.addEventListener('click', () => {
+    setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1));
+});
+document.getElementById('calendarNextMonth')?.addEventListener('click', () => {
+    setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1));
+});
 
 // ---------- Automation Center ----------
 async function loadAutomations() {
