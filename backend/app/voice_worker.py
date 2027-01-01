@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+
+app = FastAPI(title="ClourithAI Local Voice Worker")
+MODEL_SIZE = os.getenv("VOICE_MODEL_SIZE", "tiny")
+MODEL_DEVICE = os.getenv("VOICE_DEVICE", "cpu")
+MODEL_COMPUTE_TYPE = os.getenv("VOICE_COMPUTE_TYPE", "int8")
+MODEL_DIR = os.getenv("VOICE_MODEL_DIR", "/models")
+SHARED_SECRET = os.getenv("VOICE_WORKER_SECRET", "")
+MAX_AUDIO_BYTES = min(max(int(os.getenv("VOICE_MAX_AUDIO_BYTES", str(20 * 1024 * 1024))), 1024), 25 * 1024 * 1024)
+ALLOWED_EXTENSIONS = {"webm", "wav", "mp3", "m4a", "ogg", "mp4"}
+_model = None
+_model_lock = threading.Lock()
+LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
+
+
+def _get_model():
+    global _model
+    if _model is None:
+        with _model_lock:
+            if _model is None:
+                from faster_whisper import WhisperModel
+                Path(MODEL_DIR).mkdir(parents=True, exist_ok=True)
+                _model = WhisperModel(
+                    MODEL_SIZE,
+                    device=MODEL_DEVICE,
+                    compute_type=MODEL_COMPUTE_TYPE,
+                    download_root=MODEL_DIR,
+                    cpu_threads=max(1, int(os.getenv("VOICE_CPU_THREADS", "4"))),
+                    num_workers=1,
+                )
+    return _model
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"status": "ok", "service": "local-voice-worker", "model_size": MODEL_SIZE}
+
+
+@app.post("/transcribe")
+async def transcribe(request: Request):
+    if len(SHARED_SECRET) < 32:
+        raise HTTPException(status_code=503, detail="Voice worker authentication is not configured")
+    raw = await request.body()
+    if not raw or len(raw) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio is empty or exceeds the configured limit")
+    timestamp = request.headers.get("X-ClourithAI-Timestamp", "")
+    signature = request.headers.get("X-ClourithAI-Signature", "")
+    try:
+        timestamp_value = int(timestamp)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid voice request signature")
+    if abs(int(time.time()) - timestamp_value) > 300:
+        raise HTTPException(status_code=401, detail="Expired voice request signature")
+    digest = hashlib.sha256(raw).hexdigest()
+    expected = hmac.new(SHARED_SECRET.encode("utf-8"), f"{timestamp}.{digest}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=401, detail="Invalid voice request signature")
+
+    extension = request.headers.get("X-Audio-Extension", "webm").lower().strip(".")
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Unsupported audio format")
+    language = request.headers.get("X-Audio-Language", "es").lower()
+    if language != "auto" and not LANGUAGE_RE.fullmatch(language):
+        raise HTTPException(status_code=422, detail="Invalid language code")
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="clourith-voice-", suffix="." + extension, delete=False) as audio:
+            audio.write(raw)
+            temp_path = audio.name
+        model = await __import__("asyncio").to_thread(_get_model)
+        segments, info = await __import__("asyncio").to_thread(
+            lambda: model.transcribe(
+                temp_path,
+                language=None if language == "auto" else language,
+                beam_size=1,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+        )
+        text = " ".join(segment.text.strip() for segment in segments if segment.text.strip()).strip()
+        return {
+            "text": text,
+            "language": getattr(info, "language", None),
+            "duration_seconds": getattr(info, "duration", None),
+            "model": MODEL_SIZE,
+            "processing": "local_cpu",
+            "audio_retained": False,
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="Could not transcribe the audio")
+    finally:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
