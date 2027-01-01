@@ -270,7 +270,7 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'automations') loadAutomations();
@@ -394,7 +394,7 @@ async function loadTasks() {
 
 document.getElementById('showProjectForm').addEventListener('click', () => {
     createProjectForm.classList.toggle('hidden');
-    if (!createProjectForm.classList.contains('hidden')) createProjectForm.elements.name.focus();
+    if (!createProjectForm.classList.contains('hidden')) createProjectForm.querySelector('[name="name"]').focus();
 });
 document.getElementById('backToProjects').addEventListener('click', () => {
     selectedProjectId = null;
