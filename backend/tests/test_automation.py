@@ -355,12 +355,14 @@ def test_worker_restart_preserves_running_run_for_late_callback(tmp_path):
                 dispatching = await db.get(AutomationRun, "run-dispatching")
                 assert running.status == "running"
                 assert running.finished_at is None
-                assert dispatching.status == "failed"
-                assert dispatching.error_code == "worker_interrupted"
+                assert dispatching.status == "running"
+                assert dispatching.error_code == "n8n_delivery_uncertain"
+                assert dispatching.finished_at is None
+                assert dispatching.started_at is not None
                 notifications = list((await db.execute(
                     select(UserNotification).where(UserNotification.resource_id == "run-dispatching")
                 )).scalars().all())
-                assert len(notifications) == 1
+                assert len(notifications) == 0
         asyncio.run(verify())
     finally:
         asyncio.run(engine.dispose())
