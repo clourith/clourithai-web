@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import asyncio
+
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+import app.main as core
+from app.db import Base
+
+
+def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
+    test_engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    test_sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+    monkeypatch.setattr(core, "engine", test_engine)
+    monkeypatch.setattr(core, "SessionLocal", test_sessions)
+    monkeypatch.setattr(core.settings, "api_token", "test-token")
+
+    async def override_get_db():
+        async with test_sessions() as session:
+            yield session
+
+    core.app.dependency_overrides[core.get_db] = override_get_db
+    headers = {"Authorization": "Bearer test-token"}
+
+    try:
+        with TestClient(core.app) as client:
+            created = client.post(
+                "/api/v1/learning/runs",
+                headers=headers,
+                json={
+                    "objective": "Comparar respuestas locales sobre un tema técnico",
+                    "task_type": "research",
+                    "scope": "global",
+                },
+            )
+            assert created.status_code == 201
+            run_id = created.json()["id"]
+
+            observation = client.post(
+                f"/api/v1/learning/runs/{run_id}/observations",
+                headers=headers,
+                json={
+                    "source_type": "ollama",
+                    "source_ref": "ollama:qwen2.5:3b",
+                    "model": "qwen2.5:3b",
+                    "content": "Respuesta de prueba que todavía no debe convertirse en conocimiento.",
+                    "metadata": {"test": True},
+                },
+            )
+            assert observation.status_code == 201
+            observation_id = observation.json()["id"]
+            assert observation.json()["review_status"] == "pending"
+
+            candidate_payload = {
+                "content": "Hecho candidato extraído de una respuesta de prueba.",
+                "category": "learned_knowledge",
+                "importance": 2,
+                "confidence": 0.4,
+                "observation_ids": [observation_id],
+            }
+            blocked = client.post(
+                f"/api/v1/learning/runs/{run_id}/candidates",
+                headers=headers,
+                json=candidate_payload,
+            )
+            assert blocked.status_code == 409
+
+            reviewed = client.patch(
+                f"/api/v1/learning/observations/{observation_id}",
+                headers=headers,
+                json={
+                    "review_status": "reviewed",
+                    "relevance_score": 4,
+                    "factuality_score": 3,
+                    "usefulness_score": 4,
+                    "review_notes": "Revisión manual de prueba.",
+                },
+            )
+            assert reviewed.status_code == 200
+            assert reviewed.json()["review_status"] == "reviewed"
+
+            candidate = client.post(
+                f"/api/v1/learning/runs/{run_id}/candidates",
+                headers=headers,
+                json=candidate_payload,
+            )
+            assert candidate.status_code == 201
+            assert candidate.json()["status"] == "candidate"
+            assert candidate.json()["source_type"] == "learning_pipeline"
+
+            detail = client.get(f"/api/v1/learning/runs/{run_id}", headers=headers)
+            assert detail.status_code == 200
+            assert detail.json()["observation_count"] == 1
+            assert detail.json()["distinct_sources"] == 1
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(test_engine.dispose())
