@@ -998,3 +998,55 @@ def test_n8n_server_error_is_not_treated_as_definite_rejection(monkeypatch, tmp_
         asyncio.run(dispatch_and_verify())
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_unexpected_dispatch_exception_preserves_callback_eligibility(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'automation-unexpected.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def fail_dispatch(*args, **kwargs):
+        raise RuntimeError("unexpected failure after dispatch began")
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="unexpected-user", username="unexpected",
+                username_normalized="unexpected", password_hash="unused",
+                role="admin", is_active=True,
+            ))
+            await db.flush()
+            template = AutomationTemplate(
+                id="unexpected-template", workflow_key="unexpected-workflow",
+                name="Unexpected", webhook_path="webhook/unexpected-workflow",
+                enabled=True, requires_confirmation=False,
+                created_by_user_id="unexpected-user",
+            )
+            row = AutomationRun(
+                id="unexpected-run", template_id=template.id,
+                user_id="unexpected-user", idempotency_key="unexpected-run-0001",
+                input_json="{}", status="queued",
+            )
+            db.add_all([template, row])
+            await db.commit()
+
+    asyncio.run(setup())
+    monkeypatch.setattr(automation_worker, "_dispatch_run", fail_dispatch)
+    try:
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+
+        async def verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "unexpected-run")
+                assert row.status == "running"
+                assert row.error_code == "n8n_delivery_uncertain"
+                assert row.finished_at is None
+                assert row.started_at is not None
+                notifications = list((await db.execute(
+                    select(UserNotification).where(UserNotification.resource_id == "unexpected-run")
+                )).scalars().all())
+                assert len(notifications) == 0
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
