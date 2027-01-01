@@ -455,10 +455,11 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
                 chat_messages.append(assistant_message)
                 for tool_call in tool_calls:
                     function = tool_call.get("function") if isinstance(tool_call, dict) else None
-                    if not isinstance(function, dict):
-                        tool_result = {"error": "Invalid tool call"}
+                    tool_name = function.get("name") if isinstance(function, dict) else None
+                    if not isinstance(tool_name, str) or not tool_name.strip():
+                        tool_result = {"error": "Invalid tool name"}
+                        tool_name = "unknown"
                     else:
-                        tool_name = function.get("name")
                         tool_arguments = function.get("arguments", {})
                         try:
                             tool_result = await execute_coolify_tool(
@@ -468,6 +469,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
                             tool_result = {"error": exc.detail}
                     chat_messages.append({
                         "role": "tool",
+                        "tool_name": tool_name,
                         "content": json.dumps(tool_result, ensure_ascii=False),
                     })
     except HTTPException:
