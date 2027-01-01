@@ -1,0 +1,173 @@
+# ClourithAI v4 — isolated staging stack
+# Deploy only from the v4-architecture branch. No production services or data are reused.
+# Configure the required secrets in Coolify; never commit a .env file.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: clourithai_v4
+      POSTGRES_USER: clourithai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - v4_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clourithai -d clourithai_v4"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - v4_internal
+    security_opt:
+      - no-new-privileges:true
+
+  core:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in Coolify}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?Set ADMIN_PASSWORD_HASH in Coolify}
+      AUTH_PEPPER: ${AUTH_PEPPER:?Set AUTH_PEPPER in Coolify}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?Set CREDENTIALS_ENCRYPTION_KEY in Coolify}
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+      OLLAMA_BASE_URL: http://ollama-api:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      ALLOWED_ORIGINS: https://v4.clourithai.es
+      FILE_STORAGE_PATH: /data/clourithai/files
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+      MAX_USER_STORAGE_BYTES: ${MAX_USER_STORAGE_BYTES:-1073741824}
+      N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-}
+      AUTOMATION_WEBHOOK_SECRET: ${AUTOMATION_WEBHOOK_SECRET:-}
+      AUTOMATION_TIMEOUT_SECONDS: ${AUTOMATION_TIMEOUT_SECONDS:-20}
+      AUTOMATION_CALLBACK_TIMEOUT_SECONDS: ${AUTOMATION_CALLBACK_TIMEOUT_SECONDS:-3600}
+      AUTOMATION_WORKER_POLL_SECONDS: ${AUTOMATION_WORKER_POLL_SECONDS:-1}
+      VOICE_WORKER_URL: http://voice-worker:8090
+      VOICE_WORKER_SECRET: ${VOICE_WORKER_SECRET:?Set VOICE_WORKER_SECRET in Coolify}
+      VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-20971520}
+      SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-}
+      WEB_RESEARCH_TIMEOUT_SECONDS: ${WEB_RESEARCH_TIMEOUT_SECONDS:-15}
+    volumes:
+      - files_data:/data/clourithai/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      voice-worker:
+        condition: service_started
+    networks:
+      - v4_internal
+      - ollama_shared
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    security_opt:
+      - no-new-privileges:true
+
+  automation-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+      N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-}
+      AUTOMATION_WEBHOOK_SECRET: ${AUTOMATION_WEBHOOK_SECRET:-}
+      AUTOMATION_TIMEOUT_SECONDS: ${AUTOMATION_TIMEOUT_SECONDS:-20}
+      AUTOMATION_CALLBACK_TIMEOUT_SECONDS: ${AUTOMATION_CALLBACK_TIMEOUT_SECONDS:-3600}
+      AUTOMATION_WORKER_POLL_SECONDS: ${AUTOMATION_WORKER_POLL_SECONDS:-1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - v4_internal
+    security_opt:
+      - no-new-privileges:true
+
+  voice-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.voice
+    restart: unless-stopped
+    environment:
+      VOICE_WORKER_SECRET: ${VOICE_WORKER_SECRET:?Set VOICE_WORKER_SECRET in Coolify}
+      VOICE_MODEL_SIZE: tiny
+      VOICE_DEVICE: cpu
+      VOICE_COMPUTE_TYPE: int8
+      VOICE_MODEL_DIR: /models
+      VOICE_MODEL_PATH: /models/tiny
+      VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-4}
+      VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-20971520}
+    volumes:
+      - voice_models:/models:ro
+    networks:
+      - v4_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      CORE_API_URL: http://core:8000
+      NGINX_ENVSUBST_FILTER: ^CORE_API_URL$
+    depends_on:
+      core:
+        condition: service_healthy
+    networks:
+      - v4_internal
+      - coolify
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:
+  files_data:
+  voice_models:
+
+networks:
+  v4_internal:
+    driver: bridge
+  coolify:
+    external: true
+    name: coolify
+  ollama_shared:
+    external: true
+    name: ty3oj2hpmoswp9ddyzypqryo
