@@ -239,10 +239,7 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
             raise HTTPException(status_code=409, detail="Idempotency conflict")
         return run_out(existing)
     await db.refresh(row)
-    if template.requires_confirmation:
-        return run_out(row)
-    await _dispatch_run(db, row, template)
-    await db.refresh(row)
+    # Dispatch is handled by the dedicated worker so API requests never block on n8n.
     return run_out(row)
 
 
@@ -265,7 +262,6 @@ async def confirm_run(run_id: UUID, request: Request,
     row.confirmed_at = datetime.now(timezone.utc)
     row.status = "queued"
     await db.commit()
-    await _dispatch_run(db, row, template)
     await db.refresh(row)
     return run_out(row)
 
