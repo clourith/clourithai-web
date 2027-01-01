@@ -485,3 +485,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Private knowledge index replacement
 - Semantic reindexing now locks the authenticated owner's user row for the duration of index replacement on PostgreSQL. This serializes concurrent reindex requests for one account and prevents duplicate embedding inserts or partial replacement races; all delete/insert operations remain scoped to that owner. A regression test verifies reindexing one account leaves another account's vectors untouched.
+
+### Collaboration model attribution
+- Planner mode persists the assistant response against the actual integrator/advisor model, not the worker model. This keeps conversation history and model attribution aligned with the model that generated the final response; a regression test checks the stored assistant message.
