@@ -1448,6 +1448,8 @@ async function loadWorkspaceFiles() {
     document.getElementById('workspaceFilePath').value = '';
     document.getElementById('workspaceFileContent').value = '';
     document.getElementById('deleteWorkspaceFile').disabled = true;
+    document.getElementById('previewWorkspaceHtml').disabled = true;
+    document.getElementById('workspaceHtmlPreview').srcdoc = '';
     try {
         const data = await apiRequest('/api/v1/projects/' + encodeURIComponent(select.value) + '/workspace/files');
         list.replaceChildren();
@@ -1537,6 +1539,8 @@ async function deleteWorkspaceFile() {
         document.getElementById('workspaceFilePath').value = '';
         document.getElementById('workspaceFileContent').value = '';
         document.getElementById('deleteWorkspaceFile').disabled = true;
+        document.getElementById('previewWorkspaceHtml').disabled = true;
+        document.getElementById('workspaceHtmlPreview').srcdoc = '';
         await loadWorkspaceFiles();
         setWorkspaceFeedback('Archivo eliminado.');
     } catch (error) {
