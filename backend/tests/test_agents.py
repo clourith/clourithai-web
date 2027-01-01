@@ -219,6 +219,16 @@ def test_agent_static_source_scan_caps_finding_count():
     assert findings[-1]["line"] == 500
 
 
+def test_agent_static_source_scan_iterates_lines_lazily():
+    class NoSplitlines(str):
+        def splitlines(self, *args, **kwargs):
+            raise AssertionError("scanner must not materialize splitlines")
+
+    findings = scan_source_text("agent/install.py", NoSplitlines('os.system("unsafe")\\nreturn 1'))
+    assert findings[0]["line"] == 1
+    assert len(findings) == 1
+
+
 def test_agent_static_source_scan_does_not_flag_basic_safe_python():
     assert scan_source_text("agent/main.py", "def add(a, b):\n    return a + b\n") == []
 
