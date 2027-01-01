@@ -282,3 +282,17 @@ The v4 frontend now includes a login gate, session restoration, logout, per-acco
 The Nginx image proxies `/api/` to `CORE_API_URL`. Configure this environment variable in the frontend service to the private Core API service address (default: `http://clourithai-core:8000`, without a trailing slash). Keep frontend and Core on a private Docker network; do not publish the Core port directly to the internet. TLS should terminate at the trusted reverse proxy.
 
 The login UI and proxy are code-complete but not yet end-to-end tested against a deployed staging Core. Admin screens, project/task screens, automation management screens, and responsive module navigation remain pending.
+
+
+## Multi-model collaboration (initial implementation)
+
+- `POST /api/v1/collaboration/run`: authenticated, CSRF-protected local Ollama orchestration.
+- `GET /api/v1/collaboration/modes`: available collaboration modes.
+- `direct` uses one selected model; `peer_review` and the initial `team` mode use two distinct models sequentially.
+- Model inventory and per-user model grants are checked server-side before execution.
+- Each run is scoped to an owned conversation and reads/writes only that conversation's history.
+- A process-local semaphore serializes collaborative runs to reduce memory pressure on the CPU-only VPS.
+- The reviewer is instructed to treat the first model's draft as untrusted content and not to reveal private step-by-step reasoning.
+- Peer review is not factual verification. External evidence, code tests, and a durable multi-agent planner are future work.
+- No external API provider is called by this module. Direct Ollama calls are made only to the configured local endpoint.
+- CI and real Ollama staging verification are still pending for this initial implementation.
