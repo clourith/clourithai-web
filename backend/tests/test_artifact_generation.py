@@ -93,6 +93,25 @@ def test_generate_private_docx_pdf_xlsx_and_zip(monkeypatch, tmp_path):
         })
         assert traversal.status_code == 422
 
+        windows_ads = client.post("/api/v1/files/generated/structured", json={
+            "format": "zip", "filename": "unsafe",
+            "files": [{"filename": "report.txt:secret", "content": "no"}],
+        })
+        assert windows_ads.status_code == 422
+        windows_device = client.post("/api/v1/files/generated/structured", json={
+            "format": "zip", "filename": "unsafe",
+            "files": [{"filename": "CON", "content": "no"}],
+        })
+        assert windows_device.status_code == 422
+        case_collision = client.post("/api/v1/files/generated/structured", json={
+            "format": "zip", "filename": "unsafe",
+            "files": [
+                {"filename": "Readme.txt", "content": "one"},
+                {"filename": "README.TXT", "content": "two"},
+            ],
+        })
+        assert case_collision.status_code == 422
+
         monkeypatch.setattr(artifacts.settings, "max_user_storage_bytes", 0)
         quota_blocked = client.post("/api/v1/files/generated/structured", json={
             "format": "pdf", "filename": "over-quota", "content": "Este archivo no debe guardarse."
