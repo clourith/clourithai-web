@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,17 +12,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
-from app.db import ModelAccessGrant, SessionLocal, User
+from app.db import Conversation, Message, ModelAccessGrant, SessionLocal, User
 
 router = APIRouter(prefix="/api/v1/collaboration", tags=["multi-agent-collaboration"])
 
 
 class CollaborationRequest(BaseModel):
+    session_id: UUID | None = Field(default=None, alias="sessionId")
     prompt: str = Field(min_length=1, max_length=12000)
     mode: Literal["direct", "peer_review", "team"] = "peer_review"
     primary_model: str | None = Field(default=None, min_length=1, max_length=200)
     reviewer_model: str | None = Field(default=None, min_length=1, max_length=200)
     max_output_tokens: int = Field(default=512, ge=64, le=2048)
+
+    model_config = {"populate_by_name": True}
 
     @model_validator(mode="after")
     def reviewer_required_for_collaboration(self):
@@ -137,6 +140,32 @@ async def run_collaboration(
     validate_csrf(request)
     run_id = str(uuid4())
     started = time.monotonic()
+    if payload.session_id is None:
+        raise HTTPException(status_code=422, detail="sessionId or session_id is required")
+    session_id = str(payload.session_id)
+    conversation = await db.get(Conversation, session_id)
+    if conversation is None:
+        conversation = Conversation(id=session_id, user_id=user.id)
+        db.add(conversation)
+        await db.flush()
+    elif conversation.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    previous = (await db.execute(
+        select(Message)
+        .where(Message.conversation_id == session_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(settings.conversation_context_messages)
+    )).scalars().all()
+    history = [
+        {"role": item.role, "content": item.content}
+        for item in reversed(previous)
+        if item.role in {"user", "assistant"}
+    ]
+    context_text = "\\n".join(
+        ("Usuario: " if item["role"] == "user" else "ClourithAI: ") + item["content"]
+        for item in history
+    )
+    model_prompt = (f"CONTEXTO RECIENTE DE ESTA CONVERSACIÓN:\\n{context_text}\\n\\n" if context_text else "") + payload.prompt
     inventory = await _installed_models()
     primary = payload.primary_model or settings.ollama_model
     models = [primary] if payload.mode == "direct" else [primary, payload.reviewer_model]
@@ -155,7 +184,7 @@ async def run_collaboration(
         draft, primary_stats = await _ask_model(
             client, primary,
             "Eres el modelo principal de ClourithAI. Responde a la petición del usuario de forma útil, precisa y clara. No afirmes que has verificado algo si no lo has hecho.",
-            payload.prompt, payload.max_output_tokens,
+            model_prompt, payload.max_output_tokens,
         )
         participants = [{"role": "primary", "model": primary, "status": "completed", "stats": primary_stats}]
         if payload.mode == "direct":
@@ -179,8 +208,14 @@ async def run_collaboration(
             participants.append({"role": "reviewer", "model": payload.reviewer_model, "status": "completed", "stats": review_stats})
             final_answer = review
 
+    db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
+    db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=primary))
+    conversation.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    await db.commit()
+
     return {
         "run_id": run_id,
+        "sessionId": session_id,
         "mode": payload.mode,
         "status": "completed",
         "reply": final_answer,
