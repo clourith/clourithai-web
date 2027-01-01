@@ -211,6 +211,13 @@ TOKEN = "abcdefghijklmnopqrstuvwxyz123456"
     assert all("snippet" not in item for item in findings)
 
 
+def test_agent_static_source_scan_caps_finding_count():
+    source = "\\n".join('os.system("unsafe")' for _ in range(1200))
+    findings = scan_source_text("agent/install.py", source)
+    assert len(findings) == 500
+    assert findings[-1]["line"] == 500
+
+
 def test_agent_static_source_scan_does_not_flag_basic_safe_python():
     assert scan_source_text("agent/main.py", "def add(a, b):\n    return a + b\n") == []
 
