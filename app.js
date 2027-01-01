@@ -1244,51 +1244,87 @@ async function openProject(project) {
 }
 
 async function loadTasks() {
-    const taskList = document.getElementById('taskList');
     if (!selectedProjectId) return;
+    const columns = {
+        backlog: document.getElementById('taskBacklog'),
+        todo: document.getElementById('taskBacklog'),
+        in_progress: document.getElementById('taskInProgress'),
+        blocked: document.getElementById('taskBlocked'),
+        done: document.getElementById('taskDone'),
+        cancelled: document.getElementById('taskCancelled')
+    };
+    const visibleColumns = [...new Set(Object.values(columns))];
+    visibleColumns.forEach(column => column?.replaceChildren());
     try {
         const data = await apiRequest(`/api/v1/projects/${selectedProjectId}/tasks`);
-        taskList.replaceChildren();
         if (!data.tasks.length) {
-            addEmptyState(taskList, 'Este proyecto todavía no tiene tareas.');
+            visibleColumns.forEach(column => addEmptyState(column, 'Sin tareas.'));
             return;
         }
+        const counts = new Map(visibleColumns.map(column => [column, 0]));
         data.tasks.forEach(task => {
-            const row = document.createElement('article');
-            row.className = 'task-row' + (task.status === 'done' ? ' done' : '');
-            const info = document.createElement('div');
+            const column = columns[task.status] || columns.todo;
+            if (!column) return;
+            counts.set(column, (counts.get(column) || 0) + 1);
+            const card = document.createElement('article');
+            card.className = 'task-card' + (task.status === 'done' ? ' done' : '');
             const title = document.createElement('b');
             title.textContent = task.title;
+            const description = document.createElement('p');
+            description.textContent = task.description || '';
             const meta = document.createElement('small');
-            meta.textContent = `${task.status} · Prioridad ${task.priority}`;
-            info.append(title, meta);
-            const actions = document.createElement('div');
-            actions.className = 'task-actions';
-            const toggle = document.createElement('button');
-            toggle.type = 'button';
-            toggle.textContent = task.status === 'done' ? 'Reabrir' : 'Completar';
-            toggle.addEventListener('click', async () => {
+            meta.textContent = 'Prioridad ' + task.priority +
+                (task.due_at ? ' · Vence ' + new Date(task.due_at).toLocaleDateString() : '');
+            const controls = document.createElement('div');
+            controls.className = 'task-card-actions';
+            const status = document.createElement('select');
+            status.setAttribute('aria-label', 'Estado de ' + task.title);
+            [
+                ['backlog', 'Pendiente'],
+                ['todo', 'Por hacer'],
+                ['in_progress', 'En curso'],
+                ['blocked', 'Bloqueada'],
+                ['done', 'Terminada'],
+                ['cancelled', 'Cancelada']
+            ].forEach(([value, label]) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label;
+                status.appendChild(option);
+            });
+            status.value = task.status;
+            status.addEventListener('change', async () => {
+                status.disabled = true;
                 try {
                     await apiRequest(`/api/v1/tasks/${task.id}`, {
                         method: 'PATCH',
-                        body: JSON.stringify({ status: task.status === 'done' ? 'todo' : 'done' })
+                        body: JSON.stringify({ status: status.value })
                     });
-                    loadTasks();
-                } catch (error) { alert(error.message); }
+                    await loadTasks();
+                } catch (error) {
+                    status.value = task.status;
+                    alert(error.message);
+                } finally {
+                    status.disabled = false;
+                }
             });
             const runButton = document.createElement('button');
             runButton.type = 'button';
+            runButton.className = 'small-action';
             runButton.textContent = 'Automatizar';
             runButton.addEventListener('click', () => {
                 selectedTaskForAutomation = task.id;
                 showWorkspaceView('automations');
             });
-            actions.append(toggle, runButton);
-            row.append(info, actions);
-            taskList.appendChild(row);
+            controls.append(status, runButton);
+            card.append(title, description, meta, controls);
+            column.appendChild(card);
+        });
+        visibleColumns.forEach(column => {
+            if (!counts.get(column)) addEmptyState(column, 'Sin tareas.');
         });
     } catch (error) {
-        addEmptyState(taskList, 'No se pudieron cargar las tareas: ' + error.message);
+        visibleColumns.forEach(column => addEmptyState(column, 'No se pudieron cargar las tareas: ' + error.message));
     }
 }
 
