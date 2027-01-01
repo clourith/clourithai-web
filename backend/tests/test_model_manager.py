@@ -424,6 +424,21 @@ def test_ollama_registry_manifest_reader_enforces_body_limit():
     asyncio.run(run_checks())
 
 
+def test_ollama_manifest_reader_rejects_extreme_integer_tokens():
+    import asyncio
+    import httpx
+    import pytest
+    import app.model_manager as manager
+
+    async def run_check():
+        payload = b'{"layers":[],"size":' + (b"9" * 5000) + b'}'
+        with pytest.raises(ValueError):
+            await manager.read_bounded_registry_manifest(
+                httpx.Response(200, content=payload), max_bytes=10000
+            )
+
+    asyncio.run(run_check())
+
 def test_ollama_manifest_structure_enforces_depth_and_node_budgets():
     import app.model_manager as manager
 
