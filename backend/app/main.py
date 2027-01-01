@@ -187,6 +187,19 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     ]
 
     model = payload.model or settings.ollama_model
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            tags_response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+            tags_response.raise_for_status()
+            installed_models = {
+                item.get("name") for item in tags_response.json().get("models", [])
+                if isinstance(item, dict)
+            }
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not verify the local model inventory")
+    if model not in installed_models:
+        raise HTTPException(status_code=422, detail="Requested model is not installed in local Ollama")
+
     request_id = request.headers.get("x-request-id", "not-provided")
     logger.info("chat request_id=%s session_id=%s model=%s", request_id, session_id, model)
 
