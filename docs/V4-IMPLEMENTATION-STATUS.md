@@ -527,3 +527,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 
 - Se añadió una prueba PostgreSQL específica de carrera cancelación/despacho: mantiene bloqueada la fila desde el worker, inicia la cancelación en otra sesión y verifica que, al liberar el bloqueo, la petición observa `dispatching` y no cambia el estado. La ejecución CI 53161476730 ya superó pytest y la verificación PostgreSQL; la construcción completa de contenedores sigue en curso.
+
+
+### Automation Center — seguimiento honesto de ejecuciones
+
+- La lista de ejecuciones presenta estados comprensibles en español para confirmación, cola, despacho a n8n, ejecución, finalización, fallo y cancelación.
+- Muestra la duración desde `started_at` cuando existe y explica que una ejecución `running` permanece pendiente del callback firmado de n8n.
+- La vista sigue consultando las ejecuciones cada cinco segundos mientras está abierta, por lo que refleja callbacks y cambios de estado sin actualización manual.
+- No se inventa un porcentaje de progreso: n8n no proporciona todavía eventos de progreso por etapas normalizados. La duración y el estado son datos reales; el progreso interno del workflow queda pendiente de un protocolo explícito.
