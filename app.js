@@ -234,3 +234,448 @@ document.getElementById('newChat').addEventListener('click', () => {
 });
 
 restoreSession();
+
+
+// ---------- Private workspace navigation and module API ----------
+async function apiRequest(path, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = { 'Accept': 'application/json', ...(options.headers || {}) };
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
+        headers['X-CSRF-Token'] = csrfToken;
+    }
+    const response = await fetch(path, {
+        ...options,
+        method,
+        headers,
+        credentials: 'same-origin'
+    });
+    return parseResponse(response);
+}
+
+function showWorkspaceView(view) {
+    document.querySelector('.content-grid').classList.toggle('hidden', view !== 'home');
+    document.querySelectorAll('.module-view').forEach(section => {
+        section.classList.toggle('hidden', section.id !== view + 'View');
+    });
+    document.querySelectorAll('.main-nav [data-view]').forEach(link => {
+        link.classList.toggle('active', link.dataset.view === view);
+    });
+    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración' };
+    document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
+    if (view === 'projects') loadProjects();
+    if (view === 'automations') loadAutomations();
+    if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
+}
+
+document.querySelectorAll('.main-nav [data-view]').forEach(link => {
+    link.addEventListener('click', event => {
+        event.preventDefault();
+        const view = link.dataset.view;
+        if (view === 'admin' && currentUser?.role !== 'admin') return;
+        showWorkspaceView(view);
+    });
+});
+
+const projectsList = document.getElementById('projectsList');
+const projectDetail = document.getElementById('projectDetail');
+const createProjectForm = document.getElementById('createProjectForm');
+const createTaskForm = document.getElementById('createTaskForm');
+let selectedProjectId = null;
+
+function addEmptyState(container, message) {
+    container.replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = message;
+    container.appendChild(empty);
+}
+
+async function loadProjects() {
+    try {
+        const data = await apiRequest('/api/v1/projects');
+        projectsList.replaceChildren();
+        if (!data.projects.length) {
+            addEmptyState(projectsList, 'Todavía no tienes proyectos. Crea el primero para empezar.');
+            return;
+        }
+        data.projects.forEach(project => {
+            const card = document.createElement('article');
+            card.className = 'project-card';
+            const open = document.createElement('button');
+            open.type = 'button';
+            open.className = 'card-open';
+            const name = document.createElement('b');
+            name.textContent = project.name;
+            const description = document.createElement('p');
+            description.textContent = project.description || 'Sin descripción';
+            open.append(name, description);
+            open.addEventListener('click', () => openProject(project));
+            const state = document.createElement('span');
+            state.className = 'project-status';
+            state.textContent = project.status;
+            card.append(open, state);
+            projectsList.appendChild(card);
+        });
+    } catch (error) {
+        addEmptyState(projectsList, 'No se pudieron cargar los proyectos: ' + error.message);
+    }
+}
+
+async function openProject(project) {
+    selectedProjectId = project.id;
+    document.getElementById('selectedProjectName').textContent = project.name;
+    document.getElementById('selectedProjectDescription').textContent = project.description || '';
+    projectsList.classList.add('hidden');
+    createProjectForm.classList.add('hidden');
+    projectDetail.classList.remove('hidden');
+    await loadTasks();
+}
+
+async function loadTasks() {
+    const taskList = document.getElementById('taskList');
+    if (!selectedProjectId) return;
+    try {
+        const data = await apiRequest(`/api/v1/projects/${selectedProjectId}/tasks`);
+        taskList.replaceChildren();
+        if (!data.tasks.length) {
+            addEmptyState(taskList, 'Este proyecto todavía no tiene tareas.');
+            return;
+        }
+        data.tasks.forEach(task => {
+            const row = document.createElement('article');
+            row.className = 'task-row' + (task.status === 'done' ? ' done' : '');
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = task.title;
+            const meta = document.createElement('small');
+            meta.textContent = `${task.status} · Prioridad ${task.priority}`;
+            info.append(title, meta);
+            const actions = document.createElement('div');
+            actions.className = 'task-actions';
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.textContent = task.status === 'done' ? 'Reabrir' : 'Completar';
+            toggle.addEventListener('click', async () => {
+                try {
+                    await apiRequest(`/api/v1/tasks/${task.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ status: task.status === 'done' ? 'todo' : 'done' })
+                    });
+                    loadTasks();
+                } catch (error) { alert(error.message); }
+            });
+            const runButton = document.createElement('button');
+            runButton.type = 'button';
+            runButton.textContent = 'Automatizar';
+            runButton.addEventListener('click', () => {
+                showWorkspaceView('automations');
+                window.setTimeout(() => {
+                    const target = document.querySelector(`[data-task-id="${task.id}"]`);
+                    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 100);
+            });
+            actions.append(toggle, runButton);
+            row.append(info, actions);
+            taskList.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(taskList, 'No se pudieron cargar las tareas: ' + error.message);
+    }
+}
+
+document.getElementById('showProjectForm').addEventListener('click', () => {
+    createProjectForm.classList.toggle('hidden');
+    if (!createProjectForm.classList.contains('hidden')) createProjectForm.elements.name.focus();
+});
+document.getElementById('backToProjects').addEventListener('click', () => {
+    selectedProjectId = null;
+    projectDetail.classList.add('hidden');
+    projectsList.classList.remove('hidden');
+    loadProjects();
+});
+document.getElementById('archiveProject').addEventListener('click', async () => {
+    if (!selectedProjectId || !window.confirm('¿Archivar este proyecto?')) return;
+    try {
+        await apiRequest(`/api/v1/projects/${selectedProjectId}`, { method: 'DELETE' });
+        selectedProjectId = null;
+        projectDetail.classList.add('hidden');
+        projectsList.classList.remove('hidden');
+        loadProjects();
+    } catch (error) { alert(error.message); }
+});
+createProjectForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const formData = new FormData(createProjectForm);
+    try {
+        await apiRequest('/api/v1/projects', {
+            method: 'POST',
+            body: JSON.stringify({ name: formData.get('name'), description: formData.get('description') || '' })
+        });
+        createProjectForm.reset();
+        createProjectForm.classList.add('hidden');
+        loadProjects();
+    } catch (error) { alert(error.message); }
+});
+createTaskForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!selectedProjectId) return;
+    const formData = new FormData(createTaskForm);
+    try {
+        await apiRequest(`/api/v1/projects/${selectedProjectId}/tasks`, {
+            method: 'POST',
+            body: JSON.stringify({ title: formData.get('title'), description: formData.get('description') || '' })
+        });
+        createTaskForm.reset();
+        loadTasks();
+    } catch (error) { alert(error.message); }
+});
+
+// ---------- Automation Center ----------
+async function loadAutomations() {
+    const templateList = document.getElementById('automationTemplates');
+    const runList = document.getElementById('automationRuns');
+    try {
+        const [templatesData, runsData] = await Promise.all([
+            apiRequest('/api/v1/automations/templates'),
+            apiRequest('/api/v1/automations/runs')
+        ]);
+        templateList.replaceChildren();
+        if (!templatesData.templates.length) addEmptyState(templateList, 'No tienes workflows autorizados. Pide al administrador que habilite alguno.');
+        templatesData.templates.forEach(template => {
+            const card = document.createElement('article');
+            card.className = 'automation-card';
+            const info = document.createElement('div');
+            info.className = 'card-info';
+            const title = document.createElement('b');
+            title.textContent = template.name;
+            const description = document.createElement('p');
+            description.textContent = template.description || 'Workflow autorizado';
+            info.append(title, description);
+            const actions = document.createElement('div');
+            actions.className = 'card-actions';
+            const run = document.createElement('button');
+            run.className = 'small-action';
+            run.type = 'button';
+            run.textContent = 'Solicitar ejecución';
+            run.addEventListener('click', async () => {
+                run.disabled = true;
+                try {
+                    const result = await apiRequest(`/api/v1/automations/${encodeURIComponent(template.workflow_key)}/runs`, {
+                        method: 'POST',
+                        headers: { 'Idempotency-Key': createSessionId() },
+                        body: JSON.stringify({ input: {} })
+                    });
+                    if (result.status === 'pending_confirmation') {
+                        const confirmButton = document.createElement('button');
+                        confirmButton.className = 'small-action';
+                        confirmButton.type = 'button';
+                        confirmButton.textContent = 'Confirmar';
+                        confirmButton.addEventListener('click', async () => {
+                            confirmButton.disabled = true;
+                            try {
+                                await apiRequest(`/api/v1/automations/runs/${result.id}/confirm`, { method: 'POST' });
+                                loadAutomations();
+                            } catch (error) { alert(error.message); confirmButton.disabled = false; }
+                        });
+                        actions.appendChild(confirmButton);
+                    }
+                    loadAutomations();
+                } catch (error) { alert(error.message); run.disabled = false; }
+            });
+            actions.appendChild(run);
+            card.append(info, actions);
+            templateList.appendChild(card);
+        });
+
+        runList.replaceChildren();
+        if (!runsData.runs.length) addEmptyState(runList, 'Todavía no has solicitado ninguna ejecución.');
+        runsData.runs.forEach(run => {
+            const row = document.createElement('article');
+            row.className = 'run-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = run.status === 'pending_confirmation' ? 'Pendiente de confirmación' : 'Ejecución';
+            const meta = document.createElement('small');
+            meta.textContent = run.created_at ? new Date(run.created_at).toLocaleString() : run.id;
+            info.append(title, meta);
+            const state = document.createElement('span');
+            state.className = 'status-text';
+            state.textContent = run.status;
+            row.append(info, state);
+            if (['pending_confirmation', 'queued'].includes(run.status)) {
+                const cancel = document.createElement('button');
+                cancel.className = 'small-action';
+                cancel.type = 'button';
+                cancel.textContent = 'Cancelar';
+                cancel.addEventListener('click', async () => {
+                    try {
+                        await apiRequest(`/api/v1/automations/runs/${run.id}/cancel`, { method: 'POST' });
+                        loadAutomations();
+                    } catch (error) { alert(error.message); }
+                });
+                row.appendChild(cancel);
+            }
+            runList.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(templateList, 'No se pudo cargar Automation Center: ' + error.message);
+    }
+}
+document.getElementById('refreshAutomations').addEventListener('click', loadAutomations);
+
+// ---------- Admin: accounts, workflow registry and user grants ----------
+async function loadAdminWorkspace() {
+    if (currentUser?.role !== 'admin') return;
+    try {
+        const [usersData, templatesData] = await Promise.all([
+            apiRequest('/api/v1/admin/users'),
+            apiRequest('/api/v1/admin/automation-templates')
+        ]);
+        const usersList = document.getElementById('adminUsers');
+        const userSelect = document.getElementById('grantUserSelect');
+        const templateSelect = document.getElementById('grantTemplateSelect');
+        usersList.replaceChildren();
+        userSelect.replaceChildren();
+        templateSelect.replaceChildren();
+
+        usersData.users.forEach(user => {
+            const row = document.createElement('article');
+            row.className = 'user-admin-row';
+            const info = document.createElement('div');
+            const name = document.createElement('b');
+            name.textContent = user.username;
+            const meta = document.createElement('small');
+            meta.textContent = user.role;
+            info.append(name, meta);
+            const controls = document.createElement('div');
+            const state = document.createElement('span');
+            state.className = 'account-state' + (user.is_active ? '' : ' disabled');
+            state.textContent = user.is_active ? 'Activa' : 'Desactivada';
+            controls.appendChild(state);
+            if (user.id !== currentUser.id) {
+                const toggle = document.createElement('button');
+                toggle.className = 'small-action';
+                toggle.type = 'button';
+                toggle.textContent = user.is_active ? 'Desactivar' : 'Reactivar';
+                toggle.addEventListener('click', async () => {
+                    if (user.is_active && !window.confirm(`¿Desactivar la cuenta de ${user.username}? Se revocarán sus sesiones.`)) return;
+                    try {
+                        await apiRequest(`/api/v1/admin/users/${user.id}/status`, {
+                            method: 'PATCH', body: JSON.stringify({ is_active: !user.is_active })
+                        });
+                        loadAdminWorkspace();
+                    } catch (error) { alert(error.message); }
+                });
+                controls.appendChild(toggle);
+            }
+            row.append(info, controls);
+            usersList.appendChild(row);
+
+            const option = document.createElement('option');
+            option.value = user.id;
+            option.textContent = user.username;
+            userSelect.appendChild(option);
+        });
+
+        templatesData.templates.forEach(template => {
+            const option = document.createElement('option');
+            option.value = template.id;
+            option.textContent = template.name;
+            templateSelect.appendChild(option);
+        });
+        const adminTemplates = document.getElementById('adminTemplates');
+        adminTemplates.replaceChildren();
+        if (!templatesData.templates.length) addEmptyState(adminTemplates, 'Todavía no hay workflows registrados.');
+        templatesData.templates.forEach(template => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row';
+            const info = document.createElement('div');
+            const name = document.createElement('b');
+            name.textContent = template.name;
+            const meta = document.createElement('small');
+            meta.textContent = `${template.workflow_key} · ${template.webhook_path} · ${template.enabled ? 'Publicado' : 'Desactivado'}`;
+            info.append(name, meta);
+            const toggle = document.createElement('button');
+            toggle.className = 'small-action';
+            toggle.type = 'button';
+            toggle.textContent = template.enabled ? 'Despublicar' : 'Publicar';
+            toggle.addEventListener('click', async () => {
+                try {
+                    await apiRequest(`/api/v1/admin/automation-templates/${template.id}`, {
+                        method: 'PATCH', body: JSON.stringify({ enabled: !template.enabled })
+                    });
+                    loadAdminWorkspace();
+                } catch (error) { alert(error.message); }
+            });
+            row.append(info, toggle);
+            adminTemplates.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(document.getElementById('adminUsers'), 'No se pudo cargar administración: ' + error.message);
+    }
+}
+
+document.getElementById('createUserForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('createUserFeedback');
+    try {
+        const user = await apiRequest('/api/v1/admin/users', {
+            method: 'POST',
+            body: JSON.stringify({ username: data.get('username'), password: data.get('password') })
+        });
+        feedback.textContent = `Cuenta ${user.username} creada.`;
+        form.reset();
+        loadAdminWorkspace();
+    } catch (error) { feedback.textContent = error.message; }
+});
+
+document.getElementById('createTemplateForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('createTemplateFeedback');
+    try {
+        const template = await apiRequest('/api/v1/admin/automation-templates', {
+            method: 'POST',
+            body: JSON.stringify({
+                workflow_key: data.get('workflow_key'),
+                name: data.get('name'),
+                webhook_path: data.get('webhook_path'),
+                description: data.get('description') || '',
+                enabled: data.has('enabled'),
+                requires_confirmation: data.has('requires_confirmation')
+            })
+        });
+        feedback.textContent = `Workflow ${template.name} registrado.`;
+        form.reset();
+        form.elements.requires_confirmation.checked = true;
+        loadAdminWorkspace();
+    } catch (error) { feedback.textContent = error.message; }
+});
+
+document.getElementById('automationGrantForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('grantFeedback');
+    try {
+        await apiRequest(`/api/v1/admin/users/${data.get('user_id')}/automation-grants/${data.get('template_id')}`, {
+            method: 'PUT',
+            body: JSON.stringify({ allowed: data.has('allowed') })
+        });
+        feedback.textContent = 'Permiso actualizado.';
+    } catch (error) { feedback.textContent = error.message; }
+});
+
+document.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
+
+// Keep admin controls invisible for non-admin accounts.
+const originalShowApp = showApp;
+showApp = function(user, token) {
+    originalShowApp(user, token);
+    document.getElementById('adminNav').classList.toggle('hidden', user.role !== 'admin');
+    showWorkspaceView('home');
+};
