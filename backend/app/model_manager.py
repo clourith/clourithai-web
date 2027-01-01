@@ -81,10 +81,10 @@ async def persist_job(job_id: str, **changes: Any) -> None:
         await db.commit()
 
 
-async def recover_interrupted_pull_jobs() -> int:
+async def recover_interrupted_pull_jobs(session_factory=SessionLocal) -> int:
     """Mark work from a previous process as interrupted; never pretend it resumed."""
     now = datetime.now(timezone.utc)
-    async with SessionLocal() as db:
+    async with session_factory() as db:
         result = await db.execute(
             select(ModelPullJob).where(ModelPullJob.status.in_(ACTIVE_STATUSES))
         )
