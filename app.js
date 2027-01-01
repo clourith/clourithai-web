@@ -59,6 +59,7 @@ function showApp(user, token) {
     document.getElementById('userAvatar').textContent = initial;
     document.getElementById('topAvatar').textContent = initial;
     chatInput.focus();
+    loadCollaborationModels();
 }
 
 async function parseResponse(response) {
@@ -187,10 +188,13 @@ async function sendMessage(message) {
     addMessage(message, 'user');
     chatInput.value = '';
     chatInput.disabled = true;
-    const loading = addMessage('ClourithAI está pensando…', 'assistant');
+    const loading = addMessage('ClourithAI está organizando la respuesta…', 'assistant');
 
     try {
-        const response = await fetch('/api/v1/chat', {
+        const mode = document.getElementById('collaborationMode')?.value || 'direct';
+        const primaryModel = document.getElementById('collaborationPrimaryModel')?.value || null;
+        const reviewerModel = document.getElementById('collaborationReviewerModel')?.value || null;
+        const response = await fetch('/api/v1/collaboration/run', {
             method: 'POST',
             credentials: 'same-origin',
             headers: {
@@ -198,14 +202,26 @@ async function sendMessage(message) {
                 'X-CSRF-Token': csrfToken,
                 'X-Request-ID': createSessionId()
             },
-            body: JSON.stringify({ sessionId, message })
+            body: JSON.stringify({
+                prompt: message,
+                mode,
+                primary_model: primaryModel,
+                reviewer_model: mode === 'direct' ? null : reviewerModel
+            })
         });
         const data = await parseResponse(response);
-        loading.querySelector('p').textContent = data.reply || 'El modelo no devolvió una respuesta.';
+        loading.querySelector('p').textContent = data.reply || 'Los modelos no devolvieron una respuesta.';
+        if (Array.isArray(data.participants) && data.participants.length) {
+            const detail = document.createElement('small');
+            detail.className = 'message-time';
+            detail.textContent = 'Equipo: ' + data.participants.map(item => item.model).join(' → ') +
+                (data.elapsed_seconds != null ? ' · ' + data.elapsed_seconds + ' s' : '');
+            loading.querySelector('.message-content')?.appendChild(detail);
+        }
     } catch (error) {
         loading.querySelector('p').textContent = error.status === 401
             ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
-            : 'No he podido completar la petición: ' + error.message;
+            : 'No he podido completar la colaboración: ' + error.message;
         if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
         console.error('Error ClourithAI:', error);
     } finally {
@@ -214,6 +230,45 @@ async function sendMessage(message) {
         if (currentUser) chatInput.focus();
     }
 }
+
+async function loadCollaborationModels() {
+    const primary = document.getElementById('collaborationPrimaryModel');
+    const reviewer = document.getElementById('collaborationReviewerModel');
+    if (!primary || !reviewer || !currentUser) return;
+    try {
+        const data = await apiRequest('/api/v1/models');
+        const models = (data.models || []).map(item => item.name || item.model).filter(Boolean);
+        [primary, reviewer].forEach(select => {
+            const previous = select.value;
+            select.replaceChildren();
+            models.forEach(name => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                select.appendChild(option);
+            });
+            if (models.includes(previous)) select.value = previous;
+        });
+        if (models.length > 1 && (!reviewer.value || reviewer.value === primary.value)) {
+            reviewer.value = models.find(name => name !== primary.value) || '';
+        }
+    } catch (error) {
+        console.warn('No se pudo cargar el inventario de modelos para colaboración:', error);
+    }
+}
+
+document.getElementById('collaborationMode')?.addEventListener('change', event => {
+    const reviewerField = document.getElementById('reviewerModelField');
+    reviewerField?.classList.toggle('hidden', event.target.value === 'direct');
+    if (event.target.value !== 'direct') loadCollaborationModels();
+});
+document.getElementById('collaborationPrimaryModel')?.addEventListener('change', () => {
+    const reviewer = document.getElementById('collaborationReviewerModel');
+    if (reviewer && reviewer.value === document.getElementById('collaborationPrimaryModel').value) {
+        const alternative = [...reviewer.options].find(option => option.value && option.value !== document.getElementById('collaborationPrimaryModel').value);
+        if (alternative) reviewer.value = alternative.value;
+    }
+});
 
 chatForm.addEventListener('submit', (event) => {
     event.preventDefault();
