@@ -457,7 +457,7 @@ async def fetch_bounded_osv_batch(
             if not json_structure_within_limits(payload):
                 return response.status_code, None
             return response.status_code, payload
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             return response.status_code, None
 
 
@@ -507,7 +507,7 @@ async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -
     try:
         payload = json.loads(b"".join(chunks))
         return payload if json_structure_within_limits(payload) else None
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
 
 
