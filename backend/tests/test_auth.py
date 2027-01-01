@@ -91,6 +91,14 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             )
             assert created.status_code == 201
             friend_id = created.json()["id"]
+            admin_users = client.get("/api/v1/admin/users")
+            assert admin_users.status_code == 200
+            assert len(admin_users.json()["users"]) == 2
+            bounded_admin_users = client.get("/api/v1/admin/users?limit=1")
+            assert bounded_admin_users.status_code == 200
+            assert len(bounded_admin_users.json()["users"]) == 1
+            invalid_admin_users_limit = client.get("/api/v1/admin/users?limit=501")
+            assert invalid_admin_users_limit.status_code == 422
             duplicate_user = client.post(
                 "/api/v1/admin/users", headers={"X-CSRF-Token": csrf},
                 json={"username": "FRIEND1", "password": "another-long-test-password"},
