@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Any
@@ -63,6 +64,34 @@ def safe_result_url(value: Any) -> str | None:
         return None
 
 
+async def read_bounded_search_json(response: httpx.Response, max_bytes: int = 2_000_000) -> dict[str, Any]:
+    """Stream untrusted SearXNG JSON with a decompressed body ceiling."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió un tamaño inválido")
+        if declared < 0 or declared > max_bytes:
+            raise HTTPException(status_code=502, detail="La respuesta de búsqueda supera el límite permitido")
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(status_code=502, detail="La respuesta de búsqueda supera el límite permitido")
+            chunks.append(chunk)
+        payload = json.loads(b"".join(chunks))
+    except HTTPException:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió JSON inválido")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió un formato inválido")
+    return payload
+
+
 def normalize_search_results(payload: dict[str, Any], limit: int = 10) -> list[dict[str, Any]]:
     raw = payload.get("results", [])
     if not isinstance(raw, list):
@@ -113,16 +142,14 @@ async def web_search(
     endpoint = validate_search_endpoint(settings.searxng_base_url) + "/search"
     try:
         async with httpx.AsyncClient(timeout=settings.web_research_timeout_seconds, follow_redirects=False) as client:
-            response = await client.get(endpoint, params={
+            async with client.stream("GET", endpoint, params={
                 "q": q.strip(), "format": "json", "language": language,
                 "categories": categories, "safesearch": 1,
-            })
-        if response.status_code == 429:
-            raise HTTPException(status_code=429, detail="El motor de búsqueda ha limitado temporalmente las consultas.")
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ValueError("Invalid search payload")
+            }) as response:
+                if response.status_code == 429:
+                    raise HTTPException(status_code=429, detail="El motor de búsqueda ha limitado temporalmente las consultas.")
+                response.raise_for_status()
+                payload = await read_bounded_search_json(response)
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError):
