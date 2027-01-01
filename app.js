@@ -350,6 +350,31 @@ document.getElementById('fileUploadForm')?.addEventListener('submit', async even
         submit.disabled = false;
     }
 });
+document.getElementById('generatedFileForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const filename = String(data.get('filename') || '').trim();
+    const content = String(data.get('content') || '');
+    const feedback = document.getElementById('generatedFileFeedback');
+    const submit = form.querySelector('button[type="submit"]');
+    if (!filename) return;
+    submit.disabled = true;
+    if (feedback) feedback.textContent = 'Creando archivo en tu almacenamiento privado…';
+    try {
+        await apiRequest('/api/v1/files/generated', {
+            method: 'POST',
+            body: JSON.stringify({ filename, content })
+        });
+        form.reset();
+        if (feedback) feedback.textContent = 'Archivo creado y guardado. Puedes descargarlo desde tu lista.';
+        await loadFiles();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo crear el archivo: ' + error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
 document.getElementById('refreshFiles')?.addEventListener('click', loadFiles);
 
 function renderAgentCards(container, items) {
