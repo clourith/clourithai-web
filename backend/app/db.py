@@ -329,6 +329,24 @@ class IntegrationConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class AgentReview(Base):
+    __tablename__ = "agent_reviews"
+    __table_args__ = (
+        UniqueConstraint("repository", "commit_sha", name="uq_agent_review_repository_commit"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    repository: Mapped[str] = mapped_column(String(201), nullable=False, index=True)
+    commit_sha: Mapped[str] = mapped_column(String(40), nullable=False)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False, default="review_required", index=True)
+    license_id: Mapped[str] = mapped_column(String(120), nullable=False, default="NO_DECLARED_LICENSE")
+    review_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    reviewer_user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class UserFile(Base):
     __tablename__ = "user_files"
 
