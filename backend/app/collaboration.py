@@ -199,7 +199,7 @@ async def run_collaboration(
                 "Devuelve únicamente: (1) aciertos, (2) errores o afirmaciones no justificadas, "
                 "(3) omisiones importantes, (4) una versión final corregida. "
                 "Si no puedes verificar algo, indícalo.\n\n"
-                f"PETICIÓN ORIGINAL:\n{payload.prompt}\n\nBORRADOR DEL OTRO MODELO:\n{draft}"
+                f"CONTEXTO Y PETICIÓN ORIGINAL:\n{model_prompt}\n\nBORRADOR DEL OTRO MODELO:\n{draft}"
             )
             review, review_stats = await _ask_model(
                 client, payload.reviewer_model,
