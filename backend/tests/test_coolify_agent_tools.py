@@ -382,3 +382,59 @@ def test_deployment_diagnostic_rejects_missing_and_invalid_ids(monkeypatch):
         assert invalid.value.status_code == 422
 
     asyncio.run(run())
+
+
+
+def test_execute_tool_calls_records_bounded_audit_metadata_without_arguments(monkeypatch):
+    async def fake_get(resource):
+        return [{"uuid": "app-1", "name": "staging", "secret": "must-not-be-audited"}]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+
+    class FakeDB:
+        def __init__(self):
+            self.events = []
+
+        def add(self, event):
+            self.events.append(event)
+
+    db = FakeDB()
+    user = SimpleNamespace(role="admin", id="admin-1")
+    asyncio.run(coolify_agent_tools.execute_tool_calls(
+        [{
+            "function": {
+                "name": "coolify_list_applications",
+                "arguments": {"private_argument": "do-not-store"},
+            }
+        }],
+        user,
+        db,
+    ))
+    assert len(db.events) == 1
+    event = db.events[0]
+    assert event.actor_user_id == "admin-1"
+    assert event.action == "coolify.read_tool.executed"
+    assert event.resource_type == "coolify"
+    assert event.resource_id == "coolify_list_applications"
+    assert '"read_only": true' in event.details_json
+    assert "private_argument" not in event.details_json
+    assert "must-not-be-audited" not in event.details_json
+
+
+def test_execute_tool_calls_audits_failed_tool_without_error_payload(monkeypatch):
+    class FakeDB:
+        def __init__(self):
+            self.events = []
+
+        def add(self, event):
+            self.events.append(event)
+
+    db = FakeDB()
+    asyncio.run(coolify_agent_tools.execute_tool_calls(
+        [{"function": {"name": "not_allowed", "arguments": {}}}],
+        SimpleNamespace(role="admin", id="admin-1"),
+        db,
+    ))
+    assert len(db.events) == 1
+    assert '"succeeded": false' in db.events[0].details_json
+    assert "error" not in db.events[0].details_json

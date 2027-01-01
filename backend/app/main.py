@@ -453,7 +453,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
                     raise HTTPException(status_code=502, detail="The local model exceeded the tool execution limit")
 
                 chat_messages.append(assistant_message)
-                chat_messages.extend(await execute_tool_calls(tool_calls, current_user))
+                chat_messages.extend(await execute_tool_calls(tool_calls, current_user, db))
     except HTTPException:
         await db.rollback()
         raise

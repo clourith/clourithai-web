@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from app.db import User
+from app.db import AuditEvent, User
 from app.coolify import _coolify_get
 
 # Read-only tools are intentionally the only tools exposed in this phase.
@@ -294,7 +294,7 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
 
     raise HTTPException(status_code=400, detail="Coolify tool is not available")
 
-async def execute_tool_calls(tool_calls: list[Any], user: User) -> list[dict[str, str]]:
+async def execute_tool_calls(tool_calls: list[Any], user: User, db: Any | None = None) -> list[dict[str, str]]:
     """Convert Ollama tool calls into bounded, protocol-compatible tool messages."""
     if not isinstance(tool_calls, list) or len(tool_calls) > 4:
         raise HTTPException(status_code=502, detail="Unsupported Coolify tool-call batch")
@@ -308,10 +308,25 @@ async def execute_tool_calls(tool_calls: list[Any], user: User) -> list[dict[str
             arguments: Any = {}
         else:
             arguments = function.get("arguments", {})
+        succeeded = True
         try:
             result = await execute_tool(name, arguments, user)
         except HTTPException as exc:
+            succeeded = False
             result = {"error": exc.detail}
+        if db is not None:
+            # Record only bounded metadata; never persist tool arguments or
+            # Coolify response payloads, which may contain sensitive values.
+            db.add(AuditEvent(
+                actor_user_id=getattr(user, "id", None),
+                action="coolify.read_tool.executed",
+                resource_type="coolify",
+                resource_id=name[:200],
+                details_json=json.dumps({
+                    "read_only": True,
+                    "succeeded": succeeded,
+                }),
+            ))
         messages.append({
             "role": "tool",
             "tool_name": name,
