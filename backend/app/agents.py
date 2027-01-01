@@ -175,16 +175,24 @@ async def review_agent_repository(
             if response.status_code != 200:
                 raise HTTPException(status_code=502, detail="Could not retrieve GitHub repository metadata")
             repository = response.json()
-            license_response, release_response = await asyncio.gather(
-                client.get(f"{base}/license"), client.get(f"{base}/releases/latest")
+            license_response, release_response, commit_response = await asyncio.gather(
+                client.get(f"{base}/license"),
+                client.get(f"{base}/releases/latest"),
+                client.get(f"{base}/commits/{repository.get('default_branch') or 'HEAD'}"),
             )
             license_payload = license_response.json() if license_response.status_code == 200 else None
             release_payload = release_response.json() if release_response.status_code == 200 else None
+            pinned_commit_sha = commit_response.json().get("sha") if commit_response.status_code == 200 else None
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Could not complete the preliminary repository review")
-    return assess_agent_metadata(repository, license_payload, release_payload)
+    report = assess_agent_metadata(repository, license_payload, release_payload)
+    report["pinned_commit_sha"] = pinned_commit_sha
+    report["commit_pin_verified"] = bool(
+        isinstance(pinned_commit_sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", pinned_commit_sha)
+    )
+    return report
 
 
 @router.get("/catalog/shortlist")
