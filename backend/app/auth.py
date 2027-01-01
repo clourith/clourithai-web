@@ -473,17 +473,32 @@ async def revoke_my_credential(credential_id: str, request: Request,
     ))).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
-    row.is_active = False
-    await db.execute(update(IntegrationConnection).where(
-        IntegrationConnection.credential_id == row.id,
-        IntegrationConnection.owner_user_id == user.id,
-    ).values(status="revoked"))
-    db.add(AuditEvent(
-        actor_user_id=user.id,
-        target_user_id=user.id,
-        action="credential.revoked",
-        resource_type="provider_credential",
-        resource_id=row.id,
-        details_json=json.dumps({"provider": row.provider, "label": row.label}),
-    ))
+    if row.is_active:
+        row.is_active = False
+        connections = list((await db.execute(select(IntegrationConnection).where(
+            IntegrationConnection.credential_id == row.id,
+            IntegrationConnection.owner_user_id == user.id,
+        ).with_for_update())).scalars().all())
+        for connection in connections:
+            if connection.status != "revoked":
+                connection.status = "revoked"
+                db.add(AuditEvent(
+                    actor_user_id=user.id,
+                    action="integration.disconnected",
+                    resource_type="integration_connection",
+                    resource_id=connection.id,
+                    details_json=json.dumps({
+                        "provider": connection.provider,
+                        "label": connection.label,
+                        "reason": "credential_revoked",
+                    }),
+                ))
+        db.add(AuditEvent(
+            actor_user_id=user.id,
+            target_user_id=user.id,
+            action="credential.revoked",
+            resource_type="provider_credential",
+            resource_id=row.id,
+            details_json=json.dumps({"provider": row.provider, "label": row.label}),
+        ))
     await db.commit()
