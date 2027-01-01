@@ -68,8 +68,18 @@ La búsqueda actual es textual (`ILIKE`), no vectorial. Embeddings y recuperaci�
 - `DATABASE_URL=sqlite+aiosqlite:///./clourithai.db` para pruebas. En despliegue usar PostgreSQL, por ejemplo `postgresql+asyncpg://usuario:clave@postgres:5432/clourithai`.
 - `CONVERSATION_CONTEXT_MESSAGES=20`.
 
+## Migraciones de base de datos
+
+Desde el directorio `backend`, configurar `DATABASE_URL` y ejecutar:
+
+```bash
+alembic upgrade head
+```
+
+Para revisar el estado: `alembic current`. Para generar futuras migraciones: `alembic revision --autogenerate -m "descripcion"\`, revisar el archivo generado y probar upgrade/downgrade antes de integrarlo.
+
 ## Seguridad y despliegue
-- El bootstrap actual usa `metadata.create_all` solo para acelerar el prototipo. Alembic está añadido como dependencia, pero las migraciones versionadas aún deben generarse y probarse antes de staging.
+- En desarrollo local, `metadata.create_all` crea las tablas automáticamente. En staging/producción no se crean tablas al arrancar: ejecutar primero `alembic upgrade head` desde el directorio `backend`. La migración inicial está en `migrations/versions/0001_initial.py`.
 - El endpoint todavía no implementa autenticación de usuarios, autorización por propietario de sesión/memoria, rate limiting, streaming, exportación ni borrado de conversaciones.
 - El token de servicio no debe incluirse en el navegador. No exponer esta API públicamente hasta implementar un BFF/login seguro.
 - No conectar la memoria al frontend ni a la producción durante esta fase.
