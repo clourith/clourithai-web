@@ -2507,3 +2507,18 @@ footer span {
     .calendar-day-event { font-size: .58rem; padding: 3px; }
     .calendar-weekday { font-size: .65rem; }
 }
+
+
+.project-activity-panel { margin: 18px 0; }
+.project-events { display: grid; gap: 7px; }
+.project-event-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 11px;
+    border: 1px solid var(--border, rgba(255,255,255,.1));
+    border-radius: 8px;
+    background: var(--surface-2, rgba(255,255,255,.03));
+}
+.project-event-row b { font-size: .86rem; }
+.project-event-row small { color: var(--muted, #a4a8b5); font-size: .72rem; }
