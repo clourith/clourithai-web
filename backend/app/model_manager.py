@@ -35,11 +35,12 @@ job_tasks: dict[str, asyncio.Task] = {}
 
 class PullRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    estimated_size_bytes: int = Field(gt=0, le=10 * 1024**4)
+    estimated_size_bytes: int | None = Field(default=None, gt=0, le=10 * 1024**4)
     context_length: int = Field(default=4096, ge=512, le=2_000_000)
     quantization: str | None = Field(default=None, max_length=40)
     reserve_ram_gib: float = Field(default=4.0, ge=1.0, le=64.0)
     confirm_limited: bool = False
+    confirm_size_estimate: bool = False
 
 
 class DeleteRequest(BaseModel):
@@ -253,10 +254,55 @@ async def run_pull(job_id: str, name: str) -> None:
 
 
 
-def assess_model_pull(payload: PullRequest) -> dict[str, Any]:
+async def resolve_model_size(payload: PullRequest) -> tuple[int, str]:
+    name = validate_model_ref(payload.name)
+    # Official Ollama library tags expose a registry manifest with layer sizes.
+    # Hugging Face/custom references are not treated as compatible registry manifests.
+    if "/" not in name:
+        model, separator, tag = name.partition(":")
+        tag = tag if separator else "latest"
+        if re.fullmatch(r"[A-Za-z0-9._-]{1,100}", model) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", tag):
+            url = f"https://registry.ollama.ai/v2/library/{model}/manifests/{tag}"
+            headers = {
+                "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+            }
+            try:
+                async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+                    response = await client.get(url, headers=headers)
+                if response.status_code == 200:
+                    manifest = response.json()
+                    sizes = []
+                    config = manifest.get("config") if isinstance(manifest, dict) else None
+                    if isinstance(config, dict) and isinstance(config.get("size"), int):
+                        sizes.append(config["size"])
+                    layers = manifest.get("layers", []) if isinstance(manifest, dict) else []
+                    sizes.extend(
+                        layer["size"] for layer in layers
+                        if isinstance(layer, dict) and isinstance(layer.get("size"), int)
+                    )
+                    total = sum(size for size in sizes if size > 0)
+                    if total > 0:
+                        return total, "ollama_registry_manifest"
+            except (httpx.HTTPError, ValueError):
+                pass
+
+    if payload.estimated_size_bytes and payload.confirm_size_estimate:
+        return payload.estimated_size_bytes, "administrator_estimate_confirmed"
+    raise HTTPException(status_code=409, detail={
+        "message": "No se pudo verificar el tamaño en el registro oficial de Ollama. Revisa la estimación y confírmala para continuar.",
+        "requires_size_confirmation": True,
+        "estimated_size_bytes": payload.estimated_size_bytes,
+        "download_started": False,
+    })
+
+
+def assess_model_pull(payload: PullRequest, model_size_bytes: int | None = None) -> dict[str, Any]:
     hardware = current_hardware()
+    resolved_size = model_size_bytes or payload.estimated_size_bytes
+    if not resolved_size:
+        raise HTTPException(status_code=422, detail="A verified or explicitly confirmed model size is required")
     assessment = classify_model(
-        payload.estimated_size_bytes,
+        resolved_size,
         hardware["ram_total_bytes"],
         hardware["ram_available_bytes"],
         hardware["cpu_cores"],
@@ -284,7 +330,9 @@ def assess_model_pull(payload: PullRequest) -> dict[str, Any]:
 @router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
 async def start_pull(payload: PullRequest) -> dict[str, Any]:
     name = validate_model_ref(payload.name)
-    assessment = assess_model_pull(payload)
+    resolved_size, size_source = await resolve_model_size(payload)
+    assessment = assess_model_pull(payload, model_size_bytes=resolved_size)
+    assessment["size_source"] = size_source
     async with jobs_lock:
         async with SessionLocal() as db:
             result = await db.execute(
@@ -309,7 +357,8 @@ async def start_pull(payload: PullRequest) -> dict[str, Any]:
             db.add(job)
             await db.commit()
         job_tasks[job_id] = asyncio.create_task(run_pull(job_id, name))
-    return {"job_id": job_id, "status": "queued", "duplicate": False, "assessment": assessment}
+    return {"job_id": job_id, "status": "queued", "duplicate": False,
+            "assessment": assessment, "size_source": size_source}
 
 
 @router.get("/jobs", dependencies=[Depends(require_admin)])
