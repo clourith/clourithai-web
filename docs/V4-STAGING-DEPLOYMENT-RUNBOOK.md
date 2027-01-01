@@ -73,7 +73,7 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 
 ## 4. Validaciones obligatorias
 
-1. Ejecutar migraciones y confirmar que Alembic queda en `0020_model_execution_leases` (o en el head real mostrado por `alembic heads` para el commit probado).
+1. Ejecutar migraciones y confirmar que Alembic queda en `0022_integration_operations` (o en el head real mostrado por `alembic heads` para el commit probado).
 2. Verificar `/healthz` y `/readyz`.
 3. Crear el primer administrador y probar login/logout, CSRF y revocación de sesión.
 4. Crear dos usuarios de prueba y verificar aislamiento de conversaciones, memorias, archivos, proyectos, integraciones y notificaciones.
