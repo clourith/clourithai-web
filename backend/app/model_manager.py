@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import require_admin
+from app.db import ModelAccessGrant, User
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -113,7 +114,7 @@ async def installed_models() -> list[dict[str, Any]]:
 
 
 @router.get("/installed")
-async def list_installed() -> dict[str, Any]:
+async def list_installed(current_user: User = Depends(require_admin)) -> dict[str, Any]:
     models = await installed_models()
     return {"models": models, "count": len(models), "backup_model": BACKUP_MODEL}
 
