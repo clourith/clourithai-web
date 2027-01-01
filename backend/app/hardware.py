@@ -105,7 +105,7 @@ def classify_model(
     model_size_bytes: int,
     total_ram_bytes: int,
     available_ram_bytes: int,
-    cpu_cores: int,
+    cpu_cores: float,
     disk_free_bytes: int,
     gpu_vram_bytes: int = 0,
     context_length: int = 4096,
@@ -175,9 +175,9 @@ def current_hardware() -> dict[str, Any]:
             cgroup_available = max(0, int(cgroup["memory_limit_bytes"]) - int(cgroup["memory_current_bytes"]))
             available = min(available, cgroup_available) if available else cgroup_available
 
-    cpu_count = os.cpu_count() or 1
+    cpu_count = float(os.cpu_count() or 1)
     if cgroup["cpu_quota_cores"] is not None:
-        cpu_count = min(cpu_count, int(cgroup["cpu_quota_cores"]))
+        cpu_count = min(cpu_count, float(cgroup["cpu_quota_cores"]))
 
     load = _read_text("/proc/loadavg")
     uptime = _read_text("/proc/uptime")
@@ -206,7 +206,7 @@ def current_hardware() -> dict[str, Any]:
             continue
 
     return {
-        "cpu_cores": max(1, cpu_count),
+        "cpu_cores": max(0.01, cpu_count),
         "ram_total_bytes": total,
         "ram_available_bytes": available,
         "disk_total_bytes": disk.total,
