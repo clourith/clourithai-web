@@ -516,12 +516,13 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'automations') loadAutomations();
     if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
+    if (view === 'integrations') loadIntegrationWorkspace();
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
