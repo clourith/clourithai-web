@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.automation as automation
 import app.main as core
-from app.db import AutomationAccessGrant, AutomationTemplate, Base, User
+from app.db import AutomationAccessGrant, AutomationTemplate, Base, Project, Task, TaskRun, User
 
 
 class FakeResponse:
@@ -59,6 +59,9 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
             ))
             await db.flush()
             db.add(AutomationAccessGrant(user_id="user-a", template_id="template-1", allowed=False))
+            db.add(Project(id="project-a", owner_user_id="user-a", name="Proyecto A"))
+            await db.flush()
+            db.add(Task(id="task-a", project_id="project-a", title="Desplegar web"))
             await db.commit()
 
     asyncio.run(setup())
@@ -133,6 +136,27 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         )
         assert duplicate.status_code == 202
         assert duplicate.json()["id"] == run_id
+
+        # Task execution is tied to the task owner's project and has its own private history.
+        task_requested = client.post(
+            "/api/v1/tasks/task-a/runs",
+            headers={"Idempotency-Key": "task-run-0001"},
+            json={"workflow_key": "approved-workflow", "input": {"action": "test"}},
+        )
+        assert task_requested.status_code == 202
+        assert task_requested.json()["status"] == "pending_confirmation"
+        task_run_id = task_requested.json()["task_run_id"]
+        current["id"] = "user-b"
+        assert client.get("/api/v1/tasks/task-a/runs").status_code == 404
+        assert client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm").status_code == 404
+        current["id"] = "user-a"
+        task_confirmed = client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm")
+        assert task_confirmed.status_code == 200
+        assert task_confirmed.json()["status"] == "succeeded"
+        task_history = client.get("/api/v1/tasks/task-a/runs")
+        assert task_history.status_code == 200
+        assert task_history.json()["runs"][0]["id"] == task_run_id
+        assert task_history.json()["runs"][0]["status"] == "succeeded"
 
         # A workflow cannot be called using an arbitrary client-provided key.
         missing = client.post(
