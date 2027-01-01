@@ -94,25 +94,21 @@ async def retrieve_context_for_prompt(
     limit: int = 5,
 ) -> tuple[list[dict], str]:
     """Return private, semantically ranked excerpts for one authenticated owner."""
-    try:
-        rows = (await db.execute(
-            text("""
-                SELECT e.embedding_json, c.content, c.chunk_index, f.id AS file_id,
-                       f.original_name AS filename
-                FROM file_chunk_embeddings e
-                JOIN file_text_chunks c ON c.id = e.chunk_id
-                JOIN user_files f ON f.id = c.file_id
-                WHERE e.owner_user_id = :owner
-                  AND c.owner_user_id = :owner
-                  AND f.owner_user_id = :owner
-                  AND e.embedding_model = :model
-                LIMIT 5000
-            """),
-            {"owner": owner_user_id, "model": EMBEDDING_MODEL},
-        )).mappings().all()
-    except Exception:
-        # A missing migration/index must never break ordinary chat.
-        return [], "index_unavailable"
+    rows = (await db.execute(
+        text("""
+            SELECT e.embedding_json, c.content, c.chunk_index, f.id AS file_id,
+                   f.original_name AS filename
+            FROM file_chunk_embeddings e
+            JOIN file_text_chunks c ON c.id = e.chunk_id
+            JOIN user_files f ON f.id = c.file_id
+            WHERE e.owner_user_id = :owner
+              AND c.owner_user_id = :owner
+              AND f.owner_user_id = :owner
+              AND e.embedding_model = :model
+            LIMIT 5000
+        """),
+        {"owner": owner_user_id, "model": EMBEDDING_MODEL},
+    )).mappings().all()
     if not rows:
         return [], "not_indexed"
     try:
