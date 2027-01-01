@@ -376,3 +376,11 @@ def test_agent_osv_batch_mismatch_is_reported_as_partial_not_clean():
     assert complete is False
     assert len(bounded[0]["vulnerabilities"]) == 50
     assert normalize_osv_batch_results(packages, {"results": "invalid"}) == ([], False)
+
+
+def test_agent_cargo_lock_dependencies_use_crates_io_for_osv_and_cargo_purl():
+    sbom = make_cyclonedx_sbom(
+        "example/agent", "a" * 40,
+        [{"ecosystem": "crates.io", "name": "serde", "version": "1.0.200"}],
+    )
+    assert sbom["components"][0]["purl"] == "pkg:cargo/serde@1.0.200"
