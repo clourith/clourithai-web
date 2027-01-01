@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from app.automation import _dispatch_run
 from app.config import settings
-from app.db import AutomationRun, AutomationTemplate, SessionLocal, TaskRun
+from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, TaskRun, User
 
 logger = logging.getLogger("clourithai.automation-worker")
 
@@ -61,6 +61,33 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
                 if task_run is not None:
                     task_run.status = "failed"
                     task_run.error_code = "template_disabled"
+                    task_run.finished_at = now
+            await db.commit()
+            return True
+
+        # Re-check the owner's active status and current grant immediately before
+        # dispatch. A permission revoked while queued must prevent the side effect.
+        owner = await db.get(User, row.user_id)
+        denial_code = None
+        if owner is None or not owner.is_active:
+            denial_code = "owner_disabled"
+        elif owner.role != "admin":
+            grant = (await db.execute(select(AutomationAccessGrant).where(
+                AutomationAccessGrant.user_id == owner.id,
+                AutomationAccessGrant.template_id == template.id,
+                AutomationAccessGrant.allowed.is_(True),
+            ))).scalar_one_or_none()
+            if grant is None:
+                denial_code = "permission_revoked"
+        if denial_code:
+            row.status = "failed"
+            row.error_code = denial_code
+            row.finished_at = now
+            if row.task_run_id:
+                task_run = await db.get(TaskRun, row.task_run_id)
+                if task_run is not None:
+                    task_run.status = "failed"
+                    task_run.error_code = denial_code
                     task_run.finished_at = now
             await db.commit()
             return True
