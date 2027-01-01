@@ -250,7 +250,12 @@ async function apiRequest(path, options = {}) {
         headers,
         credentials: 'same-origin'
     });
-    return parseResponse(response);
+    try {
+        return await parseResponse(response);
+    } catch (error) {
+        if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+        throw error;
+    }
 }
 
 function showWorkspaceView(view) {
@@ -281,7 +286,7 @@ const projectsList = document.getElementById('projectsList');
 const projectDetail = document.getElementById('projectDetail');
 const createProjectForm = document.getElementById('createProjectForm');
 const createTaskForm = document.getElementById('createTaskForm');
-let selectedProjectId = null;
+let selectedProjectId = null;\nlet selectedTaskForAutomation = null;
 
 function addEmptyState(container, message) {
     container.replaceChildren();
@@ -369,11 +374,8 @@ async function loadTasks() {
             runButton.type = 'button';
             runButton.textContent = 'Automatizar';
             runButton.addEventListener('click', () => {
+                selectedTaskForAutomation = task.id;
                 showWorkspaceView('automations');
-                window.setTimeout(() => {
-                    const target = document.querySelector(`[data-task-id="${task.id}"]`);
-                    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }, 100);
             });
             actions.append(toggle, runButton);
             row.append(info, actions);
@@ -461,11 +463,19 @@ async function loadAutomations() {
             run.addEventListener('click', async () => {
                 run.disabled = true;
                 try {
-                    const result = await apiRequest(`/api/v1/automations/${encodeURIComponent(template.workflow_key)}/runs`, {
+                    const taskId = selectedTaskForAutomation;
+                    const runPath = taskId
+                        ? `/api/v1/tasks/${taskId}/runs`
+                        : `/api/v1/automations/${encodeURIComponent(template.workflow_key)}/runs`;
+                    const runBody = taskId
+                        ? { workflow_key: template.workflow_key, input: {} }
+                        : { input: {} };
+                    const result = await apiRequest(runPath, {
                         method: 'POST',
                         headers: { 'Idempotency-Key': createSessionId() },
-                        body: JSON.stringify({ input: {} })
+                        body: JSON.stringify(runBody)
                     });
+                    selectedTaskForAutomation = null;
                     if (result.status === 'pending_confirmation') {
                         const confirmButton = document.createElement('button');
                         confirmButton.className = 'small-action';
