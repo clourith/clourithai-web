@@ -38,7 +38,12 @@ jobs_lock = asyncio.Lock()
 
 def validate_model_ref(name: str) -> str:
     name = name.strip()
-    if not MODEL_REF.fullmatch(name) or ".." in name or name.startswith(("/", ".", "-")):
+    if (
+        not MODEL_REF.fullmatch(name)
+        or "://" in name
+        or ".." in name
+        or name.startswith(("/", ".", "-"))
+    ):
         raise HTTPException(status_code=422, detail="Invalid Ollama model reference")
     return name
 
