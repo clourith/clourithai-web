@@ -211,4 +211,4 @@ The Agent Hub security inventory is a read-only inspection feature. It never exe
 
 The corresponding regression tests cover lazy lockfile iteration, malformed OSV records, bounded OSV response parsing, and bounded GitHub tree JSON parsing. The last two tests must be confirmed by completed successful GitHub Actions runs before this section is considered CI-verified.
 
-- GitHub branch creation, file commits and pull-request creation now stream successful write responses and cap decompressed JSON at 256,000 bytes and 20,000 nodes (maximum depth 50). Oversized or malformed write responses fail closed; uncertain network outcomes remain non-retryable until reconciled.
+- GitHub branch creation, file commits and pull-request creation now stream successful write responses and cap decompressed JSON at 256,000 bytes and 20,000 nodes (maximum depth 50). Branch/file preflight metadata is also streamed under the same budget. Oversized or malformed write responses fail closed; uncertain network outcomes remain non-retryable until reconciled.
