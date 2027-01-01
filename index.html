@@ -201,6 +201,24 @@
               <button class="secondary-action" type="submit">Guardar permiso</button>
               <p class="form-feedback" id="grantFeedback"></p>
             </form>
+            <div class="panel-title spaced"><h3>Permisos de modelos y proveedores</h3></div>
+            <form class="stacked-form" id="modelGrantForm">
+              <label>Usuario<select name="user_id" id="modelGrantUserSelect" required></select></label>
+              <label>Tipo de permiso<select name="resource_type" required>
+                <option value="local_models">Modelos locales</option>
+                <option value="model">Modelo concreto</option>
+                <option value="provider">Proveedor API</option>
+                <option value="paid_api_models">Modelos de pago</option>
+                <option value="quota_limited_models">Modelos con cuota</option>
+              </select></label>
+              <label>Modelo, proveedor o * para todos<input name="resource_id" required maxlength="200" value="*" placeholder="* o identificador"></label>
+              <label class="check-line"><input name="allowed" type="checkbox"> Permitir acceso</label>
+              <label>Máximo de ejecuciones simultáneas (opcional)<input name="max_concurrent" type="number" min="1" max="20" placeholder="Sin límite configurado"></label>
+              <label>Presupuesto máximo en microunidades (opcional)<input name="budget_limit_micros" type="number" min="0" placeholder="Sin presupuesto configurado"></label>
+              <button class="secondary-action" type="submit">Guardar permiso de modelo</button>
+              <p class="form-feedback" id="modelGrantFeedback"></p>
+            </form>
+            <div id="modelGrants" class="module-list"><div class="empty-state">Selecciona un usuario para ver sus permisos.</div></div>
             <div class="panel-title spaced"><h3>Workflows registrados</h3></div>
             <div id="adminTemplates" class="module-list"><div class="empty-state">Cargando workflows…</div></div>
           </div>
