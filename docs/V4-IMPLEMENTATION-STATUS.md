@@ -118,3 +118,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Validación CI de cuotas por usuario: ejecución `53092015674` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, JavaScript, build Docker y Nginx. Incluye bloqueo por exceso de cuota tanto en subidas como en artefactos generados.
 
 - Seguridad de autenticación: `X-Real-IP` solo se acepta desde peers incluidos en `TRUSTED_PROXY_IPS`; por defecto se usa la IP del peer inmediato. La lista debe configurarse tras verificar la red real del proxy en Coolify/Traefik.
+
+
+## Dictado por voz en el chat
+
+- El compositor incorpora un botón de micrófono que inicia/detiene el reconocimiento de voz del navegador mediante Web Speech API (SpeechRecognition / webkitSpeechRecognition).
+- Idioma predeterminado: español de España (es-ES). Los resultados provisionales aparecen mientras se habla y el texto final queda en el campo de mensaje para editarlo antes de enviarlo; nunca se envía automáticamente.
+- La interfaz muestra estados de escucha, errores y permisos, y conserva el borrador que ya estuviera escrito.
+- Requiere HTTPS y un navegador compatible (principalmente Chrome/Edge actuales). Si el navegador no ofrece SpeechRecognition, el botón informa de ello.
+- La API Web Speech puede utilizar un servicio de reconocimiento del proveedor del navegador y su tratamiento del audio depende del navegador/configuración. Esta implementación no instala Whisper ni procesa el audio localmente en el VPS. Para dictado totalmente local se deberá añadir más adelante un motor Whisper.cpp/faster-whisper en infraestructura propia.
