@@ -119,11 +119,11 @@ async def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-async def bootstrap_first_admin() -> None:
+async def bootstrap_first_admin(session_factory=SessionLocal) -> None:
     """Create the first admin once; never reset an existing account on restart."""
     if not settings.auth_pepper:
         return
-    async with SessionLocal() as db:
+    async with session_factory() as db:
         existing = await db.scalar(select(func.count()).select_from(User))
         if existing:
             return
