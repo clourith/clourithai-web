@@ -379,3 +379,8 @@ Projects support private text/code workspace files with owner-scoped CRUD, relat
 
 
 The static HTML preview uses an opaque sandboxed iframe with a restrictive CSP. It does not execute scripts, submit forms, navigate the top-level page or make external connections. It is a visual HTML-only preview, not a runtime for application code.
+
+
+### Multi-agent planner mode
+
+The collaboration API supports a three-model planner flow: one model creates 2–4 bounded subtasks in JSON, a distinct local worker model solves them sequentially, and a third model integrates the results. All models must be installed and authorized for the current user. The flow does not execute tools or arbitrary code and treats plan/worker output as untrusted data. Sequential execution is intentional for CPU/RAM control; it is not a parallel agent swarm or a factual-verification guarantee.
