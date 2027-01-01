@@ -23,6 +23,7 @@ class FakeResponse:
 
 class FakeAsyncClient:
     calls = 0
+    callback_handler = None
 
     def __init__(self, *args, **kwargs):
         self.timeout = kwargs.get("timeout")
@@ -40,6 +41,8 @@ class FakeAsyncClient:
         assert headers["X-ClourithAI-Run-ID"]
         body = json.loads(content)
         assert body["workflow_key"] == "approved-workflow"
+        if type(self).callback_handler is not None:
+            await type(self).callback_handler(body, headers)
         return FakeResponse()
 
 
@@ -134,11 +137,36 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         confirmed = client.post(f"/api/v1/automations/runs/{run_id}/confirm")
         assert confirmed.status_code == 200
         assert confirmed.json()["status"] == "queued"
-        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+
+        # Simulate a very fast n8n workflow: its signed completion callback
+        # arrives while the initial webhook HTTP response is still in flight.
+        callback_payload = {"status": "succeeded", "summary": "Workflow completado", "error_code": None}
+        callback_time = {"timestamp": None}
+        async def complete_before_webhook_response(body, headers):
+            from uuid import UUID
+            timestamp_value = str(int(time.time()))
+            raw_callback = json.dumps(callback_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            digest_value = automation.hashlib.sha256(raw_callback).hexdigest()
+            signed_value = f"{timestamp_value}.{body['run_id']}.{digest_value}".encode("utf-8")
+            signature_value = automation.hmac.new(b"s" * 48, signed_value, automation.hashlib.sha256).hexdigest()
+            callback_time["timestamp"] = timestamp_value
+            async with sessions() as callback_db:
+                await automation.automation_callback(
+                    UUID(body["run_id"]),
+                    automation.AutomationCallback(**callback_payload),
+                    timestamp_value,
+                    signature_value,
+                    callback_db,
+                )
+        FakeAsyncClient.callback_handler = complete_before_webhook_response
+        try:
+            assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+        finally:
+            FakeAsyncClient.callback_handler = None
         accepted_runs = client.get("/api/v1/automations/runs").json()["runs"]
         accepted_run = next(item for item in accepted_runs if item["id"] == run_id)
-        assert accepted_run["status"] == "running"
-        assert accepted_run["finished_at"] is None
+        assert accepted_run["status"] == "succeeded"
+        assert accepted_run["finished_at"] is not None
 
         # A signed callback marks the actual n8n workflow completion.
         callback_payload = {"status": "succeeded", "summary": "Workflow completado", "error_code": None}
