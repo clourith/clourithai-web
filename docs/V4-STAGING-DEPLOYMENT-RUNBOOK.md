@@ -39,7 +39,7 @@
 - Montar un volumen persistente privado en `/models`, escribible por UID 10002 (`voiceuser`). Configurar `VOICE_MODEL_PATH=/models/tiny` o la ruta local equivalente que contenga el modelo CTranslate2 completo.
 - **No se descarga ningún modelo cuando un usuario pulsa el micrófono.** El worker solo carga un directorio local que ya haya sido provisionado; si falta, `/healthz` devuelve `model_installed=false` y la API informa `model_not_installed`.
 - La provisión y actualización del modelo es una tarea administrativa fuera de las rutas de usuario: obtener una distribución CTranslate2 de una fuente de confianza en un proceso controlado, verificar su integridad/licencia, copiarla al volumen privado y asignar propiedad/permisos a UID 10002. No montar el socket Docker ni exponer el volumen a usuarios. No guardar tokens de descarga en el contenedor ni en Git.
-- Antes de activar el dictado, verificar desde el worker que la ruta configurada existe y contiene los archivos del modelo; después ejecutar una transcripción de prueba autorizada en staging.
+- Antes de activar el dictado, verificar desde el worker que la ruta configurada existe y contiene al menos el archivo `model.bin` de CTranslate2; `/healthz` solo informa `model_installed=true` cuando se cumple esa condición. Después ejecutar una transcripción de prueba autorizada en staging.
 - El audio se procesa en el worker, se elimina el fichero temporal al terminar y no se conserva como archivo del usuario.
 
 ### n8n
