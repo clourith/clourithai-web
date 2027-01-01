@@ -85,7 +85,7 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 14. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
 15. Confirmar notificaciones privadas y el registro de auditoría administrativo.
 16. Ejecutar pruebas de backup y restauración en un entorno desechable.
-17. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
+17. Probar los modos de colaboración directo, doble revisión, Consejo y Planificador con tres modelos locales distintos; revisar permisos y límites de recursos.\n18. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
 
 ## 5. Criterios para promover a producción
 
