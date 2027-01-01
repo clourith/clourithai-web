@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, require_admin, validate_csrf
 from app.config import settings
-from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User
+from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User, UserNotification
 
 router = APIRouter(tags=["automation-center"])
 WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
@@ -234,6 +234,13 @@ async def automation_callback(
     row.response_summary = payload.summary.strip() or None
     row.error_code = payload.error_code if payload.status == "failed" else None
     row.finished_at = now
+    db.add(UserNotification(
+        user_id=row.user_id,
+        event_type="automation_" + payload.status,
+        title="Automatización completada" if payload.status == "succeeded" else "Automatización fallida",
+        body=(row.response_summary or row.error_code or "La ejecución ha terminado.")[:500],
+        resource_id=row.id,
+    ))
     if row.task_run_id:
         task_run = await db.get(TaskRun, row.task_run_id)
         if task_run is not None:
