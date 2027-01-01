@@ -334,3 +334,42 @@ def test_namespaced_ollama_model_size_uses_namespace_manifest(monkeypatch):
         "https://registry.ollama.ai/v2/huihui_ai/Qwen4-abliterated/"
         "manifests/35b-a3b-UD-Q4_K_M"
     )
+
+
+def test_model_pull_job_transitions_cannot_overwrite_terminal_states(monkeypatch, tmp_path):
+    import asyncio
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    import app.model_manager as manager
+    from app.db import Base, ModelPullJob
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-pull-state.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(manager, "SessionLocal", sessions)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                ModelPullJob(id="completed-job", model_name="qwen2.5:3b",
+                             status="completed", phase="success"),
+                ModelPullJob(id="cancelling-job", model_name="qwen2.5:7b",
+                             status="cancelling", phase="cancelling"),
+            ])
+            await db.commit()
+
+        # A late cancellation must not rewrite a job that already completed.
+        assert await manager.persist_job("completed-job", status="cancelled", phase="cancelled") is False
+        # A late completion must not win after the cancellation transition.
+        assert await manager.persist_job("cancelling-job", status="completed", phase="success") is False
+        assert await manager.persist_job("cancelling-job", status="cancelled", phase="cancelled") is True
+
+        async with sessions() as db:
+            completed = await db.get(ModelPullJob, "completed-job")
+            cancelled = await db.get(ModelPullJob, "cancelling-job")
+            assert completed.status == "completed"
+            assert cancelled.status == "cancelled"
+        await engine.dispose()
+
+    asyncio.run(scenario())
