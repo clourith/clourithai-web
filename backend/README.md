@@ -144,3 +144,26 @@ Las estimaciones son conservadoras y aproximadas. El tamaño descargado del mode
 - Una licencia declarada por GitHub no equivale a una revisión legal. La instalación requerirá análisis de licencia, dependencias, actividad, procedencia, permisos, secretos, acceso de red y aislamiento antes de habilitarla.
 
 La búsqueda utiliza la API pública de GitHub y puede estar sujeta a sus límites de uso. La shortlist es una lista inicial de proyectos conocidos, no un ranking exhaustivo ni una recomendación automática.
+
+
+## Model Hub / Model Manager (primera fase)
+
+Rutas protegidas por el token de servicio:
+
+- \`GET /api/v1/model-hub/installed\`: inventario local de Ollama.
+- \`GET /api/v1/model-hub/installed/{name}/details\`: detalles de un modelo instalado (\`/api/show\`).
+- \`GET /api/v1/model-hub/catalog/search?q=...\`: búsqueda de metadatos públicos en Hugging Face. La licencia se muestra solo si el repositorio la declara; la compatibilidad Ollama queda como no verificada.
+- \`POST /api/v1/model-hub/pull\` con \`{"name":"qwen2.5:7b"}\`: inicia una descarga asíncrona.
+- \`GET /api/v1/model-hub/jobs/{job_id}\`: consulta fase, bytes y porcentaje cuando Ollama los informa.
+- \`POST /api/v1/model-hub/jobs/{job_id}/cancel\`: solicita cancelar la tarea de descarga.
+- \`DELETE /api/v1/model-hub/installed/{name}\` con \`{"confirm":true}\`: elimina un modelo instalado, salvo el modelo de recuperación protegido.
+
+Límites y garantías de esta fase:
+
+- Una descarga activa por proceso para reducir presión sobre RAM, CPU y disco.
+- Los trabajos viven en memoria del proceso; un reinicio del backend pierde su historial y cancela las tareas en curso. La persistencia y coordinación multiworker quedan pendientes.
+- La cancelación interrumpe la petición de descarga al daemon Ollama; el comportamiento exacto de limpieza de capas parciales depende de Ollama.
+- \`qwen2.5:3b\` no se puede borrar desde esta API.
+- No se ejecutan instalaciones automáticamente desde resultados de Hugging Face. El usuario debe elegir una referencia Ollama válida.
+- El catálogo no calcula todavía requisitos reales ni valida licencias legalmente. El Hardware Advisor existente debe ampliarse para puntuar modelos candidatos antes de habilitar una descarga desde la interfaz.
+- No exponer la API directamente al navegador: mantener el token en el backend y añadir autenticación/BFF antes de integrar la UI.
