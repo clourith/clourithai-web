@@ -90,6 +90,10 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             )
             assert created.status_code == 201
             friend_id = created.json()["id"]
+            audit = client.get("/api/v1/admin/audit-events")
+            assert audit.status_code == 200
+            assert any(event["action"] == "user.created" and event["target_user_id"] == friend_id
+                       for event in audit.json()["events"])
 
             with TestClient(core.app, base_url="https://testserver") as friend_client:
                 friend_login = friend_client.post(
