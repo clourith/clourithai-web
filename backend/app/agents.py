@@ -357,7 +357,7 @@ def normalize_osv_batch_results(
         if index >= len(results) or not isinstance(results[index], dict):
             complete = False
             continue
-        vulnerabilities = results[index].get("vulns") or []
+        vulnerabilities = results[index].get("vulns", [])
         if not isinstance(vulnerabilities, list):
             complete = False
             continue
