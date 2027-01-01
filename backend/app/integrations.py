@@ -344,13 +344,13 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
             base_response = await client.get(
                 f"{GITHUB_API}/repos/{repository}/git/ref/heads/{base_name}", headers=headers
             )
-            if base_response_status == 401:
+            if base_response.status_code == 401:
                 raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-            if base_response_status == 403:
+            if base_response.status_code == 403:
                 raise HTTPException(status_code=403, detail="GitHub denied branch access; check repository permissions")
-            if base_response_status == 404:
+            if base_response.status_code == 404:
                 raise HTTPException(status_code=404, detail="Base branch was not found")
-            if base_response_status >= 400:
+            if base_response.status_code >= 400:
                 raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
             base_data = base_response.json()
             sha = (base_data.get("object") or {}).get("sha")
