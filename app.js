@@ -979,6 +979,16 @@ document.getElementById('collaborationMode')?.addEventListener('change', event =
     advisorField?.classList.toggle('hidden', event.target.value !== 'council');
     if (event.target.value !== 'direct') loadCollaborationModels();
 });
+document.getElementById('collaborationAdvisorModel')?.addEventListener('change', () => {
+    const primaryValue = document.getElementById('collaborationPrimaryModel')?.value;
+    const reviewerValue = document.getElementById('collaborationReviewerModel')?.value;
+    const advisor = document.getElementById('collaborationAdvisorModel');
+    if (advisor && [primaryValue, reviewerValue].includes(advisor.value)) {
+        const alternative = [...advisor.options].find(option => option.value && ![primaryValue, reviewerValue].includes(option.value));
+        if (alternative) advisor.value = alternative.value;
+    }
+});
+
 document.getElementById('collaborationReviewerModel')?.addEventListener('change', () => {
     const primaryValue = document.getElementById('collaborationPrimaryModel')?.value;
     const reviewerValue = document.getElementById('collaborationReviewerModel')?.value;
