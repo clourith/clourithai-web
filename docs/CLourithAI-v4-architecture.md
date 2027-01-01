@@ -3,6 +3,7 @@
 Estado: diseño inicial, no desplegado. Esta rama no modifica `main` ni los servicios activos del VPS.
 
 - [Multi-Agent Collaboration Engine](MULTI-AGENT-COLLABORATION-ENGINE.md) — colaboración, debate y verificación entre modelos.
+- [Runbook de staging](V4-STAGING-DEPLOYMENT-RUNBOOK.md) — despliegue aislado, validaciones y criterios de promoción.
 
 ## 1. Objetivo
 
