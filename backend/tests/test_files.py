@@ -163,6 +163,11 @@ def test_code_studio_scaffolds_are_allowlisted_and_escape_html_names():
     assert "app/main.py" in api_files
     cli_files = files._scaffold_files("python-cli", "Mi CLI", "")
     assert "src/main.py" in cli_files
+    godot_files = files._scaffold_files("godot-2d", 'Juego "Aventura"', "Juego de prueba")
+    assert "project.godot" in godot_files
+    assert 'config/name="Juego \\"Aventura\\""' in godot_files["project.godot"]
+    assert "[gd_scene load_steps=2 format=3]" in godot_files["scenes/main.tscn"]
+    assert "move_and_slide()" in godot_files["scripts/player.gd"]
     with pytest.raises(HTTPException):
         files._scaffold_files("unknown", "Proyecto", "")
 
