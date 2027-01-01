@@ -109,3 +109,26 @@ Migración añadida: `migrations/versions/0002_learning.py`.
 - El token de servicio no debe incluirse en el navegador. No exponer esta API públicamente hasta implementar un BFF/login seguro.
 - No conectar la memoria al frontend ni a la producción durante esta fase.
 - No cambiar el webhook v3 de producción.
+
+
+## Hardware Advisor (primera fase)
+
+- `GET /api/v1/system/hardware`: detecta CPU lógica, RAM total/disponible, disco y presencia preliminar de dispositivos gráficos en Linux.
+- `GET /api/v1/models/advisor`: compara los modelos ya instalados en Ollama con la RAM/disco actuales.
+- `POST /api/v1/models/advisor/simulate`: simula capacidad de RAM, CPU, disco y VRAM para estudiar futuras ampliaciones.
+
+Ejemplo de simulación:
+
+```json
+{
+  "total_ram_gib": 64,
+  "available_ram_gib": 52,
+  "cpu_cores": 16,
+  "disk_free_gib": 300,
+  "gpu_vram_gib": 0
+}
+```
+
+Estados de recomendación: `recommended`, `limited`, `not_recommended`, `incompatible`.
+
+Las estimaciones son conservadoras y aproximadas. El tamaño descargado del modelo no equivale a su consumo real: contexto, cuantización, caché KV, concurrencia, backend y arquitectura pueden cambiar sustancialmente la RAM/VRAM necesaria. La detección de GPU/VRAM todavía es preliminar. El catálogo consulta modelos instalados en Ollama; el descubrimiento remoto de modelos, licencias y descarga con progreso se implementará en el siguiente bloque. El asesor no instala ni elimina modelos.
