@@ -258,6 +258,21 @@ async def search_catalog(
         raise HTTPException(status_code=502, detail="Model catalogue is temporarily unavailable")
 
 
+async def iter_bounded_ollama_events(response: httpx.Response, max_line_bytes: int = 65_536):
+    """Yield NDJSON event lines without buffering an unbounded line."""
+    buffer = bytearray()
+    async for chunk in response.aiter_bytes():
+        for piece in chunk.split(b"\\n"):
+            if len(buffer) + len(piece) > max_line_bytes:
+                raise ValueError("Ollama progress event exceeds size limit")
+            buffer.extend(piece)
+            if piece is not chunk.split(b"\\n")[-1]:
+                yield bytes(buffer).rstrip(b"\\r")
+                buffer.clear()
+    if buffer:
+        yield bytes(buffer).rstrip(b"\\r")
+
+
 async def run_pull(job_id: str, name: str) -> None:
     last_write = 0.0
     last_signature: tuple[Any, ...] | None = None
@@ -274,12 +289,14 @@ async def run_pull(job_id: str, name: str) -> None:
                 "POST", ollama_url("/api/pull"), json={"name": name, "stream": True}
             ) as response:
                 response.raise_for_status()
-                async for line in response.aiter_lines():
+                async for line in iter_bounded_ollama_events(response):
                     if not line:
                         continue
                     try:
                         event = json.loads(line)
-                    except ValueError:
+                    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+                        continue
+                    if not isinstance(event, dict):
                         continue
                     if event.get("error"):
                         raise RuntimeError("Ollama reported a model download error")
