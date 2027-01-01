@@ -185,3 +185,39 @@ def test_reindex_replaces_only_current_users_embeddings(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_embedding_endpoint_response_is_bounded():
+    import httpx
+    import pytest
+
+    async def run():
+        async def handler(request):
+            return httpx.Response(200, content=b'{"embeddings":[]}' + b" " * (8_000_001))
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            base_url="http://ollama.test",
+        ) as client:
+            with pytest.raises(ValueError, match="exceeds size limit"):
+                await rag._ollama_embed(client, ["hello"])
+
+    asyncio.run(run())
+
+
+def test_embedding_model_inventory_response_is_bounded():
+    import httpx
+    import pytest
+
+    async def run():
+        async def handler(request):
+            return httpx.Response(200, content=b'{"models":[]}' + b" " * (1_000_001))
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            base_url="http://ollama.test",
+        ) as client:
+            with pytest.raises(ValueError, match="exceeds size limit"):
+                await rag._require_embedding_model(client)
+
+    asyncio.run(run())
