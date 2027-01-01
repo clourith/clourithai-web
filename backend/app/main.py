@@ -407,9 +407,9 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     messages = history + [{"role": "user", "content": payload.message}]
 
     try:
-        # Infrastructure tools are available only in the administrator's chat.
-        # The first release is strictly read-only; Coolify mutations are not
-        # exposed to the model and will require a separate confirmation flow.
+        # Read-only Coolify tools are available to administrators. The proposal
+        # tool is added only when the current message passes the explicit-intent
+        # gate; no Coolify mutation is ever exposed to the model.
         from app.coolify_agent_tools import (
             execute_tool_calls, explicit_proposal_request, tools_for_user,
         )
