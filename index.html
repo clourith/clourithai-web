@@ -45,7 +45,7 @@
         <a class="nav-item active" href="#" data-view="home"><span class="nav-icon">⌂</span> Inicio</a>
         <a class="nav-item" href="#" data-view="home"><span class="nav-icon">◉</span> Chat IA</a>
         <a class="nav-item" href="#" data-view="projects"><span class="nav-icon">▣</span> Proyectos</a>
-        <a class="nav-item" href="#"><span class="nav-icon">◇</span> Modelos</a>
+        <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#"><span class="nav-icon">✧</span> Agentes</a>
         <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
@@ -224,6 +224,42 @@
           </div>
         </div>
         <p class="module-note">No actives un workflow hasta que el receptor n8n valide la firma HMAC compartida y hayas revisado sus acciones. Crear una cuenta no comparte datos privados entre usuarios.</p>
+      </section>
+\n
+      <section class="module-view hidden" id="modelsView">
+        <div class="module-header">
+          <div><div class="eyebrow">AI HUB · SOLO ADMINISTRADOR</div><h2>Model Hub</h2><p>Inventario local, hardware, catálogo y descargas de Ollama.</p></div>
+          <button class="secondary-action" id="refreshModelHub" type="button">↻ Actualizar</button>
+        </div>
+        <div class="model-hardware-grid">
+          <div class="panel-card module-panel"><div class="panel-title"><h3>Hardware detectado</h3></div><div id="hardwareSummary" class="module-list"><div class="empty-state">Consultando VPS…</div></div></div>
+          <div class="panel-card module-panel"><div class="panel-title"><h3>Recomendación de modelos instalados</h3></div><div id="modelAdvice" class="module-list"><div class="empty-state">Calculando estimaciones…</div></div></div>
+        </div>
+        <div class="module-columns model-columns">
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Modelos instalados</h3></div>
+            <div id="installedModels" class="module-list"><div class="empty-state">Cargando inventario…</div></div>
+          </div>
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Instalar modelo Ollama</h3></div>
+            <form class="stacked-form" id="pullModelForm">
+              <label>Referencia oficial de Ollama<input name="name" required maxlength="200" placeholder="por ejemplo: qwen2.5:7b-instruct-q4_K_M"></label>
+              <button class="primary-action" type="submit">Iniciar descarga</button>
+              <p class="form-feedback" id="pullModelFeedback"></p>
+            </form>
+            <div class="panel-title spaced"><h3>Descargas</h3></div>
+            <div id="modelJobs" class="module-list"><div class="empty-state">No hay descargas.</div></div>
+          </div>
+        </div>
+        <div class="panel-card module-panel catalog-panel">
+          <div class="panel-title"><h3>Catálogo de modelos · Hugging Face</h3></div>
+          <form class="inline-form" id="modelSearchForm">
+            <input name="q" required maxlength="120" placeholder="Buscar modelos, por ejemplo Qwen coder">
+            <button class="secondary-action" type="submit">Buscar catálogo</button>
+          </form>
+          <div id="modelCatalog" class="module-list"><div class="empty-state">Busca modelos para consultar licencia declarada, actividad y metadatos.</div></div>
+          <p class="module-note">Los resultados de Hugging Face son descubrimiento, no garantía de compatibilidad con Ollama. Verifica la referencia oficial, licencia y requisitos antes de descargar. Las estimaciones de hardware son orientativas.</p>
+        </div>
       </section>
 \n      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
     </main>
