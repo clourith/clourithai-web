@@ -116,9 +116,10 @@ Configurar en el host, sin guardar secretos en Git:
 - `DB_USER` y `DB_NAME`.
 - `FILES_PATH`: ruta host del volumen persistente de archivos.
 - `BACKUP_DIR`: destino, por defecto `/var/backups/clourithai`.
+- `BACKUP_QUIESCED=true`: confirmación explícita de que Core API, workers y cualquier proceso que escriba en DB/volumen están detenidos o en mantenimiento. Sin esta variable el script se niega a continuar.
 - Preferido: `AGE_RECIPIENT` con una clave pública age. Si se omite, el script se niega a crear copias sin cifrar salvo que se establezca expresamente `ALLOW_UNENCRYPTED_BACKUP=true`.
 
-Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprimido de documentos, manifiesto y SHA-256, con permisos restrictivos.
+Detener primero Core API y todos los workers/procesos que escriban en PostgreSQL o en el volumen de archivos; verificar que no quedan escritores y ejecutar `BACKUP_QUIESCED=true bash ops/backup.sh` (junto con las demás variables). Esta pausa evita capturar metadatos y archivos en instantes distintos. El script genera dump PostgreSQL, archivo comprimido de documentos, manifiesto y SHA-256, con permisos restrictivos. Construye la copia en un directorio temporal privado y solo la publica con un renombrado atómico cuando todos los artefactos y checksums están completos; si falla, limpia el directorio parcial. El validador de restore limita el archivo a 100.000 entradas y 100 GiB descomprimidos.
 
 ### Restore
 
