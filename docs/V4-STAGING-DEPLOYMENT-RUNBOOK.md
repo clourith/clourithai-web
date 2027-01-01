@@ -97,3 +97,29 @@ No promover hasta que:
 - Exista un plan de rollback de imagen, DB y archivos.
 
 La aprobación para desplegar en producción es una acción separada. Este runbook no ejecuta despliegues ni migraciones por sí mismo.
+
+
+## 6. Backup y restauración
+
+Se incluyen `ops/backup.sh` y `ops/restore.sh` para PostgreSQL y el volumen privado de archivos.
+
+### Backup
+
+Configurar en el host, sin guardar secretos en Git:
+- `DB_CONTAINER`: nombre del contenedor PostgreSQL.
+- `DB_USER` y `DB_NAME`.
+- `FILES_PATH`: ruta host del volumen persistente de archivos.
+- `BACKUP_DIR`: destino, por defecto `/var/backups/clourithai`.
+- Preferido: `AGE_RECIPIENT` con una clave pública age. Si se omite, el script se niega a crear copias sin cifrar salvo que se establezca expresamente `ALLOW_UNENCRYPTED_BACKUP=true`.
+
+Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprimido de documentos, manifiesto y SHA-256, con permisos restrictivos.
+
+### Restore
+
+- Detener Core API, worker de automatización y voice-worker antes de restaurar.
+- Elegir una copia y verificar el manifiesto.
+- Configurar `BACKUP_PATH`, `DB_CONTAINER`, `DB_USER`, `DB_NAME` y un `FILES_PATH` vacío.
+- Si la copia está cifrada, configurar `AGE_IDENTITY` con la clave privada age correspondiente.
+- Ejecutar explícitamente `bash ops/restore.sh --confirm`.
+- El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Restaurar en staging desechable antes de usarlo en producción.
+- La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
