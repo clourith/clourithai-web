@@ -3,6 +3,9 @@
 Telegram is an optional messaging channel. The ClourithAI web interface remains
 the primary control surface. The initial integration uses the existing n8n
 instance and the local Ollama model; it does not expose Ollama to the internet.
+Before enabling the workflow, verify that the n8n container can reach Ollama
+through a private Docker network. Network membership and service DNS must be
+checked on the actual VPS; this repository does not assume they are already set up.
 
 ## Current scope
 
@@ -50,7 +53,9 @@ before Telegram can invoke authenticated ClourithAI actions.
 
 - Telegram webhooks require the public HTTPS n8n URL. Do not expose Ollama's
   port 11434 publicly.
-- n8n must reach Ollama only over the existing private Docker network.
+- n8n must reach Ollama only over a private Docker network. Confirm the n8n
+  container is attached to that network and can resolve the Ollama service name;
+  do not solve connectivity by publishing port 11434 publicly.
 - Store the Telegram token as an n8n credential, not an environment variable
   printed in logs or a workflow field committed to Git.
 - Do not use the broad ClourithAI API_TOKEN as a workaround for user
