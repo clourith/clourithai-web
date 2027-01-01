@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.automation as automation
 import app.main as core
-from app.db import AutomationRun, AutomationTemplate, Base, User
+from app.db import AutomationAccessGrant, AutomationTemplate, Base, User
 
 
 class FakeResponse:
@@ -57,6 +57,8 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
                 webhook_path="webhook/approved-workflow", enabled=True,
                 requires_confirmation=True, created_by_user_id="user-a",
             ))
+            await db.flush()
+            db.add(AutomationAccessGrant(user_id="user-a", template_id="template-1", allowed=False))
             await db.commit()
 
     asyncio.run(setup())
@@ -82,6 +84,25 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         client = TestClient(core.app)
         templates = client.get("/api/v1/automations/templates")
         assert templates.status_code == 200
+        assert templates.json()["templates"] == []
+
+        denied = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "request-denied"},
+            json={"input": {}},
+        )
+        assert denied.status_code == 403
+
+        async def enable_for_alice():
+            async with sessions() as db:
+                grant = (await db.execute(select(AutomationAccessGrant).where(
+                    AutomationAccessGrant.user_id == "user-a"
+                ))).scalar_one()
+                grant.allowed = True
+                await db.commit()
+        asyncio.run(enable_for_alice())
+
+        templates = client.get("/api/v1/automations/templates")
         assert len(templates.json()["templates"]) == 1
         assert "webhook_path" not in templates.json()["templates"][0]
 
