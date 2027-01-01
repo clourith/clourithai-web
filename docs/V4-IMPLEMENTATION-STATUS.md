@@ -626,6 +626,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 ### Automation Center — entrega n8n de resultado incierto
 
 - Un timeout, error de transporte o respuesta HTTP 5xx después de iniciar el POST ya no se registra como fallo terminal: no demuestra que n8n no haya aceptado la ejecución. Los rechazos HTTP no-5xx sí se consideran fallos explícitos.
-- La ejecución conserva estado `running`, registra `n8n_delivery_uncertain` y sigue admitiendo el callback HMAC de finalización. Si no llega, el vencimiento normal aplica `callback_timeout`.
+- La ejecución conserva estado `running`, registra `n8n_delivery_uncertain` y sigue admitiendo el callback HMAC de finalización. Si no llega, el vencimiento normal aplica `callback_timeout`. Los workers reiniciados recuperan también los despachos interrumpidos como inciertos y callback-elegibles, iniciando el plazo de callback al recuperarlos si aún no había hora de inicio.
 - Un worker interrumpido antes de completar el despacho, mientras el estado durable sigue en `dispatching`, continúa recuperándose como `worker_interrupted`; en ambos casos se evita el reenvío automático a ciegas.
-- Añadida prueba de regresión para fallo de transporte ambiguo. CI pendiente.
+- Añadidas pruebas de regresión para fallo de transporte ambiguo y recuperación tras reinicio. CI pendiente.
