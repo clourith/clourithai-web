@@ -30,6 +30,16 @@
 - Conectar únicamente a la misma DB de staging, al Core/API interno cuando sea necesario y al webhook interno de n8n.
 - Escalar inicialmente a una sola réplica. Para varias réplicas, utilizar PostgreSQL y verificar el bloqueo `SKIP LOCKED`.
 
+### Local Voice Worker
+
+- Construir con `backend/Dockerfile.voice`.
+- No asignar dominio público ni puerto entrante. El Core debe ser el único cliente.
+- Configurar `VOICE_WORKER_SECRET` con el mismo secreto aleatorio en Core y worker.
+- Configurar `VOICE_MODEL_SIZE=tiny`, `VOICE_DEVICE=cpu`, `VOICE_COMPUTE_TYPE=int8` inicialmente.
+- Montar un volumen persistente en `/models`, escribible por UID 10002 (`voiceuser`). El modelo Whisper se descarga en la primera transcripción y después se reutiliza localmente.
+- El audio se procesa en el worker, se elimina el fichero temporal al terminar y no se conserva como archivo del usuario.
+- La primera descarga del modelo requiere acceso saliente a Hugging Face; las transcripciones posteriores pueden funcionar con el modelo ya almacenado.
+
 ### n8n
 
 - Utilizar una instancia/workflows de staging.
