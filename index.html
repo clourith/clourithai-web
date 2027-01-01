@@ -45,6 +45,7 @@
         <a class="nav-item active" href="#" data-view="home"><span class="nav-icon">⌂</span> Inicio</a>
         <a class="nav-item" href="#" data-view="home"><span class="nav-icon">◉</span> Chat IA</a>
         <a class="nav-item" href="#" data-view="projects"><span class="nav-icon">▣</span> Proyectos</a>
+        <a class="nav-item" href="#" data-view="calendar"><span class="nav-icon">▦</span> Calendario</a>
         <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
         <a class="nav-item" href="#" data-view="agents"><span class="nav-icon">✧</span> Agentes</a>
@@ -184,6 +185,18 @@
             <section class="task-column"><h4>Canceladas</h4><div id="taskCancelled" class="task-column-list"></div></section>
           </div>
         </section>
+      </section>
+
+      <section class="module-view hidden" id="calendarView">
+        <div class="module-header">
+          <div><div class="eyebrow">PLANIFICACIÓN PERSONAL</div><h2>Calendario de tareas</h2><p>Consulta los vencimientos de tus proyectos privados.</p></div>
+          <button class="secondary-action" id="refreshCalendar" type="button">↻ Actualizar</button>
+        </div>
+        <div class="calendar-range">
+          <label>Desde<input id="calendarStart" type="date"></label>
+          <label>Hasta<input id="calendarEnd" type="date"></label>
+        </div>
+        <div id="calendarEvents" class="calendar-events"><div class="empty-state">Cargando vencimientos…</div></div>
       </section>
 
       <section class="module-view hidden" id="automationsView">
