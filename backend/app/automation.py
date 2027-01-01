@@ -731,7 +731,7 @@ async def update_recurring_schedule(
     row = (await db.execute(select(AutomationSchedule).where(
         AutomationSchedule.id == str(schedule_id),
         AutomationSchedule.owner_user_id == user.id,
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Automation schedule not found")
     if payload.active:
@@ -746,6 +746,23 @@ async def update_recurring_schedule(
             ))).scalar_one_or_none()
             if grant is None:
                 raise HTTPException(status_code=403, detail="Automation permission is not enabled")
+        if not row.active:
+            owner = (await db.execute(
+                select(User).where(User.id == user.id).with_for_update()
+            )).scalar_one_or_none()
+            if owner is None or not owner.is_active:
+                raise HTTPException(status_code=403, detail="Active account required")
+            active_schedule_ids = (await db.execute(
+                select(AutomationSchedule.id).where(
+                    AutomationSchedule.owner_user_id == user.id,
+                    AutomationSchedule.active.is_(True),
+                )
+            )).scalars().all()
+            if len(active_schedule_ids) >= MAX_ACTIVE_SCHEDULES_PER_USER:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"An account can have at most {MAX_ACTIVE_SCHEDULES_PER_USER} active recurring automations",
+                )
         row.next_run_at = datetime.now(timezone.utc) + timedelta(seconds=row.interval_seconds)
     row.active = payload.active
     db.add(AuditEvent(
