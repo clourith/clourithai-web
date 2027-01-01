@@ -677,3 +677,56 @@ def test_normal_user_cannot_manage_automation_templates_or_user_grants(monkeypat
         assert [response.status_code for response in responses] == [403] * len(responses)
     finally:
         core.app.dependency_overrides.clear()
+
+
+def test_cancel_queued_run_prevents_worker_dispatch(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cancel-queued.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="user-cancel", username="cancel", username_normalized="cancel",
+                password_hash="unused", role="admin", is_active=True,
+            ))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-cancel", workflow_key="cancel-workflow",
+                name="Cancel", webhook_path="webhook/cancel-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="user-cancel",
+            ))
+            await db.flush()
+            db.add(AutomationRun(
+                id="run-cancel", template_id="template-cancel", user_id="user-cancel",
+                idempotency_key="cancel-queued-0001", input_json="{}", status="queued",
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def override_user():
+        return SimpleNamespace(id="user-cancel", role="admin")
+
+    core.app.dependency_overrides[automation.get_db] = override_db
+    core.app.dependency_overrides[automation.get_current_user] = override_user
+    monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
+    try:
+        response = TestClient(core.app).post("/api/v1/automations/runs/run-cancel/cancel")
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "cancelled"
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is False
+
+        async def verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "run-cancel")
+                assert row.status == "cancelled"
+        asyncio.run(verify())
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
