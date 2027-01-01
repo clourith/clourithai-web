@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+import app.voice_worker as voice_worker
+
+
+def _headers(raw: bytes, secret: str, extension: str = "webm"):
+    timestamp = str(int(time.time()))
+    digest = hashlib.sha256(raw).hexdigest()
+    signature = hmac.new(secret.encode(), f"{timestamp}.{digest}".encode(), hashlib.sha256).hexdigest()
+    return {
+        "X-ClourithAI-Timestamp": timestamp,
+        "X-ClourithAI-Signature": signature,
+        "X-Audio-Extension": extension,
+        "X-Audio-Language": "es",
+        "Content-Type": "audio/webm",
+    }
+
+
+def test_voice_worker_rejects_invalid_hmac(monkeypatch):
+    monkeypatch.setattr(voice_worker, "SHARED_SECRET", "s" * 48)
+    client = TestClient(voice_worker.app)
+    response = client.post(
+        "/transcribe",
+        content=b"not-real-audio",
+        headers={**_headers(b"not-real-audio", "s" * 48), "X-ClourithAI-Signature": "0" * 64},
+    )
+    assert response.status_code == 401
+
+
+def test_voice_worker_transcribes_locally_and_deletes_temporary_audio(monkeypatch):
+    secret = "v" * 48
+    monkeypatch.setattr(voice_worker, "SHARED_SECRET", secret)
+    observed = {}
+
+    class FakeModel:
+        def transcribe(self, path, **kwargs):
+            observed["path"] = path
+            observed["exists_during_transcription"] = Path(path).exists()
+            return [SimpleNamespace(text=" Hola"), SimpleNamespace(text=" mundo")], SimpleNamespace(
+                language="es", duration=2.5
+            )
+
+    monkeypatch.setattr(voice_worker, "_get_model", lambda: FakeModel())
+    raw = b"small test audio payload"
+    client = TestClient(voice_worker.app)
+    response = client.post("/transcribe", content=raw, headers=_headers(raw, secret))
+    assert response.status_code == 200
+    assert response.json()["text"] == "Hola mundo"
+    assert response.json()["processing"] == "local_cpu"
+    assert response.json()["audio_retained"] is False
+    assert observed["exists_during_transcription"] is True
+    assert not Path(observed["path"]).exists()
