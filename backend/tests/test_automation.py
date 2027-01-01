@@ -151,6 +151,22 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         )
         assert callback.status_code == 200
         assert callback.json()["status"] == "succeeded"
+        bad_signature = client.post(
+            f"/api/v1/automation-callback/{run_id}", json=callback_payload,
+            headers={"X-ClourithAI-Timestamp": timestamp, "X-ClourithAI-Signature": "0" * 64},
+        )
+        assert bad_signature.status_code == 401
+        expired_timestamp = str(int(time.time()) - 600)
+        expired_signature = automation.hmac.new(
+            b"s" * 48,
+            f"{expired_timestamp}.{run_id}.{digest}".encode("utf-8"),
+            automation.hashlib.sha256,
+        ).hexdigest()
+        expired_callback = client.post(
+            f"/api/v1/automation-callback/{run_id}", json=callback_payload,
+            headers={"X-ClourithAI-Timestamp": expired_timestamp, "X-ClourithAI-Signature": expired_signature},
+        )
+        assert expired_callback.status_code == 401
         assert FakeAsyncClient.calls == 1
 
         # Idempotency returns the existing run instead of dispatching it twice.
