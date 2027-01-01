@@ -24,7 +24,7 @@ def _add_failure_notification(db, row: AutomationRun) -> None:
 
 
 async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
-    """Fail in-flight work after a worker restart; never replay uncertain external side effects."""
+    """Recover interrupted dispatches as uncertain; never replay external side effects."""
     recovered = 0
     async with session_factory() as db:
         rows = (await db.execute(select(AutomationRun).where(
