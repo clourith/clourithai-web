@@ -352,3 +352,8 @@ La matriz viva de módulos, lo implementado frente a lo pendiente, las pruebas C
 - La operación exige confirmación explícita desde la interfaz, valida el identificador de repositorio y no acepta URLs/hosts arbitrarios.
 - La API usa el token personal del usuario y requiere que GitHub conceda el permiso de escritura correspondiente. No se crean ramas ni commits automáticamente.
 - Las creaciones se registran en la auditoría sin almacenar tokens.
+
+
+## Code Studio project workspace
+
+Each project may contain private UTF-8 text/code files stored with owner and project ownership in the Core database. The workspace API validates relative paths, blocks traversal, `.git`, `.env` variants (except `.env.example`) and private-key files, and applies 512 KiB per-file, 10 MiB per-project and 500-file limits. Writes use SHA-256 optimistic concurrency. ZIP import validates path names, symlinks/special files, encrypted entries, compression ratios, file count, expanded size, UTF-8 and binary NULs before writing any file; conflicting paths abort the entire import. ZIP export preserves only stored workspace files. Static HTML preview uses an empty iframe sandbox and a restrictive CSP; scripts, forms, external connections and navigation are disabled. No project code is executed by Core.
