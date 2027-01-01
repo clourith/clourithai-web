@@ -29,11 +29,11 @@
 ## Especificado, pero todavía no implementado
 
 
-- Kanban visual, calendario, panel de actividad y edición avanzada de proyectos/tareas. La interfaz básica de login, administración de usuarios y permisos ya está conectada al backend; falta una revisión end-to-end con navegador y cuentas reales.
-- Automation Center avanzado: scheduling, notificaciones, reintentos con backoff, progreso en tiempo real, callback HMAC configurado en los workflows n8n y pruebas reales en staging. La UI inicial de workflows y ejecuciones ya existe. El worker dedicado requiere servicio independiente en Coolify y compartir DB/configuración con Core.
+- La interfaz de login, administración, proyectos/tareas, Kanban, calendario y actividad ya está conectada a sus APIs privadas. Sigue pendiente la revisión end-to-end con navegador real, cuentas admin/usuario, sesión expirada, permisos revocados y tamaños móviles.
+- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC y expiración por timeout ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff, progreso en tiempo real, configurar el worker/bridge y callbacks reales en Coolify/n8n, y pruebas end-to-end en staging.
 - File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
 - Navegador aislado y verificación/citación de páginas completas. Web Research tiene API SearXNG y UI; requiere desplegar el servicio privado.
-- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
+- Integration Hub: GitHub permite lectura, ramas, commits y pull requests con confirmación, permisos y auditoría; las pruebas actuales usan respuestas simuladas. Siguen pendientes prueba con token real en staging, OAuth y conectores GitLab, Drive, correo, Discord/Telegram, MCP y webhooks.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
 - Code Studio tiene generación de ZIP para web, FastAPI, Python CLI y Godot 2D; workspace privado editable por proyecto, import/export ZIP validado y vista previa HTML estática sin scripts ni red. Terminal aislada, preview dinámico, depuración, colaboración en tiempo real y conexión segura a repositorios pendientes.
