@@ -101,6 +101,17 @@
                 <button class="suggestion" data-prompt="Ayúdame a crear código"><span>⌘</span><b>Generar código</b><small>Construir algo nuevo</small></button>
               </div>
             </div>
+            <div class="collaboration-controls" aria-label="Modo de respuesta">
+              <label>Modo
+                <select id="collaborationMode">
+                  <option value="direct">Rápido · un modelo</option>
+                  <option value="peer_review">Doble revisión · dos modelos</option>
+                  <option value="team">Equipo · dos modelos</option>
+                </select>
+              </label>
+              <label>Modelo principal<select id="collaborationPrimaryModel"><option value="">Modelo predeterminado</option></select></label>
+              <label id="reviewerModelField" class="hidden">Revisor<select id="collaborationReviewerModel"><option value="">Selecciona un revisor</option></select></label>
+            </div>
             <form class="composer" id="chatForm">
               <button type="button" class="attach" title="Adjuntar (próximamente)">＋</button>
               <input id="chatInput" autocomplete="off" placeholder="Escribe tu mensaje..." aria-label="Escribe tu mensaje">
