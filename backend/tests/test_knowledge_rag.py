@@ -221,3 +221,23 @@ def test_embedding_model_inventory_response_is_bounded():
                 await rag._require_embedding_model(client)
 
     asyncio.run(run())
+
+def test_embedding_response_accepts_supported_high_dimension_batches():
+    import httpx
+
+    async def run():
+        vectors = [[0.0] * rag.MAX_EMBEDDING_DIMENSIONS for _ in range(4)]
+        body = json.dumps({"embeddings": vectors}).encode()
+
+        async def handler(request):
+            return httpx.Response(200, content=body)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            base_url="http://ollama.test",
+        ) as client:
+            result = await rag._ollama_embed(client, ["a", "b", "c", "d"])
+        assert len(result) == 4
+        assert all(len(vector) == rag.MAX_EMBEDDING_DIMENSIONS for vector in result)
+
+    asyncio.run(run())
