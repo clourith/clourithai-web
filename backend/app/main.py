@@ -91,6 +91,8 @@ class MemoryCreate(BaseModel):
     def require_review_for_model_memories(self):
         if self.source_type != "user" and self.status == "verified":
             raise ValueError("Memories from models or agents must start as candidate")
+        if self.source_type != "user" and not self.source_ref:
+            raise ValueError("Memories from models or agents require a source_ref")
         return self
 
 
