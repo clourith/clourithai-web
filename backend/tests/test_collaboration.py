@@ -50,6 +50,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     async def fake_retrieve(client, db, owner_user_id, query, limit=5):
         assert owner_user_id == "user-a"
         return ([{
+            "file_id": "00000000-0000-0000-0000-000000000999",
             "filename": "private-guide.md",
             "chunk_index": 2,
             "similarity": 0.91,
