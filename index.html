@@ -367,6 +367,14 @@
           <div class="panel-title"><h3>Archivos de esta cuenta</h3><span class="tiny-count" id="fileCount">0</span></div>
           <div id="myFiles" class="file-list"><div class="empty-state">Cargando tus archivos…</div></div>
         </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Buscar en mis documentos</h3></div>
+          <form class="knowledge-search-form" id="knowledgeSearchForm">
+            <input name="query" required minlength="2" maxlength="200" placeholder="Busca palabras en tus archivos de texto y código">
+            <button class="primary-action" type="submit">Buscar</button>
+          </form>
+          <div id="knowledgeResults" class="knowledge-results"><div class="empty-state">La búsqueda textual estará disponible para tus archivos indexables.</div></div>
+        </div>
         <p class="module-note">Los archivos se almacenan fuera del directorio público y cada cuenta solo puede consultar, descargar o borrar sus propios archivos. El backend no ejecuta archivos subidos.</p>
       </section>
 
