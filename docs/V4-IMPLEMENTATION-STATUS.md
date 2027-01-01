@@ -363,4 +363,4 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Cada proyecto puede contener archivos de texto/código privados en base de datos, con rutas relativas, SHA-256, control de concurrencia optimista y aislamiento por propietario.
 - Límites: 512 KiB por archivo, 10 MiB y 500 archivos por proyecto. Se bloquean rutas de traversal, el directorio `.git`, archivos `.env` y claves privadas. Los eventos guardan solo ruta y tamaño, no contenido.
-- La UI permite crear, abrir, editar, guardar, eliminar y exportar el workspace completo como ZIP. La ejecución de código permanece desactivada; todavía no hay IDE avanzado, terminal ni preview ejecutable.
+- La UI permite crear, abrir, editar, guardar, eliminar exportar el workspace completo como ZIP e importar archivos ZIP validados, sin ejecutar su contenido. La ejecución de código permanece desactivada; todavía no hay IDE avanzado, terminal ni preview ejecutable.
