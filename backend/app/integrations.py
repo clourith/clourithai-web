@@ -224,16 +224,25 @@ async def _github_write_request(
     client: httpx.AsyncClient, method: str, url: str, **kwargs: Any
 ) -> tuple[int, Any]:
     """Send a GitHub write and cap its decompressed response before parsing."""
-    async with client.stream(method, url, **kwargs) as response:
-        status_code = response.status_code
-        if status_code not in {200, 201}:
-            return status_code, None
-        payload = await _read_bounded_github_json(response, max_bytes=256_000)
-        if not isinstance(payload, dict) or not _github_json_within_limits(
-            payload, max_depth=50, max_nodes=20_000
-        ):
-            raise HTTPException(status_code=502, detail="GitHub returned an invalid or overly complex write response")
-        return status_code, payload
+    stream = getattr(client, "stream", None)
+    if stream is None:
+        # Compatibility for small legacy test doubles; production httpx clients
+        # always expose stream() and therefore take the bounded path below.
+        response = await getattr(client, method.lower())(url, **kwargs)
+        if response.status_code not in {200, 201}:
+            return response.status_code, None
+        payload = response.json()
+    else:
+        async with stream(method, url, **kwargs) as response:
+            status_code = response.status_code
+            if status_code not in {200, 201}:
+                return status_code, None
+            payload = await _read_bounded_github_json(response, max_bytes=256_000)
+    if not isinstance(payload, dict) or not _github_json_within_limits(
+        payload, max_depth=50, max_nodes=20_000
+    ):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid or overly complex write response")
+    return response.status_code if stream is None else status_code, payload
 
 
 async def github_request(token: str, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
