@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -9,14 +10,15 @@ from uuid import UUID
 
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
-from app.db import AuditEvent, IntegrationConnection, ModelAccessGrant, SessionLocal, User, UserApiCredential
+from app.db import AuditEvent, IntegrationConnection, IntegrationOperation, ModelAccessGrant, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["integration-hub"])
 GITHUB_API = "https://api.github.com"
@@ -69,6 +71,72 @@ class GitHubPullRequestCreate(BaseModel):
     confirm: bool = False
 
     model_config = {"extra": "forbid"}
+
+
+def _github_operation_hash(operation: str, connection_id: str, payload: BaseModel) -> str:
+    canonical = json.dumps({
+        "operation": operation,
+        "connection_id": connection_id,
+        "payload": payload.model_dump(mode="json", exclude={"confirm"}),
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def _begin_github_operation(
+    db: AsyncSession, user: User, connection: IntegrationConnection,
+    operation: str, idempotency_key: str, payload: BaseModel,
+) -> tuple[IntegrationOperation, dict[str, Any] | None]:
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{16,128}", idempotency_key):
+        raise HTTPException(status_code=422, detail="A valid Idempotency-Key header (16-128 safe characters) is required")
+    request_hash = _github_operation_hash(operation, connection.id, payload)
+    query = select(IntegrationOperation).where(
+        IntegrationOperation.owner_user_id == user.id,
+        IntegrationOperation.connection_id == connection.id,
+        IntegrationOperation.operation == operation,
+        IntegrationOperation.idempotency_key == idempotency_key,
+    )
+    existing = (await db.execute(query)).scalar_one_or_none()
+    if existing is not None:
+        if existing.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Idempotency-Key was already used with a different request")
+        if existing.status == "succeeded" and existing.response_json:
+            return existing, json.loads(existing.response_json)
+        if existing.status == "unknown":
+            raise HTTPException(status_code=409, detail="This operation has an unknown remote outcome; reconcile GitHub before any new operation")
+        raise HTTPException(status_code=409, detail="This operation is already in progress or ended without a replayable result; reconcile GitHub before continuing")
+    row = IntegrationOperation(
+        owner_user_id=user.id,
+        connection_id=connection.id,
+        operation=operation,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+        status="in_progress",
+    )
+    db.add(row)
+    try:
+        await db.commit()
+        await db.refresh(row)
+        return row, None
+    except IntegrityError:
+        await db.rollback()
+        existing = (await db.execute(query)).scalar_one_or_none()
+        if existing is None:
+            raise HTTPException(status_code=503, detail="Could not reserve the GitHub operation safely")
+        if existing.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Idempotency-Key was already used with a different request")
+        if existing.status == "succeeded" and existing.response_json:
+            return existing, json.loads(existing.response_json)
+        raise HTTPException(status_code=409, detail="This operation is already reserved; reconcile its status before continuing")
+
+
+async def _finish_github_operation(
+    db: AsyncSession, row: IntegrationOperation, status: str,
+    response: dict[str, Any] | None = None, error_detail: str | None = None,
+) -> None:
+    row.status = status
+    row.response_json = json.dumps(response, sort_keys=True, separators=(",", ":")) if response is not None else None
+    row.error_detail = (error_detail or "")[:500] or None
+    await db.commit()
 
 
 async def get_db():
@@ -501,6 +569,7 @@ async def create_github_branch(
     connection_id: UUID,
     payload: GitHubBranchCreate,
     request: Request,
+    idempotency_key: str = Header(alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -508,8 +577,19 @@ async def create_github_branch(
     if not payload.confirm:
         raise HTTPException(status_code=409, detail="Explicit confirmation is required before creating a branch")
     connection, credential = await owned_connection(db, user, str(connection_id))
+    operation, cached = await _begin_github_operation(
+        db, user, connection, "branch.create", idempotency_key, payload
+    )
+    if cached is not None:
+        return cached
     token = decrypt_user_credential(credential, user.id)
-    result = await github_create_branch(token, payload.repository, payload.branch, payload.base)
+    try:
+        result = await github_create_branch(token, payload.repository, payload.branch, payload.base)
+    except HTTPException as error:
+        status = "unknown" if error.status_code >= 500 or "outcome is unknown" in str(error.detail).lower() else "failed"
+        await _finish_github_operation(db, operation, status, error_detail=str(error.detail))
+        raise
+    response = {"connection_id": connection.id, "repository": payload.repository, **result}
     db.add(AuditEvent(
         actor_user_id=user.id,
         action="github.branch.created",
@@ -518,8 +598,8 @@ async def create_github_branch(
         details_json=json.dumps({"branch": result["branch"], "base": result["base"], "sha": result["sha"]}),
     ))
     connection.last_verified_at = datetime.now(timezone.utc)
-    await db.commit()
-    return {"connection_id": connection.id, "repository": payload.repository, **result}
+    await _finish_github_operation(db, operation, "succeeded", response=response)
+    return response
 
 
 @router.post("/{connection_id}/github/files", status_code=201)
@@ -527,6 +607,7 @@ async def commit_github_file(
     connection_id: UUID,
     payload: GitHubFileCommitCreate,
     request: Request,
+    idempotency_key: str = Header(alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -534,8 +615,19 @@ async def commit_github_file(
     if not payload.confirm:
         raise HTTPException(status_code=409, detail="Explicit confirmation is required before committing a file")
     connection, credential = await owned_connection(db, user, str(connection_id))
+    operation, cached = await _begin_github_operation(
+        db, user, connection, "file.commit", idempotency_key, payload
+    )
+    if cached is not None:
+        return cached
     token = decrypt_user_credential(credential, user.id)
-    result = await github_commit_file(token, payload.repository, payload)
+    try:
+        result = await github_commit_file(token, payload.repository, payload)
+    except HTTPException as error:
+        status = "unknown" if error.status_code >= 500 or "outcome is unknown" in str(error.detail).lower() else "failed"
+        await _finish_github_operation(db, operation, status, error_detail=str(error.detail))
+        raise
+    response = {"connection_id": connection.id, "repository": payload.repository, **result}
     db.add(AuditEvent(
         actor_user_id=user.id,
         action="github.file.committed",
@@ -546,8 +638,8 @@ async def commit_github_file(
         }),
     ))
     connection.last_verified_at = datetime.now(timezone.utc)
-    await db.commit()
-    return {"connection_id": connection.id, "repository": payload.repository, **result}
+    await _finish_github_operation(db, operation, "succeeded", response=response)
+    return response
 
 
 @router.post("/{connection_id}/github/pull-requests", status_code=201)
@@ -555,6 +647,7 @@ async def create_github_pull_request(
     connection_id: UUID,
     payload: GitHubPullRequestCreate,
     request: Request,
+    idempotency_key: str = Header(alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -562,8 +655,19 @@ async def create_github_pull_request(
     if not payload.confirm:
         raise HTTPException(status_code=409, detail="Explicit confirmation is required before creating a pull request")
     connection, credential = await owned_connection(db, user, str(connection_id))
+    operation, cached = await _begin_github_operation(
+        db, user, connection, "pull_request.create", idempotency_key, payload
+    )
+    if cached is not None:
+        return cached
     token = decrypt_user_credential(credential, user.id)
-    result = await github_create_pull_request(token, payload.repository, payload)
+    try:
+        result = await github_create_pull_request(token, payload.repository, payload)
+    except HTTPException as error:
+        status = "unknown" if error.status_code >= 500 or "outcome is unknown" in str(error.detail).lower() else "failed"
+        await _finish_github_operation(db, operation, status, error_detail=str(error.detail))
+        raise
+    response = {"connection_id": connection.id, "repository": payload.repository, **result}
     db.add(AuditEvent(
         actor_user_id=user.id,
         action="github.pull_request.created",
@@ -572,8 +676,8 @@ async def create_github_pull_request(
         details_json=json.dumps({"number": result.get("number"), "url": result.get("url")}),
     ))
     connection.last_verified_at = datetime.now(timezone.utc)
-    await db.commit()
-    return {"connection_id": connection.id, "repository": payload.repository, **result}
+    await _finish_github_operation(db, operation, "succeeded", response=response)
+    return response
 
 
 @router.delete("/connections/{connection_id}", status_code=204)
