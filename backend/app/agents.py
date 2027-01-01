@@ -235,8 +235,14 @@ STATIC_RULES = [
 ]
 
 
-def scan_source_text(path: str, source: str) -> list[dict[str, Any]]:
+MAX_STATIC_FINDINGS = 500
+
+
+def scan_source_text(path: str, source: str, max_findings: int = MAX_STATIC_FINDINGS) -> list[dict[str, Any]]:
+    """Return bounded metadata findings without retaining source snippets."""
     findings: list[dict[str, Any]] = []
+    if max_findings <= 0:
+        return findings
     for line_number, line in enumerate(source.splitlines(), start=1):
         for rule_id, severity, pattern in STATIC_RULES:
             if pattern.search(line):
@@ -246,6 +252,8 @@ def scan_source_text(path: str, source: str) -> list[dict[str, Any]]:
                     "rule": rule_id,
                     "severity": severity,
                 })
+                if len(findings) >= max_findings:
+                    return findings
     return findings
 
 
@@ -701,6 +709,7 @@ async def scan_agent_source_code(
     inspected = []
     skipped = 0
     total_bytes = 0
+    findings_truncated = False
     try:
         async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=False) as client:
             commit_response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/commits/{sha}")
@@ -772,7 +781,17 @@ async def scan_agent_source_code(
                     skipped += 1
                     continue
                 inspected.append(path)
-                findings.extend(scan_source_text(path, source))
+                remaining_findings = MAX_STATIC_FINDINGS - len(findings)
+                if remaining_findings <= 0:
+                    findings_truncated = True
+                    skipped += 1
+                    continue
+                file_findings = scan_source_text(path, source, remaining_findings)
+                findings.extend(file_findings)
+                if len(findings) >= MAX_STATIC_FINDINGS:
+                    findings_truncated = True
+                    skipped += max(0, len(candidates) - len(inspected))
+                    break
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError, TypeError, KeyError):
@@ -784,12 +803,13 @@ async def scan_agent_source_code(
     return {
         "repository": repo,
         "commit_sha": sha,
-        "scan_status": "partial" if skipped else "completed",
+        "scan_status": "partial" if skipped or findings_truncated else "completed",
         "risk_level": risk,
         "source_files_inspected": len(inspected),
         "source_bytes_inspected": total_bytes,
         "skipped_files": skipped,
         "finding_count": len(findings),
+        "findings_truncated": findings_truncated,
         "severity_counts": {"high": high, "medium": medium},
         "findings": findings[:500],
         "code_executed": False,
