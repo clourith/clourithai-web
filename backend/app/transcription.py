@@ -28,6 +28,8 @@ async def transcription_status(user: User = Depends(get_current_user)):
         if response.status_code != 200:
             return {"available": False, "reason": "worker_unavailable", "processing": "local_cpu"}
         payload = response.json()
+        if not payload.get("model_installed", False):
+            return {"available": False, "reason": "model_not_installed", "model": payload.get("model_size"), "processing": "local_cpu"}
         return {"available": True, "reason": None, "model": payload.get("model_size"), "processing": "local_cpu"}
     except (httpx.HTTPError, ValueError):
         return {"available": False, "reason": "worker_unavailable", "processing": "local_cpu"}
