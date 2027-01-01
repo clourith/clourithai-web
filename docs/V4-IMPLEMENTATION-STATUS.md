@@ -1,0 +1,76 @@
+# ClourithAI v4 — estado de implementación
+
+Última revisión: 2027-01-01. Rama de desarrollo: `v4-architecture`.
+
+**Aviso:** esta rama no está desplegada. La web actual, `main`, el webhook n8n v3 y los servicios del VPS permanecen separados. No ejecutar migraciones ni sustituir el webhook de producción durante esta fase.
+
+## Implementado en backend (primera fase)
+
+| Área | Estado real |
+|---|---|
+| Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
+| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0006; CI comprueba una base vacía |
+| Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
+| Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
+| Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
+| Conversaciones y memorias | Ownership por usuario y CRUD de memoria; RAG/vectorización, exportación y borrado completo pendientes |
+| Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
+| Model Hub | Búsqueda de catálogo, inventario Ollama, descarga, progreso, cancelación y protección del modelo de respaldo |
+| Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
+| Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
+| Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
+| TaskRun | Tabla de datos solamente; API de ejecución, workers y puente n8n pendientes |
+
+## Especificado, pero todavía no implementado
+
+- Interfaz de login, administración de usuarios y permisos.
+- UI de Projects/Tasks, Kanban, calendario y panel de actividad.
+- Automation Center completo: n8n bridge, scheduling, notificaciones, reintentos, cancelación y ejecución idempotente.
+- File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
+- Web Research y navegador aislado.
+- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores.
+- Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
+- Image Studio, Video Studio, Music Studio y Game Studio.
+- Code Studio completo, ejecución de proyectos en sandbox y conexión segura a repositorios.
+- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback.
+- Execution Lab aislado para investigación y pruebas autorizadas.
+- Desktop Companion para Windows, después macOS/Linux.
+- System Monitor completo, métricas históricas y alertas.
+- Simulador de hardware futuro avanzado.
+- Compartición explícita de proyectos y conocimiento global con permisos.
+- Pruebas de carga, threat modelling final, auditoría de secretos, backup/restore y despliegue staging.
+
+## Decisiones de seguridad que no deben relajarse
+
+1. Cada usuario es propietario de sus conversaciones, recuerdos, proyectos, tareas, archivos y credenciales.
+2. El administrador gestiona plataforma, usuarios, modelos y permisos, pero no obtiene acceso silencioso al contenido privado de otros usuarios.
+3. Los modelos y agentes solo se instalan/actualizan/eliminan por el administrador.
+4. Los modelos API/de pago y los que tienen cuotas permanecen desactivados para usuarios normales hasta conceder permisos explícitos.
+5. Credenciales API nunca se muestran completas ni se incluyen en logs/prompts/frontend.
+6. Los conectores separan permisos read/write/execute/delete/admin. Las acciones externas sensibles requieren confirmación.
+7. Agentes, documentos, repositorios y respuestas de modelos se consideran entradas no confiables.
+8. No se habilita ejecución de código arbitrario en el proceso principal ni acceso de agentes al socket Docker o a secretos globales.
+9. El aprendizaje no incorpora conversaciones privadas automáticamente ni promociona respuestas de modelos a conocimiento verificado sin revisión.
+10. No desplegar la rama v4 hasta completar pruebas multiusuario, proxy/BFF, migraciones, backups, aislamiento de workers y revisión de seguridad.
+
+## Validación CI
+
+- La ejecución `53085188244` pasó backend tests y migraciones tras reparar los fallos anteriores.
+- La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
+- La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
+- Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
+
+## Siguiente orden de trabajo
+
+1. Terminar y auditar autenticación, ownership, cuotas y secretos; añadir pruebas de revocación y rutas privadas.
+2. Implementar TaskRun + Automation Bridge n8n con permisos por usuario, confirmación y cancelación.
+3. Crear la UI real de login, administración y proyectos/tareas.
+4. Completar Model Hub/Hardware Advisor con fuentes, estimaciones y límites verificables.
+5. Completar memoria semántica y Learning Pipeline.
+6. Integration Hub y Agent installation pipeline.
+7. File/Knowledge/Web/Code Studios.
+8. Image/Video/Music/Game Studios.
+9. Desktop Companion, System Monitor y Execution Lab.
+10. Staging, pruebas de carga/seguridad, backup/restore y despliegue gradual.
+
+Los módulos solo pasan a «implementados» cuando existe código, pruebas y documentación coherente. Una especificación o maqueta visual no cuenta como funcionalidad terminada.
