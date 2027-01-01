@@ -1,0 +1,121 @@
+# Project & Task Service — ClourithAI v4
+
+Estado: especificación de implementación. No desplegado.
+
+## 1. Objetivo
+
+Dar a cada usuario un espacio privado para organizar proyectos, objetivos, tareas, subtareas, notas, archivos asociados y automatizaciones. El administrador puede gestionar el servicio, pero no debe obtener acceso silencioso al contenido privado de otros usuarios. Cualquier acceso administrativo excepcional debe estar justificado, autorizado y auditado.
+
+## 2. Modelo de propiedad y privacidad
+
+- Cada proyecto tiene un único propietario (owner_user_id).
+- Cada tarea pertenece a un proyecto y hereda su propietario; no aceptar un owner_user_id arbitrario enviado por el cliente.
+- Las notas, adjuntos, ejecuciones, comentarios y artefactos heredan la propiedad del proyecto.
+- Toda lectura, modificación, eliminación, búsqueda y exportación filtra por el usuario autenticado en el backend.
+- Los identificadores UUID no sustituyen la autorización: conocer un ID no concede acceso.
+- Compartir un proyecto será una función explícita futura, desactivada por defecto. Los permisos se asignarán a usuarios concretos (viewer, editor) y podrán revocarse.
+- Los datos de aprendizaje global no incorporarán automáticamente conversaciones, notas ni archivos privados de proyectos.
+
+## 3. Entidades
+
+### Project
+- id, owner_user_id
+- name, description
+- status: active, paused, completed, archived
+- priority: low, normal, high, urgent
+- created_at, updated_at, archived_at
+
+### Task
+- id, project_id
+- parent_task_id opcional para subtareas
+- title, description
+- status: backlog, todo, in_progress, blocked, done, cancelled
+- priority, due_at, start_at
+- assigned_user_id opcional; inicialmente solo el propietario
+- position, created_at, updated_at, completed_at
+
+### ProjectEvent
+- id, project_id, actor_user_id
+- event_type, payload_redacted, created_at
+- Registro de cambios de estado, fechas, permisos y ejecuciones vinculadas. No incluir secretos ni contenido sensible innecesario.
+
+### TaskRun
+- id, task_id, requested_by_user_id
+- executor_type, executor_ref
+- status: queued, running, succeeded, failed, cancelled
+- started_at, finished_at, summary, error_code
+- La salida detallada se guarda como artefacto privado del proyecto, con retención configurable.
+
+## 4. API propuesta
+
+Todas las rutas requieren sesión de usuario y autorización por propietario.
+
+- POST /api/v1/projects — crear proyecto.
+- GET /api/v1/projects — listar solo proyectos propios.
+- GET /api/v1/projects/{project_id} — detalle autorizado.
+- PATCH /api/v1/projects/{project_id} — modificar metadatos/estado.
+- DELETE /api/v1/projects/{project_id} — archivar por defecto; borrado definitivo separado y con confirmación.
+- POST /api/v1/projects/{project_id}/tasks — crear tarea.
+- GET /api/v1/projects/{project_id}/tasks — listar tareas del proyecto.
+- GET /api/v1/tasks/{task_id} — detalle validando propietario del proyecto.
+- PATCH /api/v1/tasks/{task_id} — actualizar campos permitidos.
+- DELETE /api/v1/tasks/{task_id} — cancelar/archivar por defecto.
+- POST /api/v1/tasks/{task_id}/runs — solicitar ejecución por un agente o workflow autorizado.
+- GET /api/v1/tasks/{task_id}/runs — historial privado de ejecuciones.
+
+Respuestas de recursos ajenos deben ser 404 para no revelar su existencia.
+
+## 5. Integración con Core y Automation Center
+
+El usuario podrá pedir, por ejemplo:
+- Crea un proyecto para renovar mi web.
+- Divide esta tarea en subtareas.
+- Revisa qué tareas están bloqueadas.
+- Prepara un plan de trabajo para esta semana.
+- Cuando falle el despliegue, crea una tarea y avísame.
+
+El Core transforma peticiones en propuestas estructuradas. Las operaciones de escritura se ejecutan con la identidad del usuario y se registran. Las automatizaciones se ejecutan a través del Automation Bridge (n8n) con credenciales y permisos de ese usuario, nunca con las credenciales privadas de otro.
+
+Una ejecución automática no debe convertir texto de una tarea, comentario, repositorio o documento en instrucciones privilegiadas. Los datos se tratan como contenido no confiable y pasan por el Tool Gateway.
+
+## 6. Reglas de ejecución y confirmación
+
+- Crear/editar tareas y proyectos propios: permitido según permisos normales.
+- Lanzar un workflow que solo lea datos propios: permiso específico de ejecución.
+- Escribir en GitHub, desplegar, modificar infraestructura, enviar mensajes externos o borrar datos: confirmación previa y permiso por conector/acción.
+- Tareas programadas: desactivadas por defecto; cada programación define usuario propietario, alcance, frecuencia, límites, caducidad y botón de pausa.
+- Toda ejecución admite cancelación, timeout y límites de recursos.
+- Fallos y reintentos quedan registrados; evitar reintentos ilimitados o duplicar acciones externas mediante claves de idempotencia.
+
+## 7. Interfaz prevista
+
+- Vista de proyectos en tarjetas o lista.
+- Dentro de cada proyecto: tablero Kanban, lista, calendario y subtareas.
+- Filtros por estado, prioridad y vencimiento.
+- Panel de actividad y ejecuciones de automatización.
+- Chat contextual del proyecto, con memoria y archivos del mismo proyecto.
+- Panel de permisos/compartición cuando esa función se implemente.
+- Diseño responsive para escritorio, tablet y móvil.
+
+## 8. Pruebas de aceptación obligatorias
+
+1. Usuario A no puede listar, consultar, modificar, borrar ni ejecutar tareas de usuario B.
+2. Cambiar IDs en URL o payload no permite saltarse el control de propietario.
+3. Una subtarea no puede vincularse a una tarea de otro proyecto.
+4. Un workflow no puede ejecutarse con credenciales de otro usuario.
+5. Desactivar una cuenta invalida sesiones y bloquea nuevas operaciones.
+6. La exportación y borrado afectan solo a los datos del propietario.
+7. Las acciones externas requieren los permisos y confirmaciones correspondientes.
+8. Los logs no contienen contraseñas, tokens ni claves API.
+9. Las migraciones funcionan desde una base vacía y desde la versión previa.
+10. Las tareas programadas se detienen al revocar el permiso o desactivar al propietario.
+
+## 9. Orden de implementación
+
+1. Migraciones y modelos Project, Task y ProjectEvent con propiedad obligatoria.
+2. API CRUD y pruebas negativas multiusuario.
+3. Interfaz Projects/Tasks y contexto de proyecto para el chat.
+4. TaskRun y conexión con n8n mediante un adaptador limitado.
+5. Calendario, notificaciones y programación después de pruebas de seguridad.
+
+No habilitar compartición ni ejecuciones programadas hasta completar las pruebas de aislamiento y revocación.
