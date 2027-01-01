@@ -244,6 +244,21 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert duplicate.status_code == 202
         assert duplicate.json()["id"] == run_id
 
+        scheduled_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+        scheduled_request = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "scheduled-replay-01"},
+            json={"input": {"project": "future"}, "scheduled_for": scheduled_at},
+        )
+        assert scheduled_request.status_code == 202
+        scheduled_replay = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "scheduled-replay-01"},
+            json={"input": {"project": "future"}, "scheduled_for": scheduled_at},
+        )
+        assert scheduled_replay.status_code == 202
+        assert scheduled_replay.json()["id"] == scheduled_request.json()["id"]
+
         # Task execution is tied to the task owner's project and has its own private history.
         task_requested = client.post(
             "/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs",
