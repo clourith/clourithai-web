@@ -1,0 +1,61 @@
+# Automation delivery and cancellation contract
+
+This document defines the safety boundary for dispatching external n8n workflows.
+It is an implementation contract, not a claim that remote cancellation or automatic
+retries are already available.
+
+## Current delivery behavior
+
+- A run is durably queued before a worker claims it.
+- A worker claims one queued run under a database row lock with `SKIP LOCKED`,
+  changes its state to `dispatching`, and commits that claim before network I/O.
+- The outbound webhook includes the stable run ID and the run's
+  `Idempotency-Key`. The receiver must persist and enforce that key if it wants
+  exactly-once *effects*; merely receiving the header does not provide that guarantee.
+- A 2xx response means n8n accepted the webhook. It does not mean the workflow
+  completed. Completion is recorded by the authenticated callback.
+- A timeout, connection loss, or worker crash after the claim is ambiguous:
+  n8n may already have accepted the request. The current system fails/marks the
+  interrupted run for operator attention and does not blindly dispatch it again.
+- A missing completion callback expires to `callback_timeout`; it is not retried
+  automatically.
+
+## Cancellation boundary
+
+- `pending_confirmation` and `queued` runs can be cancelled locally.
+- Cancellation and worker claiming lock the same run row. If cancellation wins,
+  the worker's queued-row query can no longer claim it. If the worker wins and
+  commits `dispatching`, cancellation returns conflict.
+- `dispatching` and `running` are not proof that the external workflow has stopped.
+  A local status change must never be presented as remote cancellation.
+- Remote cancellation requires an explicitly configured n8n cancellation endpoint
+  or workflow-specific cancellation protocol, authenticated independently and
+  bound to the exact run ID. It must return an acknowledged terminal/stop state;
+  otherwise the UI must report that cancellation could not be confirmed.
+
+## Requirements before enabling automatic retries
+
+1. The receiver must atomically persist an idempotency record keyed by
+   `(workflow_key, Idempotency-Key)` before performing any side effect.
+2. Duplicate deliveries must return the original accepted/result reference and
+   must not execute the side effect a second time.
+3. The record must bind a canonical payload hash. Reuse of the same key with a
+   different payload must be rejected, not silently replayed.
+4. The record must survive receiver restarts and be retained longer than the
+   maximum retry and callback window.
+5. The callback must remain authenticated, run-ID-bound, and idempotent.
+6. Retry policy must be bounded (attempt limit, exponential backoff with jitter,
+   maximum elapsed time) and apply only to explicitly retryable receiver responses.
+   Ambiguous network outcomes may be retried only after requirements 1–5 are proven.
+7. Every attempt must be separately auditable while preserving one logical run ID
+   and one idempotency key. Operators must be able to inspect attempts and stop
+   future retries.
+
+## Rollout gates
+
+- Do not enable automatic retries for generic n8n webhooks until a receiver-side
+  idempotency ledger and duplicate-delivery integration test exist.
+- Do not enable remote cancellation until the n8n cancellation protocol has an
+  authenticated integration test proving the targeted execution stopped.
+- Validate both behaviors against a disposable staging n8n instance before
+  connecting them to production workflows.
