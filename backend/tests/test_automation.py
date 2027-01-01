@@ -300,6 +300,59 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         asyncio.run(engine.dispose())
 
 
+
+def test_worker_restart_preserves_running_run_for_late_callback(tmp_path):
+    from datetime import datetime, timezone
+    from app.db import AutomationRun, UserNotification
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'restart-running.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(id="user-restart", username="restart", username_normalized="restart",
+                        password_hash="unused", role="admin", is_active=True))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-restart", workflow_key="restart-workflow",
+                name="Restart", webhook_path="webhook/restart-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="user-restart",
+            ))
+            await db.flush()
+            db.add(AutomationRun(
+                id="run-still-running", template_id="template-restart", user_id="user-restart",
+                idempotency_key="restart-run-0001", input_json="{}", status="running",
+                started_at=datetime.now(timezone.utc),
+            ))
+            db.add(AutomationRun(
+                id="run-dispatching", template_id="template-restart", user_id="user-restart",
+                idempotency_key="restart-run-0002", input_json="{}", status="dispatching",
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+    try:
+        assert asyncio.run(automation_worker.recover_interrupted_runs(sessions)) == 1
+
+        async def verify():
+            async with sessions() as db:
+                running = await db.get(AutomationRun, "run-still-running")
+                dispatching = await db.get(AutomationRun, "run-dispatching")
+                assert running.status == "running"
+                assert running.finished_at is None
+                assert dispatching.status == "failed"
+                assert dispatching.error_code == "worker_interrupted"
+                notifications = list((await db.execute(
+                    select(UserNotification).where(UserNotification.resource_id == "run-dispatching")
+                )).scalars().all())
+                assert len(notifications) == 1
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_worker_expires_run_without_n8n_callback(tmp_path, monkeypatch):
     from datetime import datetime, timedelta, timezone
     from app.db import AutomationRun, UserNotification
