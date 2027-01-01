@@ -31,7 +31,7 @@ async def lifespan(_: FastAPI):
             await connection.run_sync(Base.metadata.create_all)
     from app.model_manager import recover_interrupted_pull_jobs
     from app.auth import bootstrap_first_admin
-    await bootstrap_first_admin()
+    await bootstrap_first_admin(SessionLocal)
     await recover_interrupted_pull_jobs(SessionLocal)
     yield
     await engine.dispose()
@@ -452,7 +452,7 @@ async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db
                         current_user: User = Depends(require_api_token)) -> Memory:
     validate_scope(payload.scope, payload.scope_id)
     now = datetime.now(timezone.utc) if payload.status == "verified" else None
-    memory = Memory(**payload.model_dump(), user_id=current_user.id, scope="global", last_verified_at=now)
+    memory = Memory(**payload.model_dump(), user_id=current_user.id, last_verified_at=now)
     db.add(memory)
     await db.commit()
     await db.refresh(memory)
