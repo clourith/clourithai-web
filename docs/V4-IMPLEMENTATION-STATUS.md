@@ -221,3 +221,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La interfaz muestra la acción en cada repositorio y solicita ramas, título, descripción y confirmación antes de enviar.
 - La operación queda registrada en el audit trail sin registrar secretos.
 - No se crean ramas ni commits automáticamente. La API puede rechazar la operación si el token no tiene permiso `pull_requests: write`.
+
+
+## Model Hub — verificación del tamaño antes de descargar
+
+- Para referencias de la biblioteca oficial de Ollama, el backend consulta el manifest del registro fijo `registry.ollama.ai` y suma tamaños de configuración y capas; no confía en el número enviado por el navegador.
+- Si no se puede obtener un tamaño verificable (por ejemplo, referencias Hugging Face/custom), el administrador debe confirmar expresamente la estimación introducida antes del preflight.
+- La estimación se etiqueta como procedente del manifest oficial o como estimación manual confirmada. La evaluación de RAM/disco sigue siendo aproximada.
+- El host del registro es constante, sin URLs arbitrarias, y los nombres de modelo se validan antes de construir la ruta.
