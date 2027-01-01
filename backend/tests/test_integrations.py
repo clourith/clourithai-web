@@ -220,7 +220,8 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                     AuditEvent.action == "integration.disconnected"
                 ))).scalars().all())
                 assert len(connected_events) == 3
-                assert len(disconnected_events) == 1
+                assert len(disconnected_events) == 2
+                assert any('"reason": "credential_revoked"' in event.details_json for event in disconnected_events)
                 assert all(token not in event.details_json for event in connected_events + disconnected_events)
                 assert all(event.resource_id == connection_id for event in connected_events + disconnected_events)
 
