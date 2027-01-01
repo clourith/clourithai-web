@@ -212,3 +212,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La primera descarga del modelo Whisper se realiza desde Hugging Face y se almacena en un volumen `/models`; no se usa una API de transcripción de pago.
 - El worker no expone puertos públicos y requiere un secreto HMAC compartido con Core.
 - Pendiente: configurar el servicio y volumen en Coolify, primer pull del modelo, medir consumo/latencia en el VPS y validar navegadores reales. Hasta ese despliegue, el endpoint devolverá servicio no disponible si el voice-worker no está configurado/activo.
+
+
+## Integration Hub — GitHub pull requests
+
+- GitHub read-only repositorios sigue disponible con credenciales personales cifradas.
+- Añadida creación de pull requests con confirmación explícita, validación de owner/repo y ramas, token personal del usuario y permiso de escritura concedido por GitHub.
+- La interfaz muestra la acción en cada repositorio y solicita ramas, título, descripción y confirmación antes de enviar.
+- La operación queda registrada en el audit trail sin registrar secretos.
+- No se crean ramas ni commits automáticamente. La API puede rechazar la operación si el token no tiene permiso `pull_requests: write`.
