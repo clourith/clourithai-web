@@ -371,3 +371,8 @@ Users can create interval schedules from enabled workflows that do not require p
 
 
 Agent Hub can produce a bounded CycloneDX 1.5 SBOM and query OSV for exact package versions found in supported lockfiles (`requirements.txt`, `package-lock.json`, `Cargo.lock`, `poetry.lock`) at a verified pinned commit. It does not execute repository code. Coverage is partial and is not a security certification; agent installation remains disabled pending a dedicated sandbox and broader supply-chain review.
+
+
+### Project workspaces
+
+Projects support private text/code workspace files with owner-scoped CRUD, relative path validation, SHA-256, optimistic concurrency, a 512 KiB per-file limit, and 10 MiB/500-file per-project limits. `.env` and private-key files are rejected. The Code Studio UI can create, open, edit, save and delete files. Code execution, terminal access and executable previews remain disabled.
