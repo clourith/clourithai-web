@@ -74,15 +74,16 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 3. Crear el primer administrador y probar login/logout, CSRF y revocación de sesión.
 4. Crear dos usuarios de prueba y verificar aislamiento de conversaciones, memorias, archivos, proyectos, integraciones y notificaciones.
 5. Confirmar que usuarios normales no pueden gestionar modelos, instalar agentes ni acceder a endpoints de administración.
-6. Probar una descarga de modelo con preflight y confirmar que el modelo de respaldo está protegido.
-7. Subir, descargar y borrar archivos; redeplegar Core y comprobar que el volumen conserva los ficheros.
-8. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
-9. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
-10. Programar una ejecución futura, reiniciar el worker y confirmar que no se despacha antes de tiempo y se ejecuta al llegar la hora.
-11. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
-12. Confirmar notificaciones privadas y el registro de auditoría administrativo.
-13. Ejecutar pruebas de backup y restauración en un entorno desechable.
-14. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
+6. Conectar un token GitHub de staging, probar lectura de repositorios y crear un pull request de prueba con confirmación; comprobar que el token nunca aparece en respuestas/logs.
+7. Probar una descarga de modelo con preflight y confirmar que el modelo de respaldo está protegido.
+8. Subir, descargar y borrar archivos; redeplegar Core y comprobar que el volumen conserva los ficheros.
+9. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
+10. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
+11. Programar una ejecución futura, reiniciar el worker y confirmar que no se despacha antes de tiempo y se ejecuta al llegar la hora.
+12. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
+13. Confirmar notificaciones privadas y el registro de auditoría administrativo.
+14. Ejecutar pruebas de backup y restauración en un entorno desechable.
+15. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
 
 ## 5. Criterios para promover a producción
 
