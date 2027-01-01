@@ -465,6 +465,11 @@ def test_user_can_create_and_pause_only_eligible_recurring_automation(monkeypatc
             json={"interval_seconds": 900, "confirm": True, "input": {"index": "overflow"}},
         )
         assert over_limit.status_code == 429
+        reactivate_over_limit = client.patch(
+            f"/api/v1/automations/schedules/{schedule_id}",
+            json={"active": True},
+        )
+        assert reactivate_over_limit.status_code == 429
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
