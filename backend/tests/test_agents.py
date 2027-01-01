@@ -320,6 +320,9 @@ def test_github_tree_json_reader_enforces_decompressed_byte_budget():
             malformed = httpx.Response(200, content=b"not-json")
             assert await read_bounded_json_response(malformed, 100) is None
 
+            deeply_nested = httpx.Response(200, content=b"[" * 1200 + b"0" + b"]" * 1200)
+            assert await read_bounded_json_response(deeply_nested, 5000) is None
+
     asyncio.run(run())
 
 
@@ -350,8 +353,16 @@ def test_osv_batch_fetch_enforces_response_size_and_validates_json():
         async def invalid_handler(request):
             return httpx.Response(200, content=b"not-json")
 
+        async def deeply_nested_handler(request):
+            return httpx.Response(200, content=b"[" * 1200 + b"0" + b"]" * 1200)
+
         async with httpx.AsyncClient(transport=httpx.MockTransport(invalid_handler)) as client:
             status, payload = await fetch_bounded_osv_batch(client, [], max_response_bytes=100)
+            assert status == 200
+            assert payload is None
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(deeply_nested_handler)) as client:
+            status, payload = await fetch_bounded_osv_batch(client, [], max_response_bytes=5000)
             assert status == 200
             assert payload is None
 
