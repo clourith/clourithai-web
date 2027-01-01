@@ -49,15 +49,18 @@ def test_generate_private_docx_pdf_xlsx_and_zip(monkeypatch, tmp_path):
         client = TestClient(core.app)
         docx = client.post("/api/v1/files/generated/structured", json={
             "format": "docx", "filename": "guide", "title": "Guía privada",
-            "content": "# Inicio\\nContenido del documento.",
+            "content": "# Inicio\nContenido del documento.",
         })
         assert docx.status_code == 201, docx.text
         docx_bytes = client.get(docx.json()["download_url"]).content
-        assert Document(io.BytesIO(docx_bytes)).paragraphs[0].text == "Contenido del documento."
+        docx_paragraphs = [paragraph.text for paragraph in Document(io.BytesIO(docx_bytes)).paragraphs]
+        assert "Guía privada" in docx_paragraphs
+        assert "Inicio" in docx_paragraphs
+        assert "Contenido del documento." in docx_paragraphs
 
         pdf = client.post("/api/v1/files/generated/structured", json={
             "format": "pdf", "filename": "report", "title": "Informe",
-            "content": "# Resumen\\nClourithAI genera PDF localmente.",
+            "content": "# Resumen\nClourithAI genera PDF localmente.",
         })
         assert pdf.status_code == 201, pdf.text
         pdf_bytes = client.get(pdf.json()["download_url"]).content
