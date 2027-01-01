@@ -49,7 +49,7 @@ Ejemplo de propuesta de aprendizaje de otro modelo:
 }
 ```
 
-La búsqueda actual es textual (`ILIKE`), no vectorial. Embeddings y recuperación semántica se implementarán en otra fase cuando exista un modelo local de embeddings y una estrategia de evaluación.
+La búsqueda de recuerdos sigue siendo textual (`ILIKE`). La base documental privada dispone además de embeddings y recuperación semántica con Ollama (`nomic-embed-text` por defecto), con aislamiento por propietario y procedencia de fragmentos.
 
 ## Reglas de memoria
 - La API no guarda recuerdos por inferencia: solo cuando un cliente autorizado llama expresamente a la ruta de creación.
@@ -105,17 +105,18 @@ Migración añadida: `migrations/versions/0002_learning.py`.
 
 ## Seguridad y despliegue
 - En desarrollo local, `metadata.create_all` crea las tablas automáticamente. En staging/producción no se crean tablas al arrancar: ejecutar primero `alembic upgrade head` desde el directorio `backend`. La migración inicial está en `migrations/versions/0001_initial.py`.
-- El endpoint todavía no implementa autenticación de usuarios, autorización por propietario de sesión/memoria, rate limiting, streaming, exportación ni borrado de conversaciones.
-- El token de servicio no debe incluirse en el navegador. No exponer esta API públicamente hasta implementar un BFF/login seguro.
-- No conectar la memoria al frontend ni a la producción durante esta fase.
-- No cambiar el webhook v3 de producción.
+- La autenticación multiusuario está implementada con sesiones HttpOnly, CSRF, Argon2id, rate limiting de login y revocación de sesiones al desactivar cuentas.
+- Conversaciones, memorias, archivos, proyectos, integraciones y notificaciones están aislados por propietario. Los endpoints administrativos requieren rol admin.
+- En producción, el token de servicio no se debe incluir en el navegador; las rutas user-scoped requieren sesión de usuario.
+- La rama v4 sigue sin desplegarse en producción. No cambiar el webhook v3 ni el frontend de `main` durante el desarrollo.
 
 
 ## Hardware Advisor (primera fase)
 
-- `GET /api/v1/system/hardware`: detecta CPU lógica, RAM total/disponible, disco y presencia preliminar de dispositivos gráficos en Linux.
-- `GET /api/v1/models/advisor`: compara los modelos ya instalados en Ollama con la RAM/disco actuales.
-- `POST /api/v1/models/advisor/simulate`: simula capacidad de RAM, CPU, disco y VRAM para estudiar futuras ampliaciones.
+- `GET /api/v1/system/hardware`: expone métricas del entorno del Core (CPU efectiva, RAM/cgroups, disco, carga media, uptime y sensores térmicos disponibles), solo para admin.
+- `GET /api/v1/models/advisor`: compara los modelos instalados con recursos efectivos y reserva de sistema.
+- `POST /api/v1/models/advisor/evaluate` y `/simulate`: evalúan candidatos y simulan ampliaciones de hardware.
+- Model Hub permite buscar modelos, descargar, seguir progreso, cancelar, revisar historial y eliminar con confirmación; el tamaño se verifica en manifest oficial de Ollama cuando existe, o requiere confirmación manual del administrador.
 
 Ejemplo de simulación:
 
@@ -334,3 +335,16 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Deleting a file also deletes its indexed chunks.
 - Search returns short snippets and file IDs; downloading still passes through the File Manager's ownership check.
 - This is private keyword search, not semantic/vector search. PDF/DOCX parsing, OCR, embeddings, ranking, citations and RAG integration remain future work.
+
+
+## Estado vigente de los servicios v4
+
+- **Automation Center:** worker separado, despacho duradero, permisos revalidados, callback HMAC, programación puntual y notificaciones de resultado/fallo. Cron recurrente y reintentos seguros quedan pendientes.
+- **Voice:** worker local faster-whisper CPU/int8 en contenedor separado; requiere despliegue y volumen `/models` en Coolify. El audio temporal se elimina.
+- **Collaboration:** modos directo, doble revisión/equipo de dos modelos y consejo secuencial de tres modelos.
+- **Integration Hub:** credenciales personales cifradas, GitHub lectura de repositorios y creación de pull requests con confirmación y permisos de token.
+- **File Studio:** archivos privados, generación desde chat a PDF/DOCX y exportación XLSX de tablas Markdown.
+- **Notifications y Audit:** notificaciones privadas por usuario y registro administrativo de cambios.
+- **Agent Hub:** búsqueda de agentes públicos; la instalación/ejecución arbitraria sigue desactivada hasta completar revisión y sandbox.
+- **Staging:** existe un runbook en `docs/V4-STAGING-DEPLOYMENT-RUNBOOK.md`. No se ha desplegado v4 en el VPS de producción.
+- El estado detallado y los límites conocidos se mantienen en `docs/V4-IMPLEMENTATION-STATUS.md`.
