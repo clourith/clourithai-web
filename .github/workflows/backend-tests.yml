@@ -29,3 +29,12 @@ jobs:
         run: alembic upgrade head
         env:
           DATABASE_URL: sqlite+aiosqlite:///./migration-check.db
+      - name: Validate frontend JavaScript
+        run: node --check app.js
+        working-directory: .
+      - name: Build frontend container
+        run: docker build -t clourithai-web-ci .
+        working-directory: .
+      - name: Validate generated Nginx configuration
+        run: docker run --rm -e CORE_API_URL=http://clourithai-core:8000 clourithai-web-ci nginx -t
+        working-directory: .
