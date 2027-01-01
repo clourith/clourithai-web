@@ -516,6 +516,7 @@ async def admin_create_template(payload: TemplateCreate, request: Request,
     if not row.name:
         raise HTTPException(status_code=422, detail="Template name cannot be blank")
     db.add(row)
+    await db.flush()
     db.add(AuditEvent(
         actor_user_id=admin.id, action="automation_template.created",
         resource_type="automation_template", resource_id=row.id,
