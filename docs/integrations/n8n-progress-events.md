@@ -62,7 +62,9 @@ omit `percent`; the UI will still show the stage.
 
 ## Response handling
 
-- `200`: event accepted and latest progress snapshot persisted.
+- `200`: event accepted and latest progress snapshot persisted. The response
+  contains only the run ID, status and progress fields; it does not echo the
+  automation input or private run metadata.
 - `401`: invalid, expired, or forged signature. Do not retry with the same
   timestamp; rebuild and re-sign the exact body.
 - `404`: unknown run ID.
