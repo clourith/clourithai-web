@@ -130,3 +130,23 @@ def test_backup_script_requires_writers_to_be_quiesced(tmp_path):
     assert result.returncode == 2
     assert "Stop all application/worker writers" in result.stderr
     assert not (tmp_path / "backups").exists()
+
+
+def test_restore_preflights_archive_and_database_dump_before_mutation():
+    script = Path(__file__).resolve().parents[2] / "ops" / "restore.sh"
+    source = script.read_text(encoding="utf-8")
+    archive_check = source.index('python3 "$SCRIPT_DIR/validate_archive.py"')
+    dump_check = source.index('pg_restore --list')
+    destructive_restore = source.index('pg_restore -U "$DB_USER" -d "$DB_NAME" --clean')
+    extraction = source.index('tar -xzf "$WORK_DIR/files.tar.gz"')
+    assert archive_check < dump_check < destructive_restore < extraction
+
+
+def test_backup_publishes_only_after_checksums_are_written():
+    script = Path(__file__).resolve().parents[2] / "ops" / "backup.sh"
+    source = script.read_text(encoding="utf-8")
+    checksums = source.index("sha256sum -- * > SHA256SUMS")
+    publish = source.index('mv "$OUT_DIR" "$FINAL_DIR"')
+    assert checksums < publish
+    assert 'BACKUP_QUIESCED:-' in source
+    assert 'mktemp -d "$BACKUP_DIR/.${STAMP}.partial.XXXXXX"' in source
