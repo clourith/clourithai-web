@@ -3,6 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from io import BytesIO
+from zipfile import BadZipFile, ZipFile
+
+from docx import Document
+from pypdf import PdfReader
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -34,16 +39,49 @@ class GeneratedFileRequest(BaseModel):
 
 
 
-INDEXABLE_EXTENSIONS = GENERATED_EXTENSIONS
+INDEXABLE_EXTENSIONS = GENERATED_EXTENSIONS | {".pdf", ".docx"}
 MAX_INDEX_BYTES = 2 * 1024 * 1024
+MAX_DOCUMENT_PAGES = 250
+MAX_DOCX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 CHUNK_SIZE = 1600
 CHUNK_OVERLAP = 200
 
 
+def _extract_document_text(filename: str, data: bytes) -> str:
+    extension = Path(filename).suffix.lower()
+    if extension == ".pdf":
+        reader = PdfReader(BytesIO(data), strict=False)
+        pages = []
+        for index, page in enumerate(reader.pages):
+            if index >= MAX_DOCUMENT_PAGES:
+                break
+            pages.append(page.extract_text() or "")
+            if sum(len(item) for item in pages) >= MAX_INDEX_BYTES:
+                break
+        return "\\n\\n".join(pages)[:MAX_INDEX_BYTES]
+    if extension == ".docx":
+        with ZipFile(BytesIO(data)) as archive:
+            entries = archive.infolist()
+            if len(entries) > 5000 or sum(item.file_size for item in entries) > MAX_DOCX_UNCOMPRESSED_BYTES:
+                return ""
+        document = Document(BytesIO(data))
+        parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text]
+        for table in document.tables:
+            for row in table.rows:
+                parts.append(" | ".join(cell.text for cell in row.cells))
+        return "\\n".join(parts)[:MAX_INDEX_BYTES]
+    return data[:MAX_INDEX_BYTES].decode("utf-8", errors="replace")
+
+
 def _text_chunks(filename: str, data: bytes) -> list[str]:
-    if Path(filename).suffix.lower() not in INDEXABLE_EXTENSIONS:
+    extension = Path(filename).suffix.lower()
+    if extension not in INDEXABLE_EXTENSIONS:
         return []
-    text = data[:MAX_INDEX_BYTES].decode("utf-8", errors="replace").replace(chr(0), "").strip()
+    try:
+        extracted = _extract_document_text(filename, data)
+    except (BadZipFile, ValueError, OSError, Exception):
+        return []
+    text = extracted.replace(chr(0), "").strip()
     if not text:
         return []
     step = CHUNK_SIZE - CHUNK_OVERLAP
