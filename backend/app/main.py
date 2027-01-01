@@ -255,6 +255,7 @@ async def list_models(current_user: User = Depends(require_api_token), db: Async
 @app.get("/api/v1/conversations", dependencies=[Depends(require_api_token)])
 async def list_conversations(
     limit: int = Query(default=40, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_api_token),
 ):
@@ -282,20 +283,28 @@ async def list_conversations(
         )
         .where(Conversation.user_id == current_user.id)
         .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
-        .limit(limit)
+        .offset(offset)
+        .limit(limit + 1)
     )).all()
-    return {"conversations": [{
-        "id": row.id,
-        "title": (row.title or "Nueva conversación").strip()[:100],
-        "preview": (row.preview or "")[:180],
-        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-    } for row in rows]}
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    return {
+        "conversations": [{
+            "id": row.id,
+            "title": (row.title or "Nueva conversación").strip()[:100],
+            "preview": (row.preview or "")[:180],
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        } for row in rows],
+        "has_more": has_more,
+        "next_offset": offset + len(rows) if has_more else None,
+    }
 
 
 @app.get("/api/v1/conversations/{conversation_id}/messages", dependencies=[Depends(require_api_token)])
 async def get_conversation_messages(
     conversation_id: UUID,
     limit: int = Query(default=200, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100000),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_api_token),
 ):
@@ -307,8 +316,11 @@ async def get_conversation_messages(
         select(Message)
         .where(Message.conversation_id == str(conversation_id))
         .order_by(Message.created_at.desc(), Message.id.desc())
-        .limit(limit)
+        .offset(offset)
+        .limit(limit + 1)
     )).scalars().all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     messages = [{
         "id": item.id,
         "role": item.role,
@@ -316,7 +328,12 @@ async def get_conversation_messages(
         "model": item.model,
         "created_at": item.created_at.isoformat() if item.created_at else None,
     } for item in reversed(rows) if item.role in {"user", "assistant"}]
-    return {"conversation_id": str(conversation_id), "messages": messages}
+    return {
+        "conversation_id": str(conversation_id),
+        "messages": messages,
+        "has_more": has_more,
+        "next_offset": offset + len(rows) if has_more else None,
+    }
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
