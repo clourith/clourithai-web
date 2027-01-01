@@ -84,7 +84,7 @@ async def search_agent_catalog(
 def assess_agent_metadata(repository: dict[str, Any], license_payload: dict[str, Any] | None,
                          release_payload: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
-    license_info = repository.get("license") or {}
+    license_info = repository.get("license") or (license_payload or {}).get("license") or {}
     license_spdx = license_info.get("spdx_id") or license_info.get("name")
     pushed_at = repository.get("pushed_at")
     try:
