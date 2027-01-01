@@ -134,6 +134,14 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         )
         assert replayed_pr.status_code == 201
         assert replayed_pr.json() == created_pr.json()
+        async def count_pr_audit_events():
+            async with sessions() as db:
+                events = list((await db.execute(select(AuditEvent).where(
+                    AuditEvent.action == "github.pull_request.created",
+                    AuditEvent.actor_user_id == "user-a",
+                ))).scalars().all())
+                return len(events)
+        assert asyncio.run(count_pr_audit_events()) == 1
         operation_status = client.get(
             f"/api/v1/integrations/connections/{connection_id}/operations/pull_request.create/github-pr-test-key-0001"
         )
