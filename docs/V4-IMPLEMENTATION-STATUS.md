@@ -18,7 +18,7 @@
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager / File Studio | Subida, listado, descarga y borrado privados; creación de texto/código, Word DOCX, PDF, Excel XLSX y ZIP; extracción/indexación PDF/DOCX; búsqueda privada; SHA-256 y almacenamiento fuera del web root; control de fórmulas en XLSX y rutas ZIP | Montaje de volumen persistente, backups/restore, antivirus, previews, OCR y puente de generación directa desde el chat pendientes |
+| File Manager / File Studio | Subida, listado, descarga y borrado privados; creación de texto/código, Word DOCX, PDF, Excel XLSX y ZIP; extracción/indexación PDF/DOCX; búsqueda privada; SHA-256 y almacenamiento fuera del web root; cuota por usuario configurable (1 GiB por defecto) con consumo visible; control de fórmulas en XLSX y rutas ZIP | Montaje de volumen persistente, backups/restore, antivirus, previews, OCR y puente de generación directa desde el chat pendientes |
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
@@ -107,3 +107,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La UI del File Manager incluye un formulario para estos formatos. La generación directa por instrucciones desde el chat requiere un puente de herramientas, aún pendiente.
 
 - Validación CI de File Studio: ejecución `53091763661` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, validación JavaScript, build Docker y Nginx. Incluye pruebas de generación DOCX/PDF/XLSX/ZIP, descarga privada, protección contra fórmulas en XLSX y rechazo de rutas ZIP.
+
+
+## Cuotas de almacenamiento por cuenta
+
+- Límite configurable mediante `MAX_USER_STORAGE_BYTES` (por defecto 1 GiB por usuario), aplicado en backend a subidas y artefactos generados.
+- `GET /api/v1/files/quota` devuelve bytes usados, disponibles, límite y porcentaje. File Manager muestra el consumo.
+- Las comprobaciones de cuota bloquean la operación antes de escribir el archivo y usan bloqueo de fila de usuario en bases de datos que lo soportan para reducir carreras entre subidas simultáneas.
