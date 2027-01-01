@@ -116,9 +116,11 @@
             <form class="composer" id="chatForm">
               <button type="button" class="attach" title="Adjuntar (próximamente)">＋</button>
               <input id="chatInput" autocomplete="off" placeholder="Escribe tu mensaje..." aria-label="Escribe tu mensaje">
+              <button type="button" class="voice-button" id="voiceInputButton" aria-label="Dictar mensaje por voz" aria-pressed="false" title="Dictar por voz">🎙</button>
               <span class="composer-hint">Intro ↵</span>
               <button class="send-button" type="submit" aria-label="Enviar">➤</button>
             </form>
+            <p class="voice-status" id="voiceInputStatus" role="status" aria-live="polite"></p>
             <div class="chat-disclaimer">Tus mensajes se procesan con los modelos locales autorizados para tu cuenta.</div>
           </section>
         </section>
