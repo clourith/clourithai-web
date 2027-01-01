@@ -284,3 +284,45 @@ El conector GitHub podrá leer repositorios, ramas, commits, issues y pull reque
 6. Catálogo de conectores de terceros y sistema de instalación/actualización/rollback.
 
 Este módulo está especificado como parte del objetivo v4; no debe considerarse disponible en producción hasta implementar adaptadores, migraciones, UI y pruebas de autorización multiusuario.
+
+
+## 12. Desktop Control — companion local para Windows y otros equipos
+
+ClourithAI podrá controlar el ordenador del usuario cuando este lo solicite, mediante una aplicación companion instalada y emparejada en el propio equipo. El VPS no obtiene acceso al PC por el mero hecho de estar conectado a Internet: el companion inicia una conexión saliente autenticada con ClourithAI y solo expone las capacidades autorizadas.
+
+### Capacidades previstas
+- Capturar pantalla bajo demanda y describirla mediante visión/OCR.
+- Controlar ratón y teclado, abrir ventanas y cambiar entre aplicaciones.
+- Automatizar navegador y páginas web; preferir Playwright o APIs oficiales cuando sean más fiables que los clics.
+- Gestionar archivos dentro de carpetas autorizadas.
+- Ejecutar comandos y scripts locales solo en un entorno de trabajo delimitado y con política explícita.
+- Abrir aplicaciones, editar proyectos y ayudar con herramientas de desarrollo.
+- Informar de cada paso y devolver capturas/resultados al chat.
+
+### Modos de operación
+- Observación: solo lectura de pantalla y estado permitido.
+- Asistencia: propone acciones y pide aprobación antes de ejecutarlas.
+- Control supervisado: puede realizar una secuencia de acciones dentro de los permisos concedidos, mostrando progreso y permitiendo detenerla.
+- Automatización programada: desactivada por defecto; requiere autorización específica, alcance limitado y registro de actividad.
+
+### Seguridad obligatoria
+- Emparejamiento explícito del dispositivo, identidad por usuario y revocación inmediata desde ClourithAI.
+- Conexión saliente cifrada; no abrir puertos de escritorio remoto en el router/VPS como requisito.
+- Permisos separados para pantalla, teclado/ratón, navegador, archivos y terminal.
+- Carpetas permitidas por defecto; no acceder a contraseñas, gestores de credenciales, sesiones bancarias ni archivos privados fuera del alcance autorizado.
+- Confirmación reforzada antes de instalar software, ejecutar comandos privilegiados, borrar o sobrescribir archivos, enviar mensajes, publicar contenido, realizar compras, cambiar seguridad o administrar cuentas.
+- Secretos nunca se envían al modelo ni se guardan en capturas/logs. Enmascarar ventanas sensibles cuando sea posible.
+- Indicador visible de control activo, botón de parada inmediata, expiración de sesión y registro auditable de acciones.
+- Actualizaciones firmadas, mínimo privilegio y aislamiento del worker. No exponer un shell remoto general al agente.
+
+### Arquitectura
+El companion local mantendrá una conexión autenticada con el backend y recibirá únicamente tareas autorizadas. El backend valida usuario, dispositivo, permiso por capacidad y aprobación requerida antes de enviar cada acción. Las acciones y resultados se vinculan a una sesión y a un registro de auditoría. El companion debe seguir siendo seguro si pierde conexión: detener la secuencia, no ejecutar tareas pendientes en segundo plano y cerrar la sesión de control.
+
+### Implementación por fases
+1. Companion Windows: emparejamiento, estado online/offline, captura de pantalla solicitada y parada inmediata.
+2. Control supervisado de teclado/ratón y navegador con confirmaciones.
+3. Automatización de archivos y aplicaciones con carpetas allowlist.
+4. Terminal aislada y tareas de desarrollo con permisos temporales.
+5. Soporte para macOS/Linux y automatizaciones programadas después de pruebas de seguridad.
+
+El control del PC es una capacidad planificada; no está activo ni instalado en los equipos del usuario. Debe probarse primero en un equipo de laboratorio y no desplegarse como acceso remoto abierto.
