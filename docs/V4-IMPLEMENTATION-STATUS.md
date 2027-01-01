@@ -144,3 +144,14 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - La rama contiene pantalla de login y logout, navegación privada, administración inicial de usuarios y permisos, selector de modelos para colaboración, vistas de proyectos/tareas, Automation Center, Integration Hub, Agent Hub, File Manager y Model Hub.
 - Estas pantallas iniciales no equivalen a UX final ni a validación real de navegador. Deben probarse con roles admin/usuario, sesión expirada, permisos revocados, tamaños móviles y errores de backend antes de producción.
+
+
+## System Monitor — primera capa de métricas operativas
+
+- El endpoint `GET /api/v1/system/hardware` ahora exige sesión de administrador; el inventario completo del VPS no queda expuesto a cuentas normales.
+- Se incorporan carga media (1/5/15 minutos), tiempo de actividad, sensores térmicos disponibles y límites/uso de memoria y CPU de cgroups v1/v2 cuando el contenedor los expone.
+- Las estimaciones del Hardware Advisor usan los límites de memoria y CPU del contenedor cuando se detectan, en lugar de asumir que el backend puede utilizar toda la RAM/CPU del host.
+- Los endpoints de asesoramiento y simulación de hardware también quedan protegidos para administrador.
+- No se accede al socket Docker, no se ejecutan comandos privilegiados y no se guarda un histórico de métricas.
+- Límites conocidos: no se mide el porcentaje instantáneo de CPU, la VRAM no se detecta de forma fiable, la temperatura depende de sensores expuestos por el kernel y el disco representa el filesystem visible en `/`. Las cifras son métricas del entorno del backend, no necesariamente del host completo.
+- Tests añadidos para cgroups, estimaciones conservadoras y protección admin. La validación CI de este commit debe completarse antes de considerar esta fase verificada.
