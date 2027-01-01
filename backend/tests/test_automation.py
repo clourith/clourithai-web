@@ -253,6 +253,12 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert task_requested.status_code == 202
         assert task_requested.json()["status"] == "pending_confirmation"
         task_run_id = task_requested.json()["task_run_id"]
+        task_key_reuse = client.post(
+            "/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs",
+            headers={"Idempotency-Key": "task-run-0001"},
+            json={"workflow_key": "approved-workflow", "input": {"action": "different"}},
+        )
+        assert task_key_reuse.status_code == 409
         current["id"] = "user-b"
         assert client.get("/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs").status_code == 404
         assert client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm").status_code == 404
