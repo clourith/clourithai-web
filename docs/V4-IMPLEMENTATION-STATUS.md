@@ -479,3 +479,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Model Hub download lifecycle
 - Pull-job state transitions are conditional and atomic: a late cancellation cannot overwrite a completed job, and a late completion cannot overwrite a cancellation already accepted. Job creation/task registration and cancellation are serialized in-process to avoid cancelling a queued job before its worker task exists. Regression tests cover conflicting terminal transitions.
+
+### Voice request admission
+- The local voice worker validates the shared-secret configuration, request timestamp freshness, audio extension, and language code before reading the audio stream. The body is still read incrementally with a hard size cap, authenticated with HMAC-SHA256, processed locally, and removed from its temporary file after transcription. Regression coverage verifies expired requests are rejected before model inference.
