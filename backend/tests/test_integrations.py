@@ -252,6 +252,9 @@ def test_github_file_commit_helper_encodes_text_and_rejects_unsafe_paths(monkeyp
             return self
         async def __aexit__(self, *args):
             return False
+        async def get(self, url, headers, params):
+            type(self).lookup = (url, headers, params)
+            return type("LookupResponse", (), {"status_code": 404})()
         async def put(self, url, headers, json):
             type(self).call = (url, headers, json)
             return FakeResponse()
