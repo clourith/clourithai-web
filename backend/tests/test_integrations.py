@@ -434,3 +434,39 @@ def test_github_pull_request_rejects_unsafe_repository_and_branch_refs(monkeypat
             "ghp-secret", "https://evil.example/acme", valid_branch_payload
         ))
     assert error.value.status_code == 422
+
+
+def test_github_credential_ciphertext_is_bound_to_owner_and_provider(monkeypatch):
+    from fastapi import HTTPException
+
+    key = b"k" * 32
+    nonce = b"v" * 12
+    token = "github-token-never-returned"
+    ciphertext = AESGCM(key).encrypt(nonce, token.encode("utf-8"), b"user-a:github")
+    monkeypatch.setattr(
+        integrations.settings,
+        "credentials_encryption_key",
+        base64.urlsafe_b64encode(key).decode("ascii"),
+    )
+    row = SimpleNamespace(
+        is_active=True,
+        nonce=base64.urlsafe_b64encode(nonce).decode("ascii"),
+        encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode("ascii"),
+        provider="github",
+    )
+
+    assert integrations.decrypt_user_credential(row, "user-a") == token
+    try:
+        integrations.decrypt_user_credential(row, "user-b")
+    except HTTPException as exc:
+        assert exc.status_code == 503
+    else:
+        raise AssertionError("Credential ciphertext must not decrypt for another owner")
+
+    row.is_active = False
+    try:
+        integrations.decrypt_user_credential(row, "user-a")
+    except HTTPException as exc:
+        assert exc.status_code == 409
+    else:
+        raise AssertionError("Revoked credentials must not decrypt")
