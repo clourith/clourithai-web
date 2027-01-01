@@ -1261,6 +1261,65 @@ async function loadAutomations() {
 }
 document.getElementById('refreshAutomations').addEventListener('click', loadAutomations);
 
+async function loadNotifications() {
+    const list = document.getElementById('notificationList');
+    const count = document.getElementById('notificationCount');
+    if (!list || !currentUser) return;
+    try {
+        const data = await apiRequest('/api/v1/notifications');
+        const unread = Number(data.unread_count || 0);
+        count.textContent = unread > 99 ? '99+' : String(unread);
+        count.classList.toggle('hidden', unread === 0);
+        list.replaceChildren();
+        if (!data.notifications?.length) {
+            addEmptyState(list, 'Todavía no tienes notificaciones.');
+            return;
+        }
+        data.notifications.forEach(notification => {
+            const item = document.createElement('article');
+            item.className = 'notification-item' + (notification.read ? ' read' : '');
+            const title = document.createElement('b');
+            title.textContent = notification.title;
+            const body = document.createElement('p');
+            body.textContent = notification.body || '';
+            const meta = document.createElement('small');
+            meta.textContent = notification.created_at ? new Date(notification.created_at).toLocaleString() : '';
+            item.append(title, body, meta);
+            if (!notification.read) {
+                const mark = document.createElement('button');
+                mark.type = 'button';
+                mark.className = 'text-action';
+                mark.textContent = 'Marcar como leída';
+                mark.addEventListener('click', async () => {
+                    try {
+                        await apiRequest('/api/v1/notifications/' + encodeURIComponent(notification.id) + '/read', { method: 'POST' });
+                        loadNotifications();
+                    } catch (error) { alert(error.message); }
+                });
+                item.appendChild(mark);
+            }
+            list.appendChild(item);
+        });
+    } catch (error) {
+        addEmptyState(list, 'No se pudieron cargar las notificaciones: ' + error.message);
+    }
+}
+
+const notificationButton = document.getElementById('notificationButton');
+const notificationPanel = document.getElementById('notificationPanel');
+notificationButton?.addEventListener('click', () => {
+    const opening = notificationPanel.classList.contains('hidden');
+    notificationPanel.classList.toggle('hidden', !opening);
+    notificationButton.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (opening) loadNotifications();
+});
+document.getElementById('markAllNotificationsRead')?.addEventListener('click', async () => {
+    try {
+        await apiRequest('/api/v1/notifications/read-all', { method: 'POST' });
+        loadNotifications();
+    } catch (error) { alert(error.message); }
+});
+
 // ---------- Admin: accounts, workflow registry and user grants ----------
 async function loadAdminWorkspace() {
     if (currentUser?.role !== 'admin') return;
