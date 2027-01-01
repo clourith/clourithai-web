@@ -116,6 +116,61 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 )
                 assert provider_denied_by_default.status_code == 403
 
+                # After an explicit provider grant, credentials are encrypted at rest
+                # and remain visible/revocable only by their owning account.
+                import base64
+                from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+                from sqlalchemy import select
+                from app.db import UserApiCredential
+                monkeypatch.setattr(
+                    core.settings, "credentials_encryption_key",
+                    base64.urlsafe_b64encode(b"k" * 32).decode("ascii"),
+                )
+                provider_grant = client.put(
+                    f"/api/v1/admin/users/{friend_id}/model-grants",
+                    headers={"X-CSRF-Token": csrf},
+                    json={"resource_type": "provider", "resource_id": "openai", "allowed": True},
+                )
+                assert provider_grant.status_code == 200, provider_grant.text
+                added_credential = friend_client.post(
+                    "/api/v1/auth/credentials",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"provider": "openai", "label": "Personal key", "api_key": "sk-test-personal-secret"},
+                )
+                assert added_credential.status_code == 201, added_credential.text
+                credential_data = added_credential.json()
+                assert credential_data["masked_suffix"] == "cret"
+                assert "api_key" not in credential_data
+                credential_id = credential_data["id"]
+                friend_credentials = friend_client.get("/api/v1/auth/credentials")
+                assert len(friend_credentials.json()["credentials"]) == 1
+                assert friend_credentials.json()["credentials"][0]["masked_suffix"] == "cret"
+                assert client.get("/api/v1/auth/credentials").json()["credentials"] == []
+                async def read_credential_row():
+                    async with test_sessions() as session:
+                        return await session.scalar(select(UserApiCredential).where(
+                            UserApiCredential.id == credential_id
+                        ))
+                import asyncio
+                stored_credential = asyncio.run(read_credential_row())
+                ciphertext = base64.urlsafe_b64decode(stored_credential.encrypted_secret)
+                nonce = base64.urlsafe_b64decode(stored_credential.nonce)
+                assert ciphertext != b"sk-test-personal-secret"
+                assert AESGCM(b"k" * 32).decrypt(
+                    nonce, ciphertext, f"{friend_id}:openai".encode("utf-8")
+                ) == b"sk-test-personal-secret"
+                # Another account cannot revoke a credential it does not own.
+                admin_cannot_revoke_friend_credential = client.delete(
+                    f"/api/v1/auth/credentials/{credential_id}",
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert admin_cannot_revoke_friend_credential.status_code == 404
+                friend_revoke = friend_client.delete(
+                    f"/api/v1/auth/credentials/{credential_id}",
+                    headers={"X-CSRF-Token": friend_csrf},
+                )
+                assert friend_revoke.status_code == 204
+
                 # Model access is deny-by-default for normal accounts and can
                 # only be granted or revoked by an administrator.
                 grant_url = f"/api/v1/admin/users/{friend_id}/model-grants"
