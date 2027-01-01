@@ -34,6 +34,9 @@ jobs:
       - name: Validate frontend JavaScript
         run: node --check app.js
         working-directory: .
+      - name: Validate backup and restore scripts
+        run: bash -n ops/backup.sh ops/restore.sh
+        working-directory: .
       - name: Build Core API container
         run: docker build -t clourithai-core-ci -f Dockerfile .
       - name: Build dedicated automation worker container
