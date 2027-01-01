@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db import AuthSession, LoginAttempt, SessionLocal, User, UserApiCredential
+from app.db import AuthSession, IntegrationConnection, LoginAttempt, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -371,4 +371,8 @@ async def revoke_my_credential(credential_id: str, request: Request,
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
     row.is_active = False
+    await db.execute(update(IntegrationConnection).where(
+        IntegrationConnection.credential_id == row.id,
+        IntegrationConnection.owner_user_id == user.id,
+    ).values(status="revoked"))
     await db.commit()
