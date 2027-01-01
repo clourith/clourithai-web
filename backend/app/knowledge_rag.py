@@ -259,7 +259,7 @@ async def retrieve_private_knowledge(
             score = _cosine(query_vector, vector)
         except (ValueError, TypeError, json.JSONDecodeError):
             continue
-        if score >= 0:
+        if score >= MIN_SIMILARITY:
             ranked.append((score, row))
     ranked.sort(key=lambda item: item[0], reverse=True)
     results = []
