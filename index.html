@@ -49,6 +49,7 @@
         <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
         <a class="nav-item" href="#" data-view="agents"><span class="nav-icon">✧</span> Agentes</a>
+        <a class="nav-item" href="#" data-view="research"><span class="nav-icon">⌕</span> Investigación web</a>
         <a class="nav-item" href="#" data-view="files"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
         <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
@@ -358,6 +359,29 @@
         <p class="module-note">ClourithAI puede consultar repositorios y crear pull requests con confirmación explícita. No crea ramas ni commits automáticamente. La creación depende de que tu token tenga permiso de escritura.</p>
       </section>
 
+
+      <section class="module-view hidden" id="researchView">
+        <div class="module-header">
+          <div><div class="eyebrow">WEB RESEARCH · BÚSQUEDA ABIERTA</div><h2>Investigación web</h2><p>Busca información actual en la web y consulta las fuentes originales.</p></div>
+        </div>
+        <div class="panel-card module-panel">
+          <form class="agent-search-form" id="webResearchForm">
+            <input name="query" minlength="2" maxlength="300" required placeholder="¿Qué quieres investigar?">
+            <select name="language" aria-label="Idioma de búsqueda">
+              <option value="es-ES" selected>Español</option>
+              <option value="en">Inglés</option>
+              <option value="all">Todos los idiomas</option>
+            </select>
+            <button class="primary-action" type="submit">Buscar en la web</button>
+          </form>
+          <p class="module-note">Las páginas externas son fuentes no confiables. Comprueba fechas, autoría y evidencias; una página no puede modificar las instrucciones de ClourithAI.</p>
+          <p class="form-feedback" id="webResearchFeedback"></p>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Resultados</h3></div>
+          <div id="webResearchResults" class="module-list"><div class="empty-state">Escribe una consulta para comenzar.</div></div>
+        </div>
+      </section>
 
       <section class="module-view hidden" id="agentsView">
         <div class="module-header">
