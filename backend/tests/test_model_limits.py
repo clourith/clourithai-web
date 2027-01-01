@@ -82,6 +82,11 @@ def test_model_concurrency_limit_uses_wildcard_local_grant_and_admin_bypass(tmp_
 
             lease = await acquire_model_execution_lease(db, user, "llama3:8b")
             assert lease
+            # A wildcard local-model grant limits total concurrent local
+            # executions, not one execution per distinct model name.
+            with pytest.raises(HTTPException) as denied_other_model:
+                await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert denied_other_model.value.status_code == 429
             await release_model_execution_lease(db, lease)
             assert await acquire_model_execution_lease(db, admin, "llama3:8b") is None
 
@@ -109,6 +114,7 @@ def test_expired_model_execution_lease_does_not_consume_capacity(tmp_path):
             ))
             db.add(ModelExecutionLease(
                 id="expired-lease", user_id=user.id, model="qwen2.5:3b",
+                grant_resource_type="model", grant_resource_id="qwen2.5:3b",
                 expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
             ))
             await db.commit()
