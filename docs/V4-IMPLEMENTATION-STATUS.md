@@ -9,20 +9,20 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0012; unión de ramas, archivos privados e índice de texto validados por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0018, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas y programaciones recurrentes; upgrade head validado por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
-| Conversaciones y memorias | Ownership por usuario y CRUD de memoria; RAG/vectorización, exportación y borrado completo pendientes |
+| Conversaciones y memorias | Ownership por usuario, historial privado, CRUD de memoria y recuperación semántica local; revisión de calidad del aprendizaje, duplicados exactos y fuentes; borrado/exportación completa y validación real en VPS pendientes |
 | Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
-| Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager / File Studio | Subida, listado, descarga y borrado privados; creación de texto/código, Word DOCX, PDF, Excel XLSX y ZIP; extracción/indexación PDF/DOCX; búsqueda privada; SHA-256 y almacenamiento fuera del web root; cuota por usuario configurable (1 GiB por defecto) con consumo visible; control de fórmulas en XLSX y rutas ZIP | Montaje de volumen persistente, backups/restore, antivirus, previews, OCR y puente de generación directa desde el chat pendientes |
+| Integration Hub | GitHub personal cifrado por usuario; lectura de repositorios, creación de ramas, commits de archivos y pull requests con confirmación y auditoría; UI integrada | Prueba con token real en staging; OAuth, GitLab, Drive, MCP, navegador y conectores adicionales pendientes |
+| File Manager / File Studio | Subida, listado, descarga y borrado privados; generación de documentos y artefactos; indexación PDF/DOCX; cuota por usuario, SHA-256; plantillas de proyectos ZIP (web, FastAPI, Python CLI y Godot 2D) guardadas en el espacio privado | Montaje de volúmenes en Coolify, backup/restore real, antivirus, previews y OCR pendientes |
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
-| Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
-| Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
-| Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del despacho, idempotencia, cola duradera con worker separado, revalidación de cuenta/grant al ejecutar y callback final HMAC con ventana anti-replay; UI avanzada, scheduling, reintentos y notificaciones pendientes |
+| Agent Hub | Catálogo y búsqueda GitHub, revisión preliminar de licencia/actividad/releases, registro persistente de decisiones de administrador fijadas a SHA verificado y primer inventario de manifiestos/scripts; auditoría de decisiones | SBOM real, CVE scan, análisis de código y worker de instalación aislado/rollback pendientes; instalación sigue desactivada |
+| Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados, prioridades, fechas, agenda de vencimientos, eventos mínimos, archivado y aislamiento probado |
+| Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso | Worker/bridge/callback reales en Coolify, retries/backoff y ejecución real en staging pendientes |
 | TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
 | Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
@@ -32,11 +32,11 @@
 - Kanban visual, calendario, panel de actividad y edición avanzada de proyectos/tareas. La interfaz básica de login, administración de usuarios y permisos ya está conectada al backend; falta una revisión end-to-end con navegador y cuentas reales.
 - Automation Center avanzado: scheduling, notificaciones, reintentos con backoff, progreso en tiempo real, callback HMAC configurado en los workflows n8n y pruebas reales en staging. La UI inicial de workflows y ejecuciones ya existe. El worker dedicado requiere servicio independiente en Coolify y compartir DB/configuración con Core.
 - File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
-- Web Research y navegador aislado.
+- Navegador aislado y verificación/citación de páginas completas. Web Research tiene API SearXNG y UI; requiere desplegar el servicio privado.
 - Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
-- Code Studio completo, ejecución de proyectos en sandbox y conexión segura a repositorios.
+- Code Studio tiene generación de ZIP para web, FastAPI, Python CLI y Godot 2D. IDE, edición en workspace, preview, terminal aislada y conexión segura a repositorios pendientes.
 - ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada y pasa las pruebas automatizadas; la prueba real con Ollama en staging sigue pendiente.
 - Execution Lab aislado para investigación y pruebas autorizadas.
 - Desktop Companion para Windows, después macOS/Linux.
