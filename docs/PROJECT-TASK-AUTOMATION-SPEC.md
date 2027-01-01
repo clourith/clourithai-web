@@ -145,3 +145,14 @@ Firma HMAC-SHA256:
 Se rechazan timestamps con más de cinco minutos de diferencia. Los callbacks repetidos después de un estado terminal son idempotentes. El workflow de n8n debe guardar el run_id recibido y llamar al callback al terminar, tanto en éxito como en error; si no lo hace, la ejecución queda en `running` hasta intervención/recuperación.
 
 No incluir secretos, tokens de proveedores ni contenido privado innecesario en el callback. El secreto HMAC se configura en Core y n8n mediante credenciales/variables protegidas, nunca dentro del frontend ni en el repositorio.
+
+
+## Programación puntual de automatizaciones
+
+- Las solicitudes de ejecución pueden incluir `scheduled_for` como fecha/hora ISO 8601 con zona horaria.
+- El backend normaliza el instante a UTC, rechaza fechas sin zona, fechas pasadas y fechas a más de 90 días.
+- Las ejecuciones quedan persistidas en `automation_runs.scheduled_for`; el worker las deja en cola hasta que llegue su hora. El proceso de API no necesita permanecer abierto ni mantener temporizadores en memoria.
+- La programación también se aplica a ejecuciones ligadas a tareas. Si el workflow requiere confirmación, la confirmación no elimina la fecha programada.
+- La UI de Automation Center permite elegir fecha/hora local y muestra el instante programado en el historial.
+- La programación implementada es puntual (una ejecución). Las recurrencias tipo cron, zona horaria recurrente, calendario, notificaciones y reintentos seguros quedan pendientes.
+- No se reintentan automáticamente despachos con resultado incierto: n8n puede haber recibido la petición aunque la conexión expire, por lo que repetirla podría duplicar efectos externos. La idempotencia del workflow externo debe formar parte del diseño antes de habilitar reintentos.
