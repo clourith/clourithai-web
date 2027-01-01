@@ -235,6 +235,15 @@ async def update_task(task_id: UUID, payload: TaskUpdate, request: Request,
             ))).scalar_one_or_none()
             if parent is None:
                 raise HTTPException(status_code=422, detail="Parent task must belong to this project")
+            # Walk the proposed parent's ancestry to prevent indirect task cycles.
+            ancestor_id = parent_id
+            visited: set[str] = set()
+            while ancestor_id and ancestor_id not in visited:
+                if ancestor_id == item.id:
+                    raise HTTPException(status_code=422, detail="Task hierarchy cannot contain cycles")
+                visited.add(ancestor_id)
+                ancestor = await db.get(Task, ancestor_id)
+                ancestor_id = ancestor.parent_task_id if ancestor else None
         changes["parent_task_id"] = parent_id
     for key, value in changes.items():
         if key == "title" and value:
