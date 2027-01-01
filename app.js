@@ -831,10 +831,35 @@ async function connectGithubCredential(credentialId, label) {
             method: 'POST',
             body: JSON.stringify({ credential_id: credentialId, label })
         });
-        if (feedback) feedback.textContent = 'GitHub conectado correctamente en modo solo lectura.';
+        if (feedback) feedback.textContent = 'GitHub conectado correctamente. Las escrituras requieren permisos del token y confirmación.';
         await loadIntegrationWorkspace();
     } catch (error) {
         if (feedback) feedback.textContent = 'No se pudo conectar GitHub: ' + error.message;
+    }
+}
+
+async function createGithubPullRequest(connectionId, repository) {
+    const head = window.prompt('Rama de origen (head), por ejemplo feature/mi-cambio:');
+    if (!head?.trim()) return;
+    const base = window.prompt('Rama de destino (base):', 'main');
+    if (!base?.trim()) return;
+    const title = window.prompt('Título del pull request:');
+    if (!title?.trim()) return;
+    const body = window.prompt('Descripción del pull request (opcional):', '') || '';
+    const approved = window.confirm(
+        'Vas a crear un pull request en ' + repository +
+        '\\nDe: ' + head + '\\nHacia: ' + base +
+        '\\n\\nEsta acción será visible en GitHub. ¿Continuar?'
+    );
+    if (!approved) return;
+    try {
+        const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/pull-requests', {
+            method: 'POST',
+            body: JSON.stringify({ repository, title: title.trim(), head: head.trim(), base: base.trim(), body, confirm: true })
+        });
+        window.alert('Pull request creado: #' + result.number + '\\n' + result.url);
+    } catch (error) {
+        window.alert('No se pudo crear el pull request: ' + error.message);
     }
 }
 
@@ -860,7 +885,16 @@ async function loadGitHubRepositories(connectionId) {
             meta.textContent = (repository.private ? 'Privado' : 'Público') +
                 (repository.archived ? ' · Archivado' : '') +
                 (repository.description ? ' · ' + repository.description : '');
-            row.append(link, meta);
+            const actions = document.createElement('div');
+            actions.className = 'integration-actions';
+            const pullRequest = document.createElement('button');
+            pullRequest.type = 'button';
+            pullRequest.className = 'small-action';
+            pullRequest.textContent = 'Crear pull request';
+            pullRequest.disabled = repository.archived;
+            pullRequest.addEventListener('click', () => createGithubPullRequest(connectionId, repository.full_name));
+            actions.appendChild(pullRequest);
+            row.append(link, meta, actions);
             container.appendChild(row);
         });
     } catch (error) {
