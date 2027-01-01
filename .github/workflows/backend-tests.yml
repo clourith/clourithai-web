@@ -57,7 +57,7 @@ jobs:
         run: node --check app.js
         working-directory: .
       - name: Validate backup and restore scripts
-        run: bash -n ops/backup.sh ops/restore.sh
+        run: bash -n ops/backup.sh ops/restore.sh && python3 -c "compile(open('ops/validate_archive.py', encoding='utf-8').read(), 'ops/validate_archive.py', 'exec')"
         working-directory: .
       - name: Validate private SearXNG Compose configuration
         run: docker compose -f ops/searxng/docker-compose.yml config --quiet
