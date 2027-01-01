@@ -1497,7 +1497,7 @@ function showWorkspaceView(view) {
     if (view === 'projects') loadProjects();
     if (view === 'calendar') loadCalendar();
     if (view === 'automations') loadAutomations();
-    if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
+    if (view === 'admin' && currentUser?.role === 'admin') { loadAdminWorkspace(); loadCoolifyAdminWorkspace(); }
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
     if (view === 'integrations') loadIntegrationWorkspace();
     if (view === 'agents') loadAgents();
@@ -2811,7 +2811,74 @@ document.getElementById('modelGrantForm').addEventListener('submit', async event
     } catch (error) { feedback.textContent = error.message; }
 });
 
+
+async function loadCoolifyAdminWorkspace() {
+    if (currentUser?.role !== 'admin') return;
+    const statusList = document.getElementById('coolifyConnectionStatus');
+    const targets = {
+        applications: document.getElementById('coolifyApplications'),
+        services: document.getElementById('coolifyServices'),
+        deployments: document.getElementById('coolifyDeployments')
+    };
+    Object.values(targets).forEach(list => addEmptyState(list, 'Consultando Coolify…'));
+    addEmptyState(statusList, 'Comprobando conexión con Coolify…');
+
+    try {
+        const [status, applications, services, deployments] = await Promise.all([
+            apiRequest('/api/v1/admin/coolify/status'),
+            apiRequest('/api/v1/admin/coolify/applications'),
+            apiRequest('/api/v1/admin/coolify/services'),
+            apiRequest('/api/v1/admin/coolify/deployments')
+        ]);
+        const statusRow = document.createElement('article');
+        statusRow.className = 'template-admin-row';
+        const statusInfo = document.createElement('div');
+        const statusTitle = document.createElement('b');
+        statusTitle.textContent = status.connected ? 'Coolify conectado' : 'Coolify no disponible';
+        const statusMeta = document.createElement('small');
+        statusMeta.textContent = 'Modo: solo lectura · Aplicaciones visibles: ' + (status.applications_visible ?? applications.count ?? 0);
+        statusInfo.append(statusTitle, statusMeta);
+        statusRow.appendChild(statusInfo);
+        statusList.replaceChildren(statusRow);
+
+        const definitions = [
+            ['applications', applications.items || [], item => item.name || item.uuid || 'Aplicación',
+                item => [item.application_status || item.status, item.git_branch, item.fqdn].filter(Boolean).join(' · ')],
+            ['services', services.items || [], item => item.name || item.uuid || 'Servicio',
+                item => [item.service_status || item.status, item.environment_name].filter(Boolean).join(' · ')],
+            ['deployments', deployments.items || [], item => item.application_name || item.service_name || item.deployment_uuid || 'Despliegue',
+                item => [item.status, item.commit_message || item.commit, item.created_at ? new Date(item.created_at).toLocaleString() : ''].filter(Boolean).join(' · ')]
+        ];
+        definitions.forEach(([key, items, getTitle, getMeta]) => {
+            const list = targets[key];
+            list.replaceChildren();
+            if (!items.length) {
+                addEmptyState(list, 'No hay elementos para mostrar.');
+                return;
+            }
+            items.slice(0, 100).forEach(item => {
+                const row = document.createElement('article');
+                row.className = 'template-admin-row';
+                const info = document.createElement('div');
+                const title = document.createElement('b');
+                title.textContent = getTitle(item);
+                const meta = document.createElement('small');
+                meta.textContent = getMeta(item) || 'Estado no informado';
+                info.append(title, meta);
+                row.appendChild(info);
+                list.appendChild(row);
+            });
+        });
+    } catch (error) {
+        addEmptyState(statusList, 'No se pudo consultar Coolify: ' + error.message);
+        Object.values(targets).forEach(list => addEmptyState(list, 'No se han podido cargar los datos.'));
+    }
+}
+
+document.getElementById('refreshCoolifyAdmin')?.addEventListener('click', loadCoolifyAdminWorkspace);
+
 document.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
+document.getElementById('refreshAdmin').addEventListener('click', loadCoolifyAdminWorkspace);
 
 // ---------- Model Hub: administrator-only local model management ----------
 function formatBytes(bytes) {
