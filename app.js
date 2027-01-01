@@ -1276,6 +1276,7 @@ async function loadTasks() {
             visibleColumns.forEach(column => addEmptyState(column, 'Sin tareas.'));
             return;
         }
+        const tasksById = new Map(data.tasks.map(task => [task.id, task]));
         const counts = new Map(visibleColumns.map(column => [column, 0]));
         data.tasks.forEach(task => {
             const column = columns[task.status] || columns.todo;
@@ -1285,6 +1286,12 @@ async function loadTasks() {
             card.className = 'task-card' + (task.status === 'done' ? ' done' : '');
             const title = document.createElement('b');
             title.textContent = task.title;
+            if (task.parent_task_id) {
+                const parent = tasksById.get(task.parent_task_id);
+                const parentLabel = document.createElement('small');
+                parentLabel.textContent = 'Subtarea de: ' + (parent?.title || 'tarea principal');
+                card.appendChild(parentLabel);
+            }
             const description = document.createElement('p');
             description.textContent = task.description || '';
             const meta = document.createElement('small');
