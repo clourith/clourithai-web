@@ -610,17 +610,13 @@ async def execute_learning_run(
             run.status = "review"
             await db.commit()
         except httpx.TimeoutException:
-            await db.rollback()
             results.append({"model": model, "status": "error", "error": "Model timed out"})
         except httpx.HTTPStatusError as exc:
-            await db.rollback()
             logger.warning("Learning model %s returned HTTP %s", model, exc.response.status_code)
             results.append({"model": model, "status": "error", "error": "Model returned an HTTP error"})
         except httpx.HTTPError:
-            await db.rollback()
             results.append({"model": model, "status": "error", "error": "Could not connect to local Ollama"})
         except (ValueError, TypeError):
-            await db.rollback()
             results.append({"model": model, "status": "error", "error": "Could not parse model response"})
 
     return {
