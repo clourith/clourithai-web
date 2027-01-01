@@ -321,3 +321,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Los resultados se normalizan, se eliminan etiquetas HTML de títulos y resúmenes y se descartan enlaces con esquemas inseguros, credenciales embebidas o hosts locales/IP privadas. Los enlaces se abren en una pestaña separada.
 - Si SearXNG no está configurado, la API responde 503 de forma explícita. El endpoint no crea citas verificadas ni resume páginas completas; devuelve resultados y snippets para que el usuario abra las fuentes.
 - Pendiente de staging: desplegar/configurar SearXNG en red privada, verificar disponibilidad, límites y política de privacidad del motor.
+
+
+## Code Studio — plantillas descargables
+
+- Añadido catálogo privado de plantillas y generación de proyectos ZIP para web estática HTML/CSS/JavaScript, API Python FastAPI y aplicación Python CLI.
+- Los ZIP se guardan en el almacenamiento privado del usuario, respetan la cuota individual y se descargan mediante el endpoint de archivos con control de propietario.
+- Las rutas dentro del ZIP son fijas y allowlisted; el nombre del proyecto se escapa en HTML. No se ejecutan scripts, no se instala dependencias y no se despliega código.
+- Es un generador de esqueletos iniciales, no todavía un IDE completo con edición de archivos, terminal o preview.
