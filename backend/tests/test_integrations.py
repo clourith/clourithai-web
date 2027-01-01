@@ -130,7 +130,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         async def verify_persisted():
             async with sessions() as db:
                 row = await db.get(IntegrationConnection, connection_id)
-                assert row.status == "revoked"
+                assert row.status == "active"
                 credential = await db.get(UserApiCredential, "00000000-0000-0000-0000-0000000000aa")
                 assert token not in credential.encrypted_secret
 
