@@ -262,7 +262,8 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - `Idempotency-Key` prevents duplicate dispatches per user.
 - The bridge sends a timestamped HMAC-SHA256 signature and stable run ID to n8n. Redirects are disabled; raw upstream response bodies and secrets are not stored.
 - Payload size is limited to 32 KB; bridge timeout is capped at 30 seconds.
-- Migration: `migrations/versions/0007_automation_center.py`.
+- Migrations: `migrations/versions/0007_automation_center.py` and `0008_automation_access.py`.
+- Normal users see and run a template only after an explicit per-user grant from the administrator; access is denied by default. Admins can manage grants at `/api/v1/admin/users/{user_id}/automation-grants`.
 
 Required server-side settings (never put these in frontend code or Git):
 - `N8N_WEBHOOK_BASE_URL`: trusted n8n base URL, e.g. the internal service URL or the HTTPS n8n domain.
