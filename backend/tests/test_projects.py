@@ -72,6 +72,12 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
         assert len(calendar.json()["events"]) == 1
         assert calendar.json()["events"][0]["title"] == "Entrega programada"
         assert calendar.json()["events"][0]["project_name"] == "Proyecto privado"
+        assert client.get(
+            "/api/v1/tasks/calendar?start=2030-01-01&end=2030-01-31"
+        ).status_code == 422
+        assert client.get(
+            "/api/v1/tasks/calendar?start=2030-01-01T00:00:00Z&end=2030-01-01T00:00:00Z"
+        ).status_code == 422
         # A parent cannot be reassigned beneath its own descendant.
         circular = client.patch(f"/api/v1/tasks/{task_id}",
                                 json={"parent_task_id": subtask.json()["id"]})
