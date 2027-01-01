@@ -130,8 +130,12 @@ GitHub connection creation/reactivation and disconnection create owner-attribute
 audit events (`integration.connected` and `integration.disconnected`) tied to the
 connection ID. Disconnect locks the owner-scoped connection row and records only
 the first transition to `revoked`; repeated or concurrent disconnect requests
-are idempotent and do not duplicate audit events. The event metadata is limited
-to provider, external account name, label and granted scopes; access tokens,
+are idempotent and do not duplicate audit events. Revoking a provider credential
+also locks and revokes its active owned connections, recording one
+`integration.disconnected` event per transition with reason
+`credential_revoked`; repeating an already-completed credential revocation
+does not duplicate events. The event metadata is limited to provider, external
+account name, label, scopes and the non-secret revocation reason; access tokens,
 encrypted credential material and authorization headers must never be copied
 into audit details. Branch creation, file commits and pull-request creation
 retain their separate action audit events.
