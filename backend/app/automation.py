@@ -231,12 +231,17 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
         else:
             row.status = "failed"
             row.error_code = "n8n_rejected_request"
-    except httpx.TimeoutException:
-        row.status = "failed"
-        row.error_code = "n8n_timeout"
-    except httpx.HTTPError:
-        row.status = "failed"
-        row.error_code = "n8n_unavailable"
+    except (httpx.TimeoutException, httpx.HTTPError) as exc:
+        # Once the POST has been initiated, a timeout or transport failure cannot
+        # prove that n8n did not receive it. Keep the run callback-eligible and
+        # never turn an ambiguous delivery into a terminal failure here.
+        row.status = "running"
+        row.error_code = "n8n_delivery_uncertain"
+        row.response_summary = (
+            "No se pudo confirmar la respuesta de n8n; la ejecución puede haberse "
+            "aceptado. Esperando callback firmado o vencimiento del plazo."
+        )
+        row.finished_at = None
     if row.status in {"succeeded", "failed"}:
         row.finished_at = datetime.now(timezone.utc)
     else:
