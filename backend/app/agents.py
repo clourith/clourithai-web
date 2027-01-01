@@ -6,6 +6,7 @@ import re
 import tomllib
 from datetime import datetime, timezone
 from typing import Any, Literal
+from urllib.parse import quote
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -546,7 +547,7 @@ async def scan_agent_locked_dependencies(
             dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
             for path in lock_paths:
                 content_response = await client.get(
-                    f"{GITHUB_API}/repos/{owner}/{name}/contents/{path}",
+                    f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
                     params={"ref": sha},
                 )
                 if content_response.status_code != 200:
