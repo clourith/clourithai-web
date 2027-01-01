@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.auth import AdminActionProposalCreate
+from app.auth import AdminActionProposalCreate, _proposal_risk_level
 
 
 def proposal_payload(**overrides):
@@ -30,7 +30,7 @@ def proposal_payload(**overrides):
 def test_supported_coolify_actions_are_allowlisted(action, expected_risk):
     proposal = AdminActionProposalCreate(**proposal_payload(action_name=action))
     assert proposal.action_name == action
-    assert expected_risk in {"low", "medium", "high", "critical"}
+    assert _proposal_risk_level(proposal.action_name) == expected_risk
 
 
 @pytest.mark.parametrize(

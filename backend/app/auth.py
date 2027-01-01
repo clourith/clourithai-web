@@ -328,6 +328,20 @@ class AdminActionProposalReview(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+def _proposal_risk_level(action_name: str) -> str:
+    risk_by_action = {
+        "coolify.start_application": "medium",
+        "coolify.restart_application": "high",
+        "coolify.redeploy_application": "high",
+        "coolify.stop_application": "high",
+        "coolify.delete_application": "critical",
+    }
+    try:
+        return risk_by_action[action_name]
+    except KeyError as exc:
+        raise ValueError("Unsupported administrative action") from exc
+
+
 def _proposal_payload(row: AdminActionProposal) -> dict:
     return {
         "id": row.id, "created_by_user_id": row.created_by_user_id,
@@ -360,13 +374,7 @@ async def create_admin_action_proposal(
         resource_type=payload.resource_type, resource_id=payload.resource_id,
         parameters_json=json.dumps(payload.parameters, separators=(",", ":"), ensure_ascii=False),
         summary=payload.summary,
-        risk_level={
-            "coolify.start_application": "medium",
-            "coolify.restart_application": "high",
-            "coolify.redeploy_application": "high",
-            "coolify.stop_application": "high",
-            "coolify.delete_application": "critical",
-        }[payload.action_name],
+        risk_level=_proposal_risk_level(payload.action_name),
         status="pending",
         idempotency_key=payload.idempotency_key, execution_enabled=False,
         expires_at=now + timedelta(hours=24),
