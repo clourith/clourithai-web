@@ -213,11 +213,12 @@ async def list_models(current_user: User = Depends(require_api_token), db: Async
             ))).scalars().all())
             exact = {g.resource_id for g in grants if g.resource_type == "model"}
             local_all = any(g.resource_type == "local_models" and g.resource_id == "*" for g in grants)
-            denied = {g.resource_id for g in await db.execute(select(ModelAccessGrant).where(
+            denied_rows = (await db.execute(select(ModelAccessGrant).where(
                 ModelAccessGrant.user_id == current_user.id,
                 ModelAccessGrant.resource_type == "model",
                 ModelAccessGrant.allowed.is_(False),
-            )).scalars().all()}
+            ))).scalars().all()
+            denied = {g.resource_id for g in denied_rows}
             models = [item for item in models if isinstance(item, dict) and
                       (local_all or item.get("name") in exact) and item.get("name") not in denied]
         return {"models": models}
