@@ -2042,3 +2042,41 @@ footer span {
   .agent-search-form { align-items: stretch; flex-direction: column; }
   .agent-search-form button { width: 100%; }
 }
+
+.file-upload-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.file-upload-form input[type="file"] {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: #c4d0eb;
+  font-size: 11px;
+}
+.file-upload-form .form-feedback {
+  flex-basis: 100%;
+  margin: 0;
+  color: #93a4c7;
+  font-size: 10px;
+}
+.file-list { display: grid; gap: 0; }
+.file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(116,139,219,.16);
+}
+.file-item:last-child { border-bottom: 0; }
+.file-details { display: grid; gap: 5px; min-width: 0; }
+.file-details b { color: #e6edff; font-size: 12px; overflow-wrap: anywhere; }
+.file-details small { color: #91a1c4; font-size: 10px; overflow-wrap: anywhere; }
+.file-actions { display: flex; flex-wrap: wrap; gap: 7px; flex-shrink: 0; }
+.file-actions .secondary-action { padding: 6px 9px; font-size: 10px; text-decoration: none; }
+@media (max-width: 620px) {
+  .file-item { align-items: flex-start; flex-direction: column; }
+  .file-actions { width: 100%; }
+}
