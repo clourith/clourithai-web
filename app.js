@@ -4,6 +4,8 @@ let currentUser = null;
 let csrfToken = '';
 let sessionId = '';
 let sending = false;
+let activeWorkspaceFileId = null;
+let activeWorkspaceSha = null;
 
 const appShell = document.getElementById('appShell');
 const loginScreen = document.getElementById('loginScreen');
@@ -1365,6 +1367,7 @@ function showWorkspaceView(view) {
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
     if (view === 'integrations') loadIntegrationWorkspace();
     if (view === 'agents') loadAgents();
+    if (view === 'code') loadProjectWorkspace();
     if (view === 'code') loadCodeScaffolds();
     if (view === 'files') loadFiles();
 }
@@ -1393,6 +1396,165 @@ function addEmptyState(container, message) {
     empty.textContent = message;
     container.appendChild(empty);
 }
+
+async function loadProjectWorkspace() {
+    const select = document.getElementById('workspaceProjectSelect');
+    if (!select) return;
+    try {
+        const data = await apiRequest('/api/v1/projects');
+        const current = select.value;
+        select.replaceChildren();
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Selecciona un proyecto…';
+        select.appendChild(placeholder);
+        (data.projects || []).filter(project => project.status !== 'archived').forEach(project => {
+            const option = document.createElement('option');
+            option.value = project.id;
+            option.textContent = project.name;
+            select.appendChild(option);
+        });
+        if ((data.projects || []).some(project => project.id === current && project.status !== 'archived')) {
+            select.value = current;
+            await loadWorkspaceFiles();
+        } else {
+            activeWorkspaceFileId = null;
+            activeWorkspaceSha = null;
+            document.getElementById('workspaceFileList')?.replaceChildren();
+            const empty = document.createElement('div');
+            empty.className = 'empty-state';
+            empty.textContent = 'Selecciona un proyecto para abrir sus archivos.';
+            document.getElementById('workspaceFileList')?.appendChild(empty);
+        }
+    } catch (error) {
+        setWorkspaceFeedback('No se pudieron cargar los proyectos: ' + error.message, true);
+    }
+}
+
+function setWorkspaceFeedback(message, isError = false) {
+    const feedback = document.getElementById('workspaceFeedback');
+    if (feedback) {
+        feedback.textContent = message;
+        feedback.dataset.state = isError ? 'error' : 'success';
+    }
+}
+
+async function loadWorkspaceFiles() {
+    const select = document.getElementById('workspaceProjectSelect');
+    const list = document.getElementById('workspaceFileList');
+    if (!select?.value || !list) return;
+    activeWorkspaceFileId = null;
+    activeWorkspaceSha = null;
+    document.getElementById('workspaceFilePath').value = '';
+    document.getElementById('workspaceFileContent').value = '';
+    document.getElementById('deleteWorkspaceFile').disabled = true;
+    try {
+        const data = await apiRequest('/api/v1/projects/' + encodeURIComponent(select.value) + '/workspace/files');
+        list.replaceChildren();
+        if (!data.files?.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-state';
+            empty.textContent = 'Este proyecto todavía no tiene archivos. Crea uno con una ruta como src/main.py.';
+            list.appendChild(empty);
+        }
+        data.files.forEach(file => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'workspace-file-item';
+            row.textContent = file.relative_path + ' · ' + file.size_bytes + ' bytes';
+            row.addEventListener('click', () => openWorkspaceFile(file.id));
+            list.appendChild(row);
+        });
+        setWorkspaceFeedback(data.file_count + ' archivos · ' + data.total_bytes + ' bytes. La ejecución está desactivada.');
+    } catch (error) {
+        setWorkspaceFeedback('No se pudieron cargar los archivos: ' + error.message, true);
+    }
+}
+
+async function openWorkspaceFile(fileId) {
+    const projectId = document.getElementById('workspaceProjectSelect')?.value;
+    if (!projectId) return;
+    try {
+        const file = await apiRequest('/api/v1/projects/' + encodeURIComponent(projectId) +
+            '/workspace/files/' + encodeURIComponent(fileId));
+        activeWorkspaceFileId = file.id;
+        activeWorkspaceSha = file.sha256;
+        document.getElementById('workspaceFilePath').value = file.relative_path;
+        document.getElementById('workspaceFileContent').value = file.content;
+        document.getElementById('deleteWorkspaceFile').disabled = false;
+        setWorkspaceFeedback('Archivo abierto · SHA-256 ' + file.sha256.slice(0, 12) + '…');
+    } catch (error) {
+        setWorkspaceFeedback('No se pudo abrir el archivo: ' + error.message, true);
+    }
+}
+
+async function saveWorkspaceFile() {
+    const projectId = document.getElementById('workspaceProjectSelect')?.value;
+    const relativePath = document.getElementById('workspaceFilePath')?.value.trim();
+    const content = document.getElementById('workspaceFileContent')?.value ?? '';
+    if (!projectId) return setWorkspaceFeedback('Selecciona primero un proyecto.', true);
+    if (!relativePath) return setWorkspaceFeedback('Indica la ruta del archivo.', true);
+    const button = document.getElementById('saveWorkspaceFile');
+    button.disabled = true;
+    try {
+        const url = '/api/v1/projects/' + encodeURIComponent(projectId) + '/workspace/files';
+        let result;
+        if (activeWorkspaceFileId) {
+            result = await apiRequest(url + '/' + encodeURIComponent(activeWorkspaceFileId), {
+                method: 'PUT',
+                body: JSON.stringify({ content, expected_sha256: activeWorkspaceSha })
+            });
+        } else {
+            result = await apiRequest(url, {
+                method: 'POST',
+                body: JSON.stringify({ relative_path: relativePath, content })
+            });
+        }
+        activeWorkspaceFileId = result.id;
+        activeWorkspaceSha = result.sha256;
+        document.getElementById('deleteWorkspaceFile').disabled = false;
+        setWorkspaceFeedback('Archivo guardado correctamente.');
+        await loadWorkspaceFiles();
+        await openWorkspaceFile(result.id);
+    } catch (error) {
+        setWorkspaceFeedback('No se pudo guardar: ' + error.message, true);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function deleteWorkspaceFile() {
+    const projectId = document.getElementById('workspaceProjectSelect')?.value;
+    if (!projectId || !activeWorkspaceFileId) return;
+    if (!window.confirm('¿Eliminar este archivo del workspace? Esta acción no se puede deshacer.')) return;
+    try {
+        await apiRequest('/api/v1/projects/' + encodeURIComponent(projectId) +
+            '/workspace/files/' + encodeURIComponent(activeWorkspaceFileId), { method: 'DELETE' });
+        activeWorkspaceFileId = null;
+        activeWorkspaceSha = null;
+        document.getElementById('workspaceFilePath').value = '';
+        document.getElementById('workspaceFileContent').value = '';
+        document.getElementById('deleteWorkspaceFile').disabled = true;
+        await loadWorkspaceFiles();
+        setWorkspaceFeedback('Archivo eliminado.');
+    } catch (error) {
+        setWorkspaceFeedback('No se pudo eliminar: ' + error.message, true);
+    }
+}
+
+document.getElementById('workspaceProjectSelect')?.addEventListener('change', loadWorkspaceFiles);
+document.getElementById('refreshWorkspace')?.addEventListener('click', loadProjectWorkspace);
+document.getElementById('saveWorkspaceFile')?.addEventListener('click', saveWorkspaceFile);
+document.getElementById('newWorkspaceFile')?.addEventListener('click', () => {
+    activeWorkspaceFileId = null;
+    activeWorkspaceSha = null;
+    document.getElementById('workspaceFilePath').value = '';
+    document.getElementById('workspaceFileContent').value = '';
+    document.getElementById('deleteWorkspaceFile').disabled = true;
+    setWorkspaceFeedback('Nuevo archivo: indica la ruta y el contenido.');
+});
+document.getElementById('deleteWorkspaceFile')?.addEventListener('click', deleteWorkspaceFile);
+
 
 async function loadProjects() {
     try {
