@@ -164,9 +164,16 @@
             <div><button class="text-action" id="backToProjects" type="button">← Todos los proyectos</button><h3 id="selectedProjectName"></h3><p id="selectedProjectDescription"></p></div>
             <button class="danger-action" id="archiveProject" type="button">Archivar proyecto</button>
           </div>
-          <form class="inline-form" id="createTaskForm">
+          <form class="inline-form task-create-form" id="createTaskForm">
             <input name="title" required maxlength="200" placeholder="Nueva tarea…">
             <input name="description" maxlength="12000" placeholder="Descripción (opcional)">
+            <select name="priority" aria-label="Prioridad de la tarea">
+              <option value="low">Prioridad baja</option>
+              <option value="normal" selected>Prioridad normal</option>
+              <option value="high">Prioridad alta</option>
+              <option value="urgent">Urgente</option>
+            </select>
+            <label class="task-due-label">Fecha límite<input name="due_at" type="date"></label>
             <button class="primary-action" type="submit">Añadir tarea</button>
           </form>
           <div class="task-board" id="taskBoard">
