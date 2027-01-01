@@ -116,6 +116,7 @@ Se ha añadido una prueba de regresión en `backend/tests/test_auth.py` que crea
 - Ejecutar y revisar el resultado de CI del commit que incorpora la nueva prueba.
 - Ampliar pruebas negativas entre dos cuentas para cada recurso, incluidos resultados de workers, RAG, notificaciones y exportaciones.
 - Implementar y probar la aplicación efectiva de `max_concurrent` y `budget_limit_micros`: actualmente los campos se guardan en las concesiones, pero la ruta de chat no los aplica ni registra consumo presupuestario.
+- La colaboración multi-modelo vuelve a consultar los permisos antes de cada invocación; hay una prueba de regresión que revoca el permiso del revisor mientras se ejecuta el modelo principal y comprueba que el segundo modelo no se invoca.
 - Revisar la revocación de permisos durante trabajos ya encolados y la aplicación efectiva de límites/cuotas de proveedores.
 - Completar la verificación de despliegue en staging, migraciones, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
 
