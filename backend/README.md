@@ -15,7 +15,7 @@ Estado: desarrollo en la rama `v4-architecture`. No está desplegado ni conectad
 - Los ámbitos son `global`, `project` y `session`.
 - Los estados son `candidate`, `verified`, `contested` y `archived`.
 - Cada recuerdo conserva procedencia, importancia, confianza y fecha de última verificación.
-- Los recuerdos aportados explícitamente por el usuario se crean como `verified` por defecto; los datos propuestos por agentes/modelos deben enviarse como `candidate` con `source_type` y `source_ref` identificables.
+- Los recuerdos aportados explícitamente por el usuario se crean como `verified` por defecto; los datos propuestos por agentes/modelos deben enviarse como `candidate`, con `source_type` y `source_ref` identificables. Para fuentes no humanas, `source_ref` es obligatorio.
 
 ## API de memoria
 
