@@ -407,7 +407,7 @@ async def confirm_run(run_id: UUID, request: Request,
     validate_csrf(request)
     row = (await db.execute(select(AutomationRun).where(
         AutomationRun.id == str(run_id), AutomationRun.user_id == user.id
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Automation run not found")
     if row.status != "pending_confirmation":
@@ -430,7 +430,7 @@ async def cancel_run(run_id: UUID, request: Request,
     validate_csrf(request)
     row = (await db.execute(select(AutomationRun).where(
         AutomationRun.id == str(run_id), AutomationRun.user_id == user.id
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Automation run not found")
     if row.status not in {"pending_confirmation", "queued"}:
