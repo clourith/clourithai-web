@@ -2271,12 +2271,49 @@ async function loadAutomations() {
             const title = document.createElement('b');
             title.textContent = run.status === 'pending_confirmation' ? 'Pendiente de confirmación' : 'Ejecución';
             const meta = document.createElement('small');
-            meta.textContent = (run.scheduled_for ? 'Programada: ' + new Date(run.scheduled_for).toLocaleString() + ' · ' : '') + (run.created_at ? new Date(run.created_at).toLocaleString() : run.id);
+            const createdLabel = run.created_at ? new Date(run.created_at).toLocaleString() : run.id;
+            const elapsedStart = run.started_at ? new Date(run.started_at).getTime() : null;
+            const elapsedEnd = run.finished_at ? new Date(run.finished_at).getTime() : Date.now();
+            const elapsedSeconds = Number.isFinite(elapsedStart) && elapsedStart > 0
+                ? Math.max(0, Math.floor((elapsedEnd - elapsedStart) / 1000))
+                : null;
+            const elapsedLabel = elapsedSeconds === null ? '' :
+                ' · Duración: ' + (elapsedSeconds >= 3600
+                    ? Math.floor(elapsedSeconds / 3600) + ' h ' + Math.floor((elapsedSeconds % 3600) / 60) + ' min'
+                    : elapsedSeconds >= 60
+                        ? Math.floor(elapsedSeconds / 60) + ' min ' + (elapsedSeconds % 60) + ' s'
+                        : elapsedSeconds + ' s');
+            meta.textContent = (run.scheduled_for ? 'Programada: ' + new Date(run.scheduled_for).toLocaleString() + ' · ' : '') + createdLabel + elapsedLabel;
             info.append(title, meta);
             const state = document.createElement('span');
             state.className = 'status-text';
-            state.textContent = run.status;
+            const statusLabels = {
+                pending_confirmation: 'Necesita confirmación',
+                queued: 'En cola',
+                dispatching: 'Enviando a n8n',
+                running: 'Ejecutándose · esperando resultado',
+                succeeded: 'Completada',
+                failed: 'Fallida',
+                cancelled: 'Cancelada'
+            };
+            state.textContent = statusLabels[run.status] || run.status;
+            state.title = 'Estado interno: ' + run.status;
             row.append(info, state);
+            const detailText = run.status === 'running'
+                ? (run.response_summary || 'n8n está procesando el workflow; la finalización se confirmará mediante callback firmado.')
+                : run.status === 'queued'
+                    ? 'La ejecución espera a que el worker la recoja.'
+                    : run.status === 'dispatching'
+                        ? 'El worker está enviando la solicitud al webhook.'
+                        : run.status === 'failed'
+                            ? (run.error_code || run.response_summary || 'La ejecución ha fallado.')
+                            : run.response_summary;
+            if (detailText) {
+                const detail = document.createElement('small');
+                detail.className = 'run-progress-detail';
+                detail.textContent = detailText;
+                info.appendChild(detail);
+            }
             if (run.status === 'pending_confirmation') {
                 const confirm = document.createElement('button');
                 confirm.className = 'small-action';
