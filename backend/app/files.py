@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import re
 from io import BytesIO
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from docx import Document
 from pypdf import PdfReader
