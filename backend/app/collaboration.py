@@ -119,12 +119,17 @@ def parse_collaboration_plan(value: str) -> list[str]:
     if not isinstance(tasks, list) or not 2 <= len(tasks) <= 4:
         raise HTTPException(status_code=502, detail="El planificador debe devolver entre 2 y 4 subtareas")
     normalized = []
+    seen: set[str] = set()
     for task in tasks:
         if not isinstance(task, str):
             raise HTTPException(status_code=502, detail="El planificador devolvió una subtarea no válida")
-        task = task.strip()
+        task = " ".join(task.split())
         if not task or len(task) > 800:
             raise HTTPException(status_code=502, detail="La longitud de una subtarea no es válida")
+        key = task.casefold()
+        if key in seen:
+            raise HTTPException(status_code=502, detail="El planificador devolvió subtareas duplicadas")
+        seen.add(key)
         normalized.append(task)
     return normalized
 
