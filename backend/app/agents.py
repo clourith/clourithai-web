@@ -166,7 +166,7 @@ def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
     if basename == "requirements.txt":
         for line in raw_text.splitlines():
             line = line.split("#", 1)[0].strip()
-            match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\\[[A-Za-z0-9_,.-]+\\])?==([A-Za-z0-9_.+-]+)", line)
+            match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[A-Za-z0-9_,.-]+\])?==([A-Za-z0-9_.+-]+)", line)
             if match:
                 add("PyPI", match.group(1), match.group(2))
     elif basename == "package-lock.json":
