@@ -120,3 +120,34 @@ def test_learning_execution_rejects_duplicate_model_names():
     except ValidationError:
         return
     raise AssertionError("Duplicate model names should be rejected")
+
+
+def test_agent_catalog_marks_repositories_as_unreviewed():
+    from app.agents import normalize_repo
+
+    result = normalize_repo({
+        "full_name": "example/agent",
+        "description": "Example agent",
+        "html_url": "https://github.com/example/agent",
+        "stargazers_count": 123,
+        "license": {"spdx_id": "MIT"},
+        "archived": False,
+        "topics": ["agent"],
+        "clone_url": "https://github.com/example/agent.git",
+    })
+    assert result["license"] == "MIT"
+    assert result["review_status"] == "review_required"
+    assert result["installation_enabled"] is False
+
+
+def test_archived_agent_is_blocked_from_installation():
+    from app.agents import normalize_repo
+
+    result = normalize_repo({
+        "full_name": "example/old-agent",
+        "archived": True,
+        "license": None,
+    })
+    assert result["review_status"] == "blocked_archived"
+    assert result["license"] == "NO_DECLARED_LICENSE"
+    assert result["installation_enabled"] is False
