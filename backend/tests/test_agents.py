@@ -224,7 +224,7 @@ def test_agent_static_source_scan_iterates_lines_lazily():
         def splitlines(self, *args, **kwargs):
             raise AssertionError("scanner must not materialize splitlines")
 
-    findings = scan_source_text("agent/install.py", NoSplitlines('os.system("unsafe")\\nreturn 1'))
+    findings = scan_source_text("agent/install.py", NoSplitlines('os.system("unsafe")\nreturn 1'))
     assert findings[0]["line"] == 1
     assert len(findings) == 1
 
