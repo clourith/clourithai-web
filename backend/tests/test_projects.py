@@ -60,6 +60,18 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
         subtask = client.post(f"/api/v1/projects/{project_id}/tasks",
                               json={"title": "Subtarea", "parent_task_id": task_id})
         assert subtask.status_code == 201
+        due_task = client.post(
+            f"/api/v1/projects/{project_id}/tasks",
+            json={"title": "Entrega programada", "due_at": "2030-01-02T12:00:00Z"},
+        )
+        assert due_task.status_code == 201
+        calendar = client.get(
+            "/api/v1/tasks/calendar?start=2030-01-01T00:00:00Z&end=2030-01-31T23:59:59Z"
+        )
+        assert calendar.status_code == 200
+        assert len(calendar.json()["events"]) == 1
+        assert calendar.json()["events"][0]["title"] == "Entrega programada"
+        assert calendar.json()["events"][0]["project_name"] == "Proyecto privado"
         # A parent cannot be reassigned beneath its own descendant.
         circular = client.patch(f"/api/v1/tasks/{task_id}",
                                 json={"parent_task_id": subtask.json()["id"]})
@@ -69,6 +81,9 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
         assert client.get("/api/v1/projects").json()["projects"] == []
         assert client.get(f"/api/v1/projects/{project_id}").status_code == 404
         assert client.get(f"/api/v1/tasks/{task_id}").status_code == 404
+        assert client.get(
+            "/api/v1/tasks/calendar?start=2030-01-01T00:00:00Z&end=2030-01-31T23:59:59Z"
+        ).json()["events"] == []
         assert client.patch(f"/api/v1/tasks/{task_id}",
                             json={"title": "Intrusión"}).status_code == 404
         assert client.delete(f"/api/v1/projects/{project_id}").status_code == 404
