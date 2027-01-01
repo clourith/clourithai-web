@@ -907,6 +907,40 @@ async function createGithubPullRequest(connectionId, repository) {
     }
 }
 
+async function commitGithubFile(connectionId, repository) {
+    const path = window.prompt('Ruta del archivo dentro del repositorio (por ejemplo src/app.py):');
+    if (!path?.trim()) return;
+    const branch = window.prompt('Rama donde guardar el commit:', 'main');
+    if (!branch?.trim()) return;
+    const message = window.prompt('Mensaje del commit:');
+    if (!message?.trim()) return;
+    const content = window.prompt('Contenido de texto completo del archivo:');
+    if (content === null) return;
+    if (content.length > 100000) {
+        window.alert('El contenido supera el límite de 100.000 caracteres.');
+        return;
+    }
+    const approved = window.confirm(
+        'Vas a crear o reemplazar ' + path + ' en ' + repository +
+        '\\nRama: ' + branch +
+        '\\nMensaje: ' + message +
+        '\\n\\nEsta acción escribirá contenido en GitHub y creará un commit. ¿Continuar?'
+    );
+    if (!approved) return;
+    try {
+        const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/files', {
+            method: 'POST',
+            body: JSON.stringify({
+                repository, path: path.trim(), content, message: message.trim(),
+                branch: branch.trim(), confirm: true
+            })
+        });
+        window.alert('Commit creado: ' + result.commit_sha + '\\n' + result.commit_url);
+    } catch (error) {
+        window.alert('No se pudo crear el commit: ' + error.message);
+    }
+}
+
 async function loadGitHubRepositories(connectionId) {
     const container = document.getElementById('githubRepositories');
     addEmptyState(container, 'Consultando repositorios de GitHub…');
@@ -943,8 +977,15 @@ async function loadGitHubRepositories(connectionId) {
             createBranch.textContent = 'Crear rama';
             createBranch.disabled = repository.archived;
             createBranch.addEventListener('click', () => createGithubBranch(connectionId, repository.full_name));
+            const commitFile = document.createElement('button');
+            commitFile.type = 'button';
+            commitFile.className = 'small-action';
+            commitFile.textContent = 'Crear commit de archivo';
+            commitFile.disabled = repository.archived;
+            commitFile.addEventListener('click', () => commitGithubFile(connectionId, repository.full_name));
             actions.appendChild(createBranch);
             actions.appendChild(pullRequest);
+            actions.appendChild(commitFile);
             row.append(link, meta, actions);
             container.appendChild(row);
         });
