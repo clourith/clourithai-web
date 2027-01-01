@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
-
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db import Base, ModelAccessGrant, ModelExecutionLease, User
@@ -45,7 +44,7 @@ def test_model_concurrency_limit_is_persistent_and_released(tmp_path):
             await release_model_execution_lease(db, second)
 
             remaining = await db.scalar(
-                __import__("sqlalchemy").select(__import__("sqlalchemy").func.count())
+                select(func.count())
                 .select_from(ModelExecutionLease)
                 .where(ModelExecutionLease.user_id == user.id)
             )
