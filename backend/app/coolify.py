@@ -123,8 +123,37 @@ async def _coolify_get(resource: str) -> list[dict[str, Any]]:
 
 @router.get("/status")
 async def coolify_status(_: User = Depends(require_admin)) -> dict[str, Any]:
-    applications = await _coolify_get("applications")
-    return {"connected": True, "mode": "read-only", "applications_visible": len(applications)}
+    """Report connection readiness without exposing credentials or upstream errors."""
+    if not settings.coolify_api_token.strip():
+        return {
+            "connected": False,
+            "configured": False,
+            "mode": "read-only",
+            "applications_visible": 0,
+            "reason": "api_token_not_configured",
+        }
+    try:
+        applications = await _coolify_get("applications")
+    except HTTPException as exc:
+        reason_by_status = {
+            502: "coolify_api_rejected_or_unavailable",
+            503: "coolify_endpoint_misconfigured",
+            504: "coolify_api_timeout",
+        }
+        return {
+            "connected": False,
+            "configured": True,
+            "mode": "read-only",
+            "applications_visible": 0,
+            "reason": reason_by_status.get(exc.status_code, "coolify_connection_failed"),
+        }
+    return {
+        "connected": True,
+        "configured": True,
+        "mode": "read-only",
+        "applications_visible": len(applications),
+        "reason": None,
+    }
 
 
 @router.get("/applications")
