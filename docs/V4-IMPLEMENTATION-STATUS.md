@@ -424,3 +424,15 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - El worker solo carga un directorio local configurado mediante VOICE_MODEL_PATH (por defecto /models/<VOICE_MODEL_SIZE>). Si el modelo no está provisionado, rechaza la carga; /healthz informa model_installed=false y la API indica model_not_installed.
 - Añadidas pruebas que verifican que un modelo ausente no se descarga y que, cuando existe, el worker carga exactamente la ruta local provisionada.
 - La provisión/actualización del modelo debe realizarla el administrador mediante el volumen privado del worker. La ruta no se expone a usuarios y el audio temporal sigue eliminándose tras la transcripción.
+
+
+
+## Security audit — Agent Hub, private storage and GitHub integration
+
+- Agent Hub now imports asyncio for bounded concurrent source-file retrieval during static analysis; the full Python test suite passed in CI for that fix.
+- GitHub Contents API data consumed by Agent Hub dependency and static scans is now strictly base64-decoded, with encoded-size checks before decoding and decoded-size caps. Malformed or oversized file contents are skipped rather than being permissively decoded or buffered.
+- Added tests for valid, malformed, oversized and unsupported GitHub content encodings.
+- Private storage tests now cover path traversal and symlink escapes outside the configured storage root.
+- GitHub pull-request creation now validates repository identifiers and branch refs, including fork-owner syntax, before making external requests. Tests cover traversal-like branch names and invalid repository URLs.
+- CI runs for these latest changes were still in progress at the time of this documentation update; do not treat them as passed until GitHub Actions reports completed/success.
+- No production services, VPS configuration or main branch were changed.
