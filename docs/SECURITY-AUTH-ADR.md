@@ -71,3 +71,15 @@ I. Configurar el proxy Nginx de mismo origen, conectar SPA y probar extremo a ex
 ## Estado actual
 
 Este ADR registra la decisión arquitectónica. No afirma que los controles anteriores ya estén implementados. El backend sigue siendo un prototipo interno y no debe exponerse públicamente.
+
+
+## Política obligatoria de catálogo y credenciales por usuario
+
+13. Solo el rol `admin` puede buscar, descargar, instalar, actualizar, desinstalar o cambiar la disponibilidad global de modelos. Las rutas de Model Manager deben exigir autorización de administrador en backend; no basta con ocultar botones.
+14. Los usuarios normales solo pueden invocar modelos ya instalados y expresamente autorizados para su cuenta. La autorización se comprueba en el AI Router en cada llamada; modelo instalado no equivale a modelo permitido.
+15. Las autorizaciones son granulares: capacidad local, proveedor, modelo exacto y categorías de pago/cuota. Denegación por defecto para pago y cuota; un deny más específico prevalece sobre un allow general.
+16. Cada usuario puede almacenar sus propias API Keys, cifradas con AEAD y una clave maestra externa a la base de datos (secreto de Coolify), con versionado para rotación. Las claves nunca se devuelven tras guardarse ni aparecen en logs, prompts o respuestas. Cada usuario solo administra sus propias claves.
+17. Tener una API Key propia no concede permiso para usar un proveedor: se requieren simultáneamente permiso administrativo, credencial válida y presupuesto/cuota disponible. La revocación del permiso debe impedir nuevas llamadas.
+18. El administrador no ve el secreto en claro de las claves personales; puede revocar permisos de proveedor y el acceso de la cuenta. Las credenciales globales administradas por el administrador, si se incorporan en el futuro, serán una clase separada y requerirán concesiones explícitas.
+19. Los trabajos de descarga y operaciones destructivas del catálogo son solo de administrador. Los usuarios normales pueden ver exclusivamente los modelos que tienen permitidos (o sus metadatos bloqueados, sin posibilidad de invocarlos).
+
