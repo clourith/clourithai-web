@@ -94,7 +94,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - `POST /api/v1/files/generated/structured` crea DOCX, PDF, XLSX y ZIP en el espacio privado del usuario y devuelve una URL de descarga protegida por sesión.
 - DOCX/PDF aceptan texto y encabezados Markdown básicos; XLSX recibe una matriz JSON y fuerza las celdas a texto para evitar inyección de fórmulas; ZIP acepta hasta 50 archivos de texto, solo nombres simples y sin rutas.
 - Los archivos generados respetan el límite configurado y se almacenan con SHA-256. DOCX/PDF generados también se incorporan a la indexación documental privada.
-- La UI del File Manager incluye un formulario para estos formatos. La generación directa por instrucciones desde el chat requiere un puente de herramientas, aún pendiente.
+- La UI del File Manager incluye un formulario para estos formatos y el chat ofrece acciones de exportación PDF/DOCX y XLSX cuando detecta tablas Markdown. La generación se realiza en el espacio privado y la descarga vuelve a comprobar la sesión y la propiedad.
 
 - Validación CI de File Studio: ejecución `53091763661` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, validación JavaScript, build Docker y Nginx. Incluye pruebas de generación DOCX/PDF/XLSX/ZIP, descarga privada, protección contra fórmulas en XLSX y rechazo de rutas ZIP.
 
@@ -110,15 +110,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Seguridad de autenticación: `X-Real-IP` solo se acepta desde peers incluidos en `TRUSTED_PROXY_IPS`; por defecto se usa la IP del peer inmediato. La lista debe configurarse tras verificar la red real del proxy en Coolify/Traefik.
 
 
-## Dictado por voz en el chat
+## Dictado y transcripción de voz
 
-- El compositor incorpora un botón de micrófono que inicia/detiene el reconocimiento de voz del navegador mediante Web Speech API (SpeechRecognition / webkitSpeechRecognition).
-- Idioma predeterminado: español de España (es-ES). Los resultados provisionales aparecen mientras se habla y el texto final queda en el campo de mensaje para editarlo antes de enviarlo; nunca se envía automáticamente.
-- La interfaz muestra estados de escucha, errores y permisos, y conserva el borrador que ya estuviera escrito.
-- Requiere HTTPS y un navegador compatible (principalmente Chrome/Edge actuales). Si el navegador no ofrece SpeechRecognition, el botón informa de ello.
-- La API Web Speech puede utilizar un servicio de reconocimiento del proveedor del navegador y su tratamiento del audio depende del navegador/configuración. Esta implementación no instala Whisper ni procesa el audio localmente en el VPS. Para dictado totalmente local se deberá añadir más adelante un motor Whisper.cpp/faster-whisper en infraestructura propia.
-
-- Validación CI del código de dictado: ejecución `53092296321` completada correctamente. Pasaron pytest, validación de rutas semánticas, migraciones, comprobación JavaScript, build Docker frontend y validación Nginx. La CI no sustituye una prueba manual de permisos de micrófono en un navegador real.
+- El compositor conserva la entrada de voz y permite revisar el texto antes de enviarlo; el navegador necesita HTTPS y permisos de micrófono.
+- Además del reconocimiento Web Speech del navegador, la rama incluye un flujo de transcripción local: el navegador graba audio y lo envía al Core, que autentica y reenvía la petición al worker faster-whisper por la red privada.
+- El worker usa CPU/int8, un modelo descargado en un volumen `/models`, HMAC entre servicios y ficheros temporales eliminados al terminar. No se usa una API de transcripción de pago.
+- El procesamiento local solo estará disponible cuando el servicio y el modelo estén instalados y configurados en staging; CI no valida la latencia ni la compatibilidad de cada navegador real.
 
 
 ## Automation Center — worker y callback de finalización
@@ -156,14 +153,14 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - El worker solo recoge ejecuciones cuya hora ya ha llegado; las tareas y workflows normales sin fecha siguen ejecutándose inmediatamente.
 - Las fechas deben incluir zona horaria, se normalizan a UTC y se limitan a un máximo de 90 días.
 - La interfaz permite programar una ejecución puntual y muestra su fecha en el historial.
-- Recurrencias, calendario, notificaciones y reintentos seguros aún no están implementados. Los despachos con resultado incierto no se reintentan automáticamente para evitar duplicar acciones en n8n.
+- Las programaciones recurrentes, calendario de ejecuciones, notificaciones y estados visibles se añadieron en fases posteriores. Los despachos con resultado incierto no se reintentan automáticamente para evitar duplicar acciones en n8n.
 
 ## File Studio conectado al chat
 
 - Las respuestas del asistente pueden exportarse desde el propio chat a PDF y DOCX.
 - Si la respuesta contiene una tabla Markdown, se ofrece también exportación XLSX con celdas tratadas como texto para evitar inyección de fórmulas.
 - Los archivos se crean en el espacio privado del usuario y se descargan mediante el endpoint autenticado de File Manager.
-- El endpoint estructurado ya existía; esta fase conecta el chat a esa capacidad. La prueba real de navegador y el montaje de almacenamiento persistente en Coolify siguen pendientes.
+- El endpoint estructurado ya existía; esta fase conecta el chat a esa capacidad. CI valida el frontend y el backend; la prueba real de navegador y el montaje de almacenamiento persistente en Coolify siguen pendientes.
 
 
 ## Centro de notificaciones privado
@@ -280,7 +277,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La vista de detalle del proyecto presenta tareas en cinco columnas: por hacer, en curso, bloqueadas, terminadas y canceladas.
 - Cada tarjeta muestra título, descripción, prioridad y fecha de vencimiento, y permite cambiar el estado mediante un selector conectado al endpoint privado de tareas.
 - Se conserva el aislamiento por propietario y la validación CSRF del backend. La interfaz se adapta a pantallas estrechas mediante desplazamiento horizontal de columnas.
-- Arrastrar y soltar, subtareas visuales, calendario y filtros avanzados siguen pendientes.
+- Las subtareas visuales, el calendario mensual y el cambio de estado por arrastre se añadieron en fases posteriores. Los filtros avanzados y la colaboración multiusuario en proyectos siguen pendientes.
 
 - El formulario de creación de tareas permite establecer prioridad (baja, normal, alta o urgente) y fecha límite; el tablero muestra ambos datos. Las fechas se envían como timestamps con zona horaria.
 
@@ -300,7 +297,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La revisión preliminar consulta el commit actual de la rama por defecto y devuelve su SHA verificado. Las decisiones administrativas se guardan ligadas a ese commit, no al nombre mutable de la rama.
 - Nuevas rutas de administrador para guardar y consultar revisiones. Antes de guardar, el backend verifica que el SHA existe en el repositorio GitHub indicado. Las decisiones permitidas son pendiente, bloqueado y aprobado para sandbox.
 - Cada decisión genera un evento de auditoría. La UI permite guardar notas y consultar el registro, con enlaces al commit fijado.
-- **Aprobado para sandbox no significa aprobado para instalación**: no se clona ni ejecuta código, no se conceden permisos y `installation_enabled` permanece en `false`. El análisis SBOM/CVE, escaneo de código y worker aislado siguen pendientes.
+- **Aprobado para sandbox no significa aprobado para instalación**: no se clona ni ejecuta código, no se conceden permisos y `installation_enabled` permanece en `false`. El SBOM/CVE parcial y el escaneo estático heurístico ya están implementados; el análisis profundo y el worker aislado siguen pendientes.
 
 - Añadido inventario preliminar de cadena de suministro para el árbol Git fijado por SHA: detecta manifiestos de dependencias, workflows CI y scripts de instalación/ejecución; avisa si el árbol GitHub está truncado. No clona ni ejecuta código y no afirma generar SBOM ni escanear CVE. El informe se muestra durante la revisión administrativa.
 
