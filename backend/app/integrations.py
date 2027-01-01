@@ -291,18 +291,21 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
 
 
 async def github_create_pull_request(token: str, repository: str, payload: GitHubPullRequestCreate) -> dict[str, Any]:
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
-        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
-    owner, repo_name = repository.split("/", 1)
-    if owner in {".", ".."} or repo_name in {".", ".."}:
-        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
-    if any(ord(char) < 32 for char in payload.head + payload.base):
-        raise HTTPException(status_code=422, detail="Invalid branch name")
+    validate_github_repository(repository)
+    head = payload.head.strip()
+    if ":" in head:
+        head_owner, head_branch = head.split(":", 1)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", head_owner) or head_owner in {".", ".."}:
+            raise HTTPException(status_code=422, detail="Invalid pull request head repository owner")
+        head = f"{head_owner}:{validate_git_branch_name(head_branch)}"
+    else:
+        head = validate_git_branch_name(head)
+    base = validate_git_branch_name(payload.base)
     headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
-    body = {"title": payload.title.strip(), "head": payload.head.strip(),
-            "base": payload.base.strip(), "body": payload.body}
-    if not body["title"] or not body["head"] or not body["base"]:
-        raise HTTPException(status_code=422, detail="Pull request title and branches are required")
+    body = {"title": payload.title.strip(), "head": head,
+            "base": base, "body": payload.body}
+    if not body["title"] or len(body["title"]) > 256:
+        raise HTTPException(status_code=422, detail="Invalid pull request title")
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             response = await client.post(f"{GITHUB_API}/repos/{repository}/pulls", headers=headers, json=body)
