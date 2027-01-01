@@ -924,6 +924,10 @@ async function apiRequest(path, options = {}) {
 }
 
 function showWorkspaceView(view) {
+    if (view !== 'automations' && automationRefreshTimer) {
+        clearTimeout(automationRefreshTimer);
+        automationRefreshTimer = null;
+    }
     document.querySelector('.content-grid').classList.toggle('hidden', view !== 'home');
     document.querySelectorAll('.module-view').forEach(section => {
         section.classList.toggle('hidden', section.id !== view + 'View');
@@ -957,6 +961,7 @@ const createProjectForm = document.getElementById('createProjectForm');
 const createTaskForm = document.getElementById('createTaskForm');
 let selectedProjectId = null;
 let selectedTaskForAutomation = null;
+let automationRefreshTimer = null;
 
 function addEmptyState(container, message) {
     container.replaceChildren();
@@ -1105,6 +1110,7 @@ createTaskForm.addEventListener('submit', async event => {
 
 // ---------- Automation Center ----------
 async function loadAutomations() {
+    if (automationRefreshTimer) clearTimeout(automationRefreshTimer);
     const templateList = document.getElementById('automationTemplates');
     const runList = document.getElementById('automationRuns');
     try {
@@ -1200,6 +1206,12 @@ async function loadAutomations() {
         });
     } catch (error) {
         addEmptyState(templateList, 'No se pudo cargar Automation Center: ' + error.message);
+    } finally {
+        // Refresh active runs while this view is open so signed n8n callbacks
+        // become visible without requiring the user to press Refresh.
+        if (!document.getElementById('automationsView')?.classList.contains('hidden')) {
+            automationRefreshTimer = setTimeout(loadAutomations, 5000);
+        }
     }
 }
 document.getElementById('refreshAutomations').addEventListener('click', loadAutomations);
