@@ -103,6 +103,19 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 assert friend_login.status_code == 200
                 friend_csrf = friend_login.json()["csrf_token"]
 
+                # Paid/API providers are denied by default to normal accounts,
+                # independently of local model permissions.
+                provider_denied_by_default = friend_client.post(
+                    "/api/v1/auth/credentials",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={
+                        "provider": "openai",
+                        "label": "No autorizado",
+                        "api_key": "sk-test-key-not-enabled",
+                    },
+                )
+                assert provider_denied_by_default.status_code == 403
+
                 # Model access is deny-by-default for normal accounts and can
                 # only be granted or revoked by an administrator.
                 grant_url = f"/api/v1/admin/users/{friend_id}/model-grants"
