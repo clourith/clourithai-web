@@ -244,9 +244,25 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
     }
     try:
         async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
-            response = await client.put(
-                f"{GITHUB_API}/repos/{repository}/contents/{path}", headers=headers, json=body
-            )
+            contents_url = f"{GITHUB_API}/repos/{repository}/contents/{path}"
+            existing = await client.get(contents_url, headers=headers, params={"ref": branch})
+            if existing.status_code == 200:
+                try:
+                    existing_sha = existing.json().get("sha")
+                except (ValueError, AttributeError):
+                    raise HTTPException(status_code=502, detail="GitHub returned invalid existing-file metadata")
+                if not isinstance(existing_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", existing_sha):
+                    raise HTTPException(status_code=502, detail="GitHub returned an invalid existing-file SHA")
+                body["sha"] = existing_sha
+            elif existing.status_code != 404:
+                if existing.status_code == 401:
+                    raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+                if existing.status_code == 403:
+                    raise HTTPException(status_code=403, detail="GitHub denied repository file access")
+                raise HTTPException(status_code=502, detail="GitHub could not inspect the target file")
+            response = await client.put(contents_url, headers=headers, json=body)
+    except HTTPException:
+        raise
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
     if response.status_code == 401:
