@@ -416,3 +416,33 @@ def test_forwarded_ip_is_trusted_only_from_allowlisted_proxy(monkeypatch):
     assert auth_module._client_ip(make_request("10.2.3.4", "203.0.113.9")) == "203.0.113.9"
     assert auth_module._client_ip(make_request("198.51.100.10", "203.0.113.9")) == "198.51.100.10"
     assert auth_module._client_ip(make_request("10.2.3.4", "not-an-ip")) == "10.2.3.4"
+
+
+def test_core_ollama_inventory_rejects_oversized_and_malformed_payloads():
+    import asyncio
+    import pytest
+
+    class Response:
+        def __init__(self, body, headers=None):
+            self.body = body
+            self.headers = headers or {}
+
+        async def aiter_bytes(self):
+            yield self.body
+
+    async def read(body, headers=None):
+        return await core.read_local_model_inventory(Response(body, headers))
+
+    valid = asyncio.run(read(json.dumps({
+        "models": [{"name": "qwen2.5:3b"}]
+    }).encode()))
+    assert valid["models"][0]["name"] == "qwen2.5:3b"
+
+    with pytest.raises(ValueError):
+        asyncio.run(read(b'{"models":[{"name":""}]}'))
+
+    with pytest.raises(ValueError):
+        asyncio.run(read(b'{"models":[]}', {"content-length": str(2_000_001)}))
+
+    with pytest.raises(ValueError):
+        asyncio.run(read(b'{"models":[]}' + b" " * 2_000_001))
