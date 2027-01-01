@@ -2286,3 +2286,29 @@ footer span {
 @media (max-width: 900px) {
     .task-board { grid-template-columns: repeat(5, minmax(210px, 78vw)); }
 }
+
+
+.task-create-form {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(130px, .55fr) minmax(150px, .6fr) auto;
+    gap: 10px;
+    align-items: end;
+}
+.task-create-form select,
+.task-create-form input {
+    min-width: 0;
+}
+.task-due-label {
+    display: grid;
+    gap: 5px;
+    color: var(--muted, #a4a8b5);
+    font-size: .78rem;
+}
+@media (max-width: 900px) {
+    .task-create-form { grid-template-columns: 1fr 1fr; }
+    .task-create-form button { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+    .task-create-form { grid-template-columns: 1fr; }
+    .task-create-form button { grid-column: auto; }
+}
