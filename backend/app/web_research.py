@@ -115,7 +115,7 @@ async def web_search(
         async with httpx.AsyncClient(timeout=settings.web_research_timeout_seconds, follow_redirects=False) as client:
             response = await client.get(endpoint, params={
                 "q": q.strip(), "format": "json", "language": language,
-                "categories": categories, "safesearch": 0,
+                "categories": categories, "safesearch": 1,
             })
         if response.status_code == 429:
             raise HTTPException(status_code=429, detail="El motor de búsqueda ha limitado temporalmente las consultas.")
