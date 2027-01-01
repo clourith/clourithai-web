@@ -370,8 +370,11 @@ async def run_collaboration(
                                          "status": "completed", "stats": advisor_stats})
     
     db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
-    response_model = (payload.advisor_model if payload.mode == "council" else
-                      payload.reviewer_model if payload.mode != "direct" else primary)
+    response_model = (
+        payload.advisor_model if payload.mode in {"council", "planner"}
+        else payload.reviewer_model if payload.mode != "direct"
+        else primary
+    )
     db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=response_model))
     conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
