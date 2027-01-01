@@ -19,10 +19,11 @@ const chatBody = document.getElementById('chatBody');
 const voiceInputButton = document.getElementById('voiceInputButton');
 const voiceInputStatus = document.getElementById('voiceInputStatus');
 
-let voiceRecognition = null;
+let voiceRecorder = null;
+let voiceStream = null;
+let voiceChunks = [];
 let voiceIsListening = false;
 let voiceBaseText = '';
-let voiceFinalTranscript = '';
 
 function setVoiceStatus(message, state = '') {
     if (!voiceInputStatus) return;
@@ -30,92 +31,104 @@ function setVoiceStatus(message, state = '') {
     voiceInputStatus.dataset.state = state;
 }
 
+function resetVoiceButton() {
+    voiceIsListening = false;
+    voiceInputButton?.classList.remove('is-listening');
+    voiceInputButton?.setAttribute('aria-pressed', 'false');
+    voiceInputButton?.setAttribute('aria-label', 'Dictar mensaje por voz');
+    if (voiceInputButton) voiceInputButton.title = 'Dictar por voz';
+}
+
 function stopVoiceInput() {
-    if (voiceRecognition && voiceIsListening) {
-        voiceRecognition.stop();
+    if (voiceRecorder && voiceRecorder.state !== 'inactive') {
+        voiceRecorder.stop();
     }
 }
 
-function startVoiceInput() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-        setVoiceStatus('Tu navegador no admite dictado por voz. Prueba con Chrome o Edge actualizado.', 'error');
+async function startVoiceInput() {
+    if (!window.isSecureContext) {
+        setVoiceStatus('El dictado local requiere una conexión HTTPS.', 'error');
         return;
     }
-    if (!window.isSecureContext) {
-        setVoiceStatus('El dictado requiere una conexión segura HTTPS.', 'error');
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        setVoiceStatus('Este navegador no permite grabar audio para transcripción local.', 'error');
         return;
     }
     if (voiceIsListening) {
         stopVoiceInput();
         return;
     }
-
-    voiceRecognition = new SpeechRecognition();
-    voiceRecognition.lang = document.documentElement.lang || 'es-ES';
-    if (!voiceRecognition.lang || voiceRecognition.lang === 'en') voiceRecognition.lang = 'es-ES';
-    voiceRecognition.continuous = true;
-    voiceRecognition.interimResults = true;
-    voiceRecognition.maxAlternatives = 1;
-    voiceBaseText = chatInput.value.trimEnd();
-    voiceFinalTranscript = '';
-
-    voiceRecognition.onstart = () => {
-        voiceIsListening = true;
-        voiceInputButton?.classList.add('is-listening');
-        voiceInputButton?.setAttribute('aria-pressed', 'true');
-        voiceInputButton?.setAttribute('aria-label', 'Detener dictado por voz');
-        if (voiceInputButton) voiceInputButton.title = 'Detener dictado';
-        setVoiceStatus('Escuchando… Habla con normalidad. Pulsa el micrófono para terminar.', 'listening');
-    };
-
-    voiceRecognition.onresult = event => {
-        let interimTranscript = '';
-        for (let index = event.resultIndex; index < event.results.length; index += 1) {
-            const transcript = event.results[index][0]?.transcript || '';
-            if (event.results[index].isFinal) {
-                voiceFinalTranscript += transcript;
-            } else {
-                interimTranscript += transcript;
-            }
-        }
-        const dictated = (voiceFinalTranscript + interimTranscript).trim();
-        chatInput.value = [voiceBaseText, dictated].filter(Boolean).join(voiceBaseText ? ' ' : '');
-        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-
-    voiceRecognition.onerror = event => {
-        const messages = {
-            'not-allowed': 'No hay permiso para usar el micrófono. Autorízalo en el navegador.',
-            'service-not-allowed': 'El navegador ha bloqueado el servicio de reconocimiento de voz.',
-            'no-speech': 'No se ha detectado voz. Puedes volver a intentarlo.',
-            'audio-capture': 'No se ha encontrado un micrófono disponible.',
-            'network': 'El servicio de reconocimiento de voz no está disponible en este momento.',
-            'aborted': 'Dictado cancelado.'
-        };
-        setVoiceStatus(messages[event.error] || 'No se pudo completar el dictado: ' + event.error, 'error');
-    };
-
-    voiceRecognition.onend = () => {
-        voiceIsListening = false;
-        voiceInputButton?.classList.remove('is-listening');
-        voiceInputButton?.setAttribute('aria-pressed', 'false');
-        voiceInputButton?.setAttribute('aria-label', 'Dictar mensaje por voz');
-        if (voiceInputButton) voiceInputButton.title = 'Dictar por voz';
-        if (voiceFinalTranscript.trim()) {
-            setVoiceStatus('Transcripción añadida. Revísala y pulsa Enviar cuando quieras.', 'success');
-        } else if (voiceInputStatus?.dataset.state === 'listening') {
-            setVoiceStatus('Dictado finalizado. Puedes volver a intentarlo.');
-        }
-        voiceRecognition = null;
-        chatInput.focus();
-    };
-
     try {
-        voiceRecognition.start();
+        voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+        const mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type)) || '';
+        voiceRecorder = new MediaRecorder(voiceStream, mimeType ? { mimeType } : undefined);
+        voiceChunks = [];
+        voiceBaseText = chatInput.value.trimEnd();
+        voiceRecorder.ondataavailable = event => {
+            if (event.data?.size) voiceChunks.push(event.data);
+        };
+        voiceRecorder.onerror = () => {
+            setVoiceStatus('Se ha producido un error al grabar el audio.', 'error');
+            resetVoiceButton();
+            voiceStream?.getTracks().forEach(track => track.stop());
+            voiceStream = null;
+        };
+        voiceRecorder.onstart = () => {
+            voiceIsListening = true;
+            voiceInputButton?.classList.add('is-listening');
+            voiceInputButton?.setAttribute('aria-pressed', 'true');
+            voiceInputButton?.setAttribute('aria-label', 'Detener dictado por voz');
+            if (voiceInputButton) voiceInputButton.title = 'Detener dictado';
+            setVoiceStatus('Grabando. Pulsa de nuevo para transcribir localmente en tu VPS.', 'listening');
+        };
+        voiceRecorder.onstop = async () => {
+            resetVoiceButton();
+            voiceStream?.getTracks().forEach(track => track.stop());
+            voiceStream = null;
+            const blob = new Blob(voiceChunks, { type: voiceRecorder?.mimeType || 'audio/webm' });
+            voiceChunks = [];
+            if (!blob.size) {
+                setVoiceStatus('No se ha capturado audio. Vuelve a intentarlo.', 'error');
+                return;
+            }
+            setVoiceStatus('Transcribiendo en el servicio local de ClourithAI…', 'listening');
+            const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+            const form = new FormData();
+            form.append('audio', blob, 'recording.' + extension);
+            form.append('language', 'es');
+            try {
+                const response = await fetch('/api/v1/transcription', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-CSRF-Token': csrfToken },
+                    body: form
+                });
+                const data = await parseResponse(response);
+                const transcript = String(data.text || '').trim();
+                if (!transcript) {
+                    setVoiceStatus('No se ha reconocido voz en el audio.', 'error');
+                    return;
+                }
+                chatInput.value = [voiceBaseText, transcript].filter(Boolean).join(voiceBaseText ? ' ' : '');
+                chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+                setVoiceStatus('Transcripción local añadida. Revísala y pulsa Enviar cuando quieras.', 'success');
+                chatInput.focus();
+            } catch (error) {
+                setVoiceStatus(error.status === 503
+                    ? 'El servicio de transcripción local no está disponible. Comprueba que el voice-worker esté activo.'
+                    : 'No se pudo transcribir el audio: ' + error.message, 'error');
+                if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+            }
+        };
+        voiceRecorder.start(500);
     } catch (error) {
-        voiceRecognition = null;
-        setVoiceStatus('No se pudo iniciar el micrófono. Espera un momento y vuelve a intentarlo.', 'error');
+        resetVoiceButton();
+        voiceStream?.getTracks().forEach(track => track.stop());
+        voiceStream = null;
+        setVoiceStatus(error.name === 'NotAllowedError'
+            ? 'No hay permiso para usar el micrófono. Autorízalo en el navegador.'
+            : 'No se pudo iniciar el micrófono: ' + error.message, 'error');
     }
 }
 
