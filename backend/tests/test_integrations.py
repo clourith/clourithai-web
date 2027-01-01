@@ -629,3 +629,29 @@ def test_github_write_helpers_report_ambiguous_network_failures(monkeypatch):
             assert expected_text in error.detail
         else:
             raise AssertionError("Ambiguous GitHub writes must not be reported as safely retryable")
+
+
+
+def test_github_json_reader_enforces_response_budget():
+    import httpx
+    import pytest
+
+    from app.integrations import _read_bounded_github_json
+
+    async def run_checks():
+        valid = httpx.Response(200, content=b'{"login":"alice"}')
+        assert await _read_bounded_github_json(valid, max_bytes=100) == {"login": "alice"}
+
+        oversized = httpx.Response(
+            200, headers={"content-length": "101"}, content=b"{}"
+        )
+        with pytest.raises(integrations.HTTPException) as exc:
+            await _read_bounded_github_json(oversized, max_bytes=100)
+        assert exc.value.status_code == 502
+
+        malformed = httpx.Response(200, content=b"not-json")
+        with pytest.raises(integrations.HTTPException) as exc:
+            await _read_bounded_github_json(malformed, max_bytes=100)
+        assert exc.value.status_code == 502
+
+    asyncio.run(run_checks())
