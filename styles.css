@@ -807,6 +807,55 @@ h1 span {
   white-space: nowrap;
 }
 
+.voice-button {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid rgba(116,139,219,.28);
+  border-radius: 9px;
+  color: #b9c9f3;
+  background: rgba(67,91,151,.14);
+  font-size: 17px;
+  cursor: pointer;
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+
+.voice-button:hover {
+  background: rgba(76,111,196,.28);
+  border-color: rgba(126,157,255,.6);
+}
+
+.voice-button.is-listening {
+  color: #fff;
+  background: rgba(190,55,91,.35);
+  border-color: rgba(255,111,143,.85);
+  box-shadow: 0 0 0 3px rgba(255,91,127,.12), 0 0 18px rgba(255,91,127,.25);
+  animation: voice-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  50% { box-shadow: 0 0 0 6px rgba(255,91,127,.04), 0 0 22px rgba(255,91,127,.35); }
+}
+
+.voice-status {
+  min-height: 0;
+  margin: -5px 22px 9px;
+  color: #9eafd4;
+  font-size: 10px;
+  text-align: left;
+}
+
+.voice-status:empty { display: none; }
+.voice-status[data-state="listening"] { color: #ff9aaf; }
+.voice-status[data-state="success"] { color: #8edbb4; }
+.voice-status[data-state="error"] { color: #ff9b9b; }
+
+@media (max-width: 620px) {
+  .composer { gap: 7px; padding: 0 8px; }
+  .composer-hint { display: none; }
+  .voice-button { width: 36px; height: 36px; }
+}
+
 .send-button {
   width: 40px;
   height: 40px;
