@@ -34,17 +34,20 @@ def upgrade() -> None:
 
     # Nullable during the staged migration. The application must never expose
     # legacy rows until an explicit owner/backfill policy has been applied.
-    op.add_column("auth_sessions", sa.Column("user_id", sa.String(length=36), nullable=True))
-    op.create_foreign_key("fk_auth_sessions_user_id_users", "auth_sessions", "users", ["user_id"], ["id"], ondelete="CASCADE")
-    op.create_index("ix_auth_sessions_user_id", "auth_sessions", ["user_id"])
+    with op.batch_alter_table("auth_sessions") as batch:
+        batch.add_column(sa.Column("user_id", sa.String(length=36), nullable=True))
+        batch.create_foreign_key("fk_auth_sessions_user_id_users", "users", ["user_id"], ["id"], ondelete="CASCADE")
+        batch.create_index("ix_auth_sessions_user_id", ["user_id"])
 
-    op.add_column("conversations", sa.Column("user_id", sa.String(length=36), nullable=True))
-    op.create_foreign_key("fk_conversations_user_id_users", "conversations", "users", ["user_id"], ["id"], ondelete="CASCADE")
-    op.create_index("ix_conversations_user_id", "conversations", ["user_id"])
+    with op.batch_alter_table("conversations") as batch:
+        batch.add_column(sa.Column("user_id", sa.String(length=36), nullable=True))
+        batch.create_foreign_key("fk_conversations_user_id_users", "users", ["user_id"], ["id"], ondelete="CASCADE")
+        batch.create_index("ix_conversations_user_id", ["user_id"])
 
-    op.add_column("memories", sa.Column("user_id", sa.String(length=36), nullable=True))
-    op.create_foreign_key("fk_memories_user_id_users", "memories", "users", ["user_id"], ["id"], ondelete="CASCADE")
-    op.create_index("ix_memories_user_id", "memories", ["user_id"])
+    with op.batch_alter_table("memories") as batch:
+        batch.add_column(sa.Column("user_id", sa.String(length=36), nullable=True))
+        batch.create_foreign_key("fk_memories_user_id_users", "users", ["user_id"], ["id"], ondelete="CASCADE")
+        batch.create_index("ix_memories_user_id", ["user_id"])
 
     op.add_column("login_attempts", sa.Column("account_hash", sa.String(length=64), nullable=True))
     op.create_index("ix_login_attempts_account_hash", "login_attempts", ["account_hash"])
@@ -95,15 +98,18 @@ def downgrade() -> None:
     op.drop_table("model_access_grants")
     op.drop_index("ix_login_attempts_account_hash", table_name="login_attempts")
     op.drop_column("login_attempts", "account_hash")
-    op.drop_index("ix_memories_user_id", table_name="memories")
-    op.drop_constraint("fk_memories_user_id_users", "memories", type_="foreignkey")
-    op.drop_column("memories", "user_id")
-    op.drop_index("ix_conversations_user_id", table_name="conversations")
-    op.drop_constraint("fk_conversations_user_id_users", "conversations", type_="foreignkey")
-    op.drop_column("conversations", "user_id")
-    op.drop_index("ix_auth_sessions_user_id", table_name="auth_sessions")
-    op.drop_constraint("fk_auth_sessions_user_id_users", "auth_sessions", type_="foreignkey")
-    op.drop_column("auth_sessions", "user_id")
+    with op.batch_alter_table("memories") as batch:
+        batch.drop_index("ix_memories_user_id")
+        batch.drop_constraint("fk_memories_user_id_users", type_="foreignkey")
+        batch.drop_column("user_id")
+    with op.batch_alter_table("conversations") as batch:
+        batch.drop_index("ix_conversations_user_id")
+        batch.drop_constraint("fk_conversations_user_id_users", type_="foreignkey")
+        batch.drop_column("user_id")
+    with op.batch_alter_table("auth_sessions") as batch:
+        batch.drop_index("ix_auth_sessions_user_id")
+        batch.drop_constraint("fk_auth_sessions_user_id_users", type_="foreignkey")
+        batch.drop_column("user_id")
     op.drop_index("ix_users_is_active", table_name="users")
     op.drop_index("ix_users_role", table_name="users")
     op.drop_index("ix_users_email", table_name="users")
