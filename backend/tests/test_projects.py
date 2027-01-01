@@ -171,6 +171,35 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         with zipfile.ZipFile(BytesIO(exported.content)) as archive:
             assert archive.read("src/main.py").decode("utf-8") == "print('updated')"
 
+        # User A can import a bounded UTF-8 ZIP without executing any contents.
+        current["id"] = "workspace-a"
+        import zipfile
+        from io import BytesIO
+        archive_buffer = BytesIO()
+        with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("README.md", "# Proyecto\\n")
+            archive.writestr("src/utils.py", "def safe():\\n    return True\\n")
+        imported = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("starter.zip", archive_buffer.getvalue(), "application/zip")},
+        )
+        assert imported.status_code == 201, imported.text
+        assert imported.json()["imported"] == 2
+        duplicate = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("starter.zip", archive_buffer.getvalue(), "application/zip")},
+        )
+        assert duplicate.status_code == 409
+
+        malicious_buffer = BytesIO()
+        with zipfile.ZipFile(malicious_buffer, "w") as archive:
+            archive.writestr("../outside.txt", "nope")
+        malicious = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("malicious.zip", malicious_buffer.getvalue(), "application/zip")},
+        )
+        assert malicious.status_code == 422
+
         current["id"] = "workspace-b"
         assert client.get(f"/api/v1/projects/{project_id}/workspace/files").status_code == 404
         assert client.get(f"{base}/{file_id}").status_code == 404
