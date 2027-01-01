@@ -980,10 +980,16 @@ document.getElementById('collaborationMode')?.addEventListener('change', event =
     if (event.target.value !== 'direct') loadCollaborationModels();
 });
 document.getElementById('collaborationPrimaryModel')?.addEventListener('change', () => {
+    const primaryValue = document.getElementById('collaborationPrimaryModel').value;
     const reviewer = document.getElementById('collaborationReviewerModel');
-    if (reviewer && reviewer.value === document.getElementById('collaborationPrimaryModel').value) {
-        const alternative = [...reviewer.options].find(option => option.value && option.value !== document.getElementById('collaborationPrimaryModel').value);
+    const advisor = document.getElementById('collaborationAdvisorModel');
+    if (reviewer && reviewer.value === primaryValue) {
+        const alternative = [...reviewer.options].find(option => option.value && option.value !== primaryValue);
         if (alternative) reviewer.value = alternative.value;
+    }
+    if (advisor && [primaryValue, reviewer?.value].includes(advisor.value)) {
+        const alternative = [...advisor.options].find(option => option.value && ![primaryValue, reviewer?.value].includes(option.value));
+        if (alternative) advisor.value = alternative.value;
     }
 });
 
