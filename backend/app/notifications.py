@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
@@ -41,8 +41,11 @@ async def list_notifications(
         .order_by(UserNotification.created_at.desc(), UserNotification.id.desc())
         .limit(50)
     )).scalars().all()
-    unread = sum(1 for row in rows if row.read_at is None)
-    return {"notifications": [notification_out(row) for row in rows], "unread_count": unread}
+    unread = await db.scalar(select(func.count(UserNotification.id)).where(
+        UserNotification.user_id == user.id,
+        UserNotification.read_at.is_(None),
+    ))
+    return {"notifications": [notification_out(row) for row in rows], "unread_count": int(unread or 0)}
 
 
 @router.post("/{notification_id}/read")
