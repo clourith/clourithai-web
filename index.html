@@ -387,6 +387,15 @@
           <div class="panel-title"><h3>Plantillas disponibles</h3></div>
           <div id="codeScaffoldCatalog" class="module-list"><div class="empty-state">Cargando plantillas…</div></div>
         </div>
+        <div class="panel-card module-panel" id="projectWorkspacePanel">
+          <div class="panel-title"><h3>Workspace de código</h3><button class="secondary-action" id="refreshWorkspace" type="button">Actualizar</button></div>
+          <label>Proyecto<select id="workspaceProjectSelect"><option value="">Selecciona un proyecto…</option></select></label>
+          <div id="workspaceFileList" class="module-list"><div class="empty-state">Selecciona un proyecto para abrir sus archivos.</div></div>
+          <label>Ruta del archivo<input id="workspaceFilePath" maxlength="500" placeholder="src/main.py"></label>
+          <label>Contenido<textarea id="workspaceFileContent" rows="16" spellcheck="false" placeholder="Escribe o edita el código aquí…"></textarea></label>
+          <div class="form-actions"><button class="primary-action" id="saveWorkspaceFile" type="button">Guardar archivo</button><button class="secondary-action" id="newWorkspaceFile" type="button">Nuevo archivo</button><button class="secondary-action" id="deleteWorkspaceFile" type="button" disabled>Eliminar archivo</button></div>
+          <p class="form-feedback" id="workspaceFeedback">Los archivos se guardan de forma privada. La ejecución de código está desactivada.</p>
+        </div>
         <p class="module-note">Los proyectos se guardan en tus archivos privados y se descargan como ZIP. Esta fase no ejecuta código ni despliega aplicaciones automáticamente.</p>
       </section>
 
