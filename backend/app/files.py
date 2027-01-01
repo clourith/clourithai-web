@@ -32,6 +32,12 @@ GENERATED_EXTENSIONS = {
 }
 
 
+class ProjectScaffoldRequest(BaseModel):
+    template_id: str = Field(min_length=1, max_length=40)
+    project_name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+
+
 class GeneratedFileRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     content: str = Field(max_length=5_000_000)
@@ -347,3 +353,93 @@ import app.knowledge_rag  # noqa: E402,F401
 
 # Register structured DOCX/PDF/XLSX/ZIP generation on the private File Manager router.
 import app.artifact_generation  # noqa: E402,F401
+
+
+SCAFFOLD_TEMPLATES = {
+    "static-web": {"name": "Web estática HTML/CSS/JavaScript", "description": "Sitio responsive sin dependencias de compilación."},
+    "fastapi-api": {"name": "API Python FastAPI", "description": "API REST inicial con health check, dependencias y Dockerfile."},
+    "python-cli": {"name": "Aplicación Python CLI", "description": "Proyecto Python con pyproject.toml y punto de entrada."},
+}
+
+
+def _scaffold_files(template_id: str, project_name: str, description: str) -> dict[str, str]:
+    title = project_name.strip()
+    safe_description = description.strip()
+    if template_id == "static-web":
+        return {
+            "index.html": "<!doctype html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>" + title + "</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <main><h1>" + title + "</h1><p id=\"description\"></p></main>\n  <script src=\"app.js\"></script>\n</body>\n</html>\n",
+            "styles.css": "body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #101525; color: #f4f6ff; }\nmain { max-width: 48rem; padding: 2rem; }\n",
+            "app.js": "document.getElementById('description').textContent = " + repr(safe_description) + ";\n",
+            "README.md": "# " + title + "\n\n" + safe_description + "\n\nAbre index.html en un navegador o sirve esta carpeta con un servidor HTTP estático.\n",
+        }
+    if template_id == "fastapi-api":
+        return {
+            "app/__init__.py": "",
+            "app/main.py": "from fastapi import FastAPI\n\napp = FastAPI(title=" + repr(title) + ")\n\n\n@app.get('/healthz')\ndef healthz():\n    return {'status': 'ok'}\n",
+            "requirements.txt": "fastapi>=0.115,<1\nuvicorn[standard]>=0.30,<1\n",
+            "Dockerfile": "FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY app ./app\nEXPOSE 8000\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8000\"]\n",
+            "README.md": "# " + title + "\n\n" + safe_description + "\n\nStart locally with uvicorn app.main:app --reload.\n",
+        }
+    if template_id == "python-cli":
+        package_name = re.sub(r"[^a-z0-9-]+", "-", title.lower()).strip("-") or "new-project"
+        return {
+            "src/main.py": "def main() -> None:\n    print(" + repr("Hola desde " + title) + ")\n\n\nif __name__ == '__main__':\n    main()\n",
+            "pyproject.toml": "[build-system]\nrequires = [\"setuptools>=68\"]\nbuild-backend = \"setuptools.build_meta\"\n\n[project]\nname = " + repr(package_name) + "\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n",
+            "README.md": "# " + title + "\n\n" + safe_description + "\n\nRun with python src/main.py.\n",
+        }
+    raise HTTPException(status_code=404, detail="Unknown project scaffold template")
+
+
+@router.get("/scaffolds")
+async def list_project_scaffolds(user: User = Depends(get_current_user)) -> dict:
+    return {"templates": [
+        {"id": key, **value, "execution_enabled": False}
+        for key, value in SCAFFOLD_TEMPLATES.items()
+    ]}
+
+
+@router.post("/scaffolds", status_code=201)
+async def create_project_scaffold(
+    payload: ProjectScaffoldRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    if payload.template_id not in SCAFFOLD_TEMPLATES:
+        raise HTTPException(status_code=404, detail="Unknown project scaffold template")
+    project_name = _safe_filename(payload.project_name)
+    files = _scaffold_files(payload.template_id, project_name, payload.description)
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        for path, content in files.items():
+            archive.writestr(path, content)
+    data = output.getvalue()
+    configured_limit = settings.max_upload_bytes
+    if configured_limit <= 0 or len(data) > min(configured_limit, MAX_ABSOLUTE_UPLOAD_BYTES):
+        raise HTTPException(status_code=413, detail="Generated project exceeds the configured file size limit")
+    await _ensure_user_storage_quota(db, user.id, len(data))
+    file_id = str(uuid4())
+    storage_key = f"{user.id}/{file_id}.blob"
+    target = _storage_target(storage_key)
+    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(target.write_bytes, data)
+    filename = re.sub(r"[^A-Za-z0-9_.-]+", "-", project_name).strip("-.") or "project"
+    row = UserFile(
+        id=file_id, owner_user_id=user.id, original_name=filename + "-starter.zip",
+        storage_key=storage_key, media_type="application/zip",
+        size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+    )
+    try:
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+    except Exception:
+        await asyncio.to_thread(target.unlink, missing_ok=True)
+        raise
+    return {
+        "id": row.id, "name": row.original_name, "size_bytes": row.size_bytes,
+        "sha256": row.sha256, "file_count": len(files),
+        "download_url": f"/api/v1/files/{row.id}/download",
+        "execution_enabled": False,
+    }
