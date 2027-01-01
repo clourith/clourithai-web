@@ -1,4 +1,24 @@
-const WEBHOOK_URL = 'https://n8n.clourithai.es/webhook/clourithai-chat';
+const WEBHOOK_URL = 'https://n8n.clourithai.es/webhook/clourithai-chat-v2';
+
+const SESSION_STORAGE_KEY = 'clourithai_session_id';
+
+function createSessionId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+    }
+    return 'session-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+function getSessionId() {
+    let id = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!id) {
+        id = createSessionId();
+        localStorage.setItem(SESSION_STORAGE_KEY, id);
+    }
+    return id;
+}
+
+let sessionId = getSessionId();
 
 const form = document.getElementById('chatForm');
 const input = document.getElementById('chatInput');
@@ -61,6 +81,7 @@ async function sendMessage(message) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
+                sessionId: sessionId,
                 message: message
             })
         });
@@ -103,6 +124,8 @@ document.querySelectorAll('.suggestion').forEach(button => {
 });
 
 document.getElementById('newChat').addEventListener('click', () => {
+    sessionId = createSessionId();
+    localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
     body.innerHTML = '';
 
     const intro = document.createElement('div');
