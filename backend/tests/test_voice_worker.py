@@ -121,3 +121,24 @@ def test_voice_worker_does_not_report_empty_model_directory_as_installed(monkeyp
     assert health.json()["model_installed"] is False
     with pytest.raises(RuntimeError, match="administrator must provision"):
         voice_worker._get_model()
+
+
+def test_voice_worker_rejects_expired_request_before_audio_processing(monkeypatch):
+    monkeypatch.setattr(voice_worker, "SHARED_SECRET", "s" * 48)
+    called = {"model": False}
+
+    def unexpected_model():
+        called["model"] = True
+        raise AssertionError("expired requests must be rejected before inference")
+
+    monkeypatch.setattr(voice_worker, "_get_model", unexpected_model)
+    response = TestClient(voice_worker.app).post(
+        "/transcribe",
+        content=b"audio-that-must-not-be-processed",
+        headers={
+            "X-ClourithAI-Timestamp": str(int(time.time()) - 600),
+            "X-ClourithAI-Signature": "0" * 64,
+        },
+    )
+    assert response.status_code == 401
+    assert called["model"] is False
