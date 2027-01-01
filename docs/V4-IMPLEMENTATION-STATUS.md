@@ -157,3 +157,19 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Tests añadidos para cgroups, estimaciones conservadoras y protección admin. La validación CI de este commit debe completarse antes de considerar esta fase verificada.
 
 - La vista Model Hub muestra ahora también carga media, uptime, límites/uso de cgroup y sensores térmicos disponibles; los campos no expuestos se presentan como no disponibles, sin inventar mediciones.
+
+
+## Automation Center: programación puntual
+
+- Añadido `scheduled_for` persistente a AutomationRun y migración Alembic `0014_automation_scheduling`.
+- El worker solo recoge ejecuciones cuya hora ya ha llegado; las tareas y workflows normales sin fecha siguen ejecutándose inmediatamente.
+- Las fechas deben incluir zona horaria, se normalizan a UTC y se limitan a un máximo de 90 días.
+- La interfaz permite programar una ejecución puntual y muestra su fecha en el historial.
+- Recurrencias, calendario, notificaciones y reintentos seguros aún no están implementados. Los despachos con resultado incierto no se reintentan automáticamente para evitar duplicar acciones en n8n.
+
+## File Studio conectado al chat
+
+- Las respuestas del asistente pueden exportarse desde el propio chat a PDF y DOCX.
+- Si la respuesta contiene una tabla Markdown, se ofrece también exportación XLSX con celdas tratadas como texto para evitar inyección de fórmulas.
+- Los archivos se crean en el espacio privado del usuario y se descargan mediante el endpoint autenticado de File Manager.
+- El endpoint estructurado ya existía; esta fase conecta el chat a esa capacidad. La prueba real de navegador y el montaje de almacenamiento persistente en Coolify siguen pendientes.
