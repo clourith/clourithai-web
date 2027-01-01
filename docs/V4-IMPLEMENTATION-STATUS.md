@@ -559,3 +559,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Las lecturas de perfil y repositorios GitHub ahora consumen JSON mediante streaming, con presupuesto máximo de 2 MB descomprimidos antes de parsear. Se rechazan `Content-Length` excesivos o inválidos, cuerpos que exceden el límite y JSON malformado; los errores no contienen credenciales.
 - Se añadieron pruebas para respuesta válida, tamaño declarado excesivo y JSON inválido. La lectura sigue limitada a endpoints fijos y sin redirecciones; no se convierte en un proxy HTTP genérico.
 - Pendiente CI de los commits `f88a3feb` y `f997de56`, además de una prueba de staging con token real y permisos mínimos.
+
+
+## Límites de respuesta en servicios externos y runtime local (2027-01-01)
+
+- Integration Hub: lectura GitHub por streaming con 2 MB descomprimidos y límites JSON de 100 niveles/100.000 nodos. Incluye respuesta válida, tamaño declarado excesivo, JSON inválido y cuerpo realmente transmitido por encima del límite.
+- Web Research: respuestas SearXNG por streaming con 2 MB descomprimidos y límites JSON de 100 niveles/100.000 nodos. Se conservan filtros de URL, normalización de texto y aviso de contenido externo no confiable.
+- Model Hub: manifiestos oficiales Ollama usados para estimar tamaño se leen por streaming con límite de 1 MB antes de parsear; un manifiesto no verificable no autoriza automáticamente la descarga y se mantiene la confirmación explícita de estimación.
+- CI: Web Research estructural y el flujo de streaming de SearXNG ya tienen ejecuciones satisfactorias. Las ejecuciones más recientes para los límites de cuerpo transmitido en GitHub/SearXNG, la estructura JSON GitHub y el manifiesto Ollama están en curso; no se consideran completadas hasta `success`.
