@@ -13,7 +13,6 @@ services:
     environment:
       SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-http://searxng:8080/}
       SEARXNG_SECRET: ${SEARXNG_SECRET:?Set a long random SEARXNG_SECRET}
-      SEARXNG_REDIS_URL: redis://redis:6379/0
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
       - searxng-data:/var/cache/searxng
