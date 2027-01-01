@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -14,7 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db import AuthSession, LoginAttempt, SessionLocal, User
+from app.db import AuthSession, LoginAttempt, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -37,6 +39,12 @@ class UserCreate(BaseModel):
 
 class UserStatusUpdate(BaseModel):
     is_active: bool
+
+
+class ApiCredentialCreate(BaseModel):
+    provider: str = Field(min_length=2, max_length=80, pattern=r"^[a-zA-Z0-9_.-]+$")
+    label: str = Field(min_length=1, max_length=120)
+    api_key: str = Field(min_length=8, max_length=4096)
 
 
 class ModelGrantUpdate(BaseModel):
@@ -277,3 +285,70 @@ async def set_model_grant(user_id: str, payload: ModelGrantUpdate, _: User = Dep
     return {"user_id": user_id, "resource_type": grant.resource_type,
             "resource_id": grant.resource_id, "allowed": grant.allowed,
             "max_concurrent": grant.max_concurrent, "budget_limit_micros": grant.budget_limit_micros}
+
+
+@router.get("/credentials")
+async def list_my_credentials(user: User = Depends(get_current_user),
+                              db: AsyncSession = Depends(get_auth_db)):
+    rows = list((await db.execute(select(UserApiCredential).where(
+        UserApiCredential.user_id == user.id
+    ).order_by(UserApiCredential.created_at))).scalars().all())
+    return {"credentials": [
+        {"id": row.id, "provider": row.provider, "label": row.label,
+         "masked_suffix": row.masked_suffix, "is_active": row.is_active,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]}
+
+
+@router.post("/credentials", status_code=201)
+async def add_my_credential(payload: ApiCredentialCreate, request: Request,
+                            user: User = Depends(get_current_user),
+                            db: AsyncSession = Depends(get_auth_db)):
+    validate_csrf(request)
+    from app.db import ModelAccessGrant
+    provider_grant = (await db.execute(select(ModelAccessGrant).where(
+        ModelAccessGrant.user_id == user.id,
+        ModelAccessGrant.allowed.is_(True),
+        ModelAccessGrant.resource_type == "provider",
+        ModelAccessGrant.resource_id == payload.provider,
+    ))).scalar_one_or_none()
+    if user.role != "admin" and provider_grant is None:
+        raise HTTPException(status_code=403, detail="This provider has not been enabled by the administrator")
+    encoded_key = settings.credentials_encryption_key.strip()
+    try:
+        key = base64.urlsafe_b64decode(encoded_key + "=" * (-len(encoded_key) % 4))
+        if len(key) != 32:
+            raise ValueError("AES-256 key must be 32 bytes")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Credential encryption is not configured")
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(key).encrypt(nonce, payload.api_key.encode("utf-8"),
+                                      f"{user.id}:{payload.provider}".encode("utf-8"))
+    row = UserApiCredential(
+        user_id=user.id, provider=payload.provider, label=payload.label,
+        encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode("ascii"),
+        nonce=base64.urlsafe_b64encode(nonce).decode("ascii"),
+        key_version="v1", masked_suffix=payload.api_key[-4:],
+        is_active=True,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "provider": row.provider, "label": row.label,
+            "masked_suffix": row.masked_suffix, "is_active": row.is_active}
+
+
+@router.delete("/credentials/{credential_id}", status_code=204)
+async def revoke_my_credential(credential_id: str, request: Request,
+                               user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_auth_db)):
+    validate_csrf(request)
+    row = (await db.execute(select(UserApiCredential).where(
+        UserApiCredential.id == credential_id,
+        UserApiCredential.user_id == user.id,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    row.is_active = False
+    await db.commit()
