@@ -746,7 +746,8 @@ document.getElementById('modelGrantForm').addEventListener('submit', async event
         loadModelGrants(data.get('user_id'));
     } catch (error) { feedback.textContent = error.message; }
 });
-\ndocument.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
+
+document.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
 
 // ---------- Model Hub: administrator-only local model management ----------
 function formatBytes(bytes) {
