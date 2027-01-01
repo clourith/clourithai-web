@@ -410,7 +410,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         # Infrastructure tools are available only in the administrator's chat.
         # The first release is strictly read-only; Coolify mutations are not
         # exposed to the model and will require a separate confirmation flow.
-        from app.coolify_agent_tools import execute_tool as execute_coolify_tool, tools_for_user
+        from app.coolify_agent_tools import execute_tool_calls, tools_for_user
 
         available_tools = tools_for_user(current_user)
         chat_messages = list(messages)
@@ -453,25 +453,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
                     raise HTTPException(status_code=502, detail="The local model exceeded the tool execution limit")
 
                 chat_messages.append(assistant_message)
-                for tool_call in tool_calls:
-                    function = tool_call.get("function") if isinstance(tool_call, dict) else None
-                    tool_name = function.get("name") if isinstance(function, dict) else None
-                    if not isinstance(tool_name, str) or not tool_name.strip():
-                        tool_result = {"error": "Invalid tool name"}
-                        tool_name = "unknown"
-                    else:
-                        tool_arguments = function.get("arguments", {})
-                        try:
-                            tool_result = await execute_coolify_tool(
-                                tool_name, tool_arguments, current_user
-                            )
-                        except HTTPException as exc:
-                            tool_result = {"error": exc.detail}
-                    chat_messages.append({
-                        "role": "tool",
-                        "tool_name": tool_name,
-                        "content": json.dumps(tool_result, ensure_ascii=False),
-                    })
+                chat_messages.extend(await execute_tool_calls(tool_calls, current_user))
     except HTTPException:
         await db.rollback()
         raise
