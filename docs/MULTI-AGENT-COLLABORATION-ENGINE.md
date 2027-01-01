@@ -1,6 +1,6 @@
 # Multi-Agent Collaboration Engine — ClourithAI Core
 
-Estado: diseño aprobado para v4; implementación pendiente. No activar en producción hasta completar pruebas de aislamiento, presupuesto y trazabilidad.
+Estado: primera implementación disponible en la rama v4. Los modos directo, doble revisión, equipo de dos modelos y consejo de tres modelos están implementados; el planner de subtareas y los workers especializados siguen pendientes. No activar en producción hasta completar pruebas integrales.
 
 ## Objetivo
 
@@ -124,3 +124,14 @@ Los registros son privados por usuario/proyecto. No incluir credenciales, claves
 - Se muestran participantes, fuentes, desacuerdos y límites conocidos.
 - Las respuestas no verificadas no se presentan como consenso demostrado.
 - Tests de privacidad entre dos usuarios y de fallos/reintentos pasan antes de staging.
+
+
+## Implementación actual
+
+- `direct`: una llamada a un modelo.
+- `peer_review` y `team`: un modelo redacta y un segundo revisa; la ejecución es secuencial.
+- `council`: tres modelos distintos trabajan secuencialmente: borrador, revisión crítica y síntesis final.
+- Cada modelo debe estar instalado y autorizado para el usuario. Las llamadas se serializan para reducir picos de RAM en el VPS CPU-only.
+- Se registran participantes y métricas de Ollama; el sistema no expone cadenas de pensamiento privadas.
+- El consejo no garantiza verdad ni sustituye pruebas, fuentes o verificaciones externas.
+- Planner autónomo, paralelismo, subtareas, workers especializados y ejecución de tests aislada quedan pendientes.
