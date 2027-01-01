@@ -237,7 +237,7 @@ The example password is a placeholder: replace it before generating the hash. Do
 
 ### Remaining before staging
 
-This is not yet a production-ready multiuser release. The credential vault stores each user's API key encrypted, but provider adapters still need to retrieve/decrypt the credential only at call time and enforce the provider grant and budget. Key rotation, audit log coverage, complete ownership of learning/project/file data, quotas, frontend login/admin UI, and end-to-end cross-account tests remain required. Do not deploy until the migration, tests, router authorization, and staging review all pass.
+The multiuser Core, encrypted credential vault, provider grants, owner-scoped project/file/knowledge data, administrative audit, model grants and login UI are implemented on this isolated branch and covered by automated tests. Paid-provider inference and enforceable per-user spend quotas are not implemented: budget_limit_micros is metadata only. Key rotation and real staging verification remain operational follow-ups. Do not deploy until the staging runbook, persistent storage, backup/restore and real-service checks have passed.
 
 
 ## Project & Task Service (initial private CRUD)
@@ -251,7 +251,7 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - Project events store minimal redacted metadata, not user-entered task/project titles.
 - Migration: `migrations/versions/0006_project_tasks.py`.
 
-Not yet implemented: project sharing, hard deletion/export, calendar, notifications, scheduled automation, and the Projects/Tasks frontend. TaskRun is now linked to approved Automation Center runs; arbitrary shell/agent execution is not provided. Admins do not get silent access to private project content.
+Project/task UI now includes Kanban, subtasks, drag-and-drop status changes, a monthly calendar and due-date agenda. Private project workspace files support safe CRUD, ZIP import/export and isolated static HTML preview; code execution and terminal access remain disabled. Notifications and recurring automation are separate modules. Project sharing and hard deletion remain out of scope; archive/cancel semantics are used. TaskRun links only to approved Automation Center runs, and administrators do not receive silent access to private project content.
 
 
 ## Automation Center (initial n8n bridge)
@@ -273,7 +273,7 @@ Required server-side settings (never put these in frontend code or Git):
 - `AUTOMATION_WEBHOOK_SECRET`: random secret of at least 32 characters, shared with the n8n verification workflow.
 - `AUTOMATION_TIMEOUT_SECONDS`: optional timeout (default 20, hard cap 30 seconds).
 
-API requests now enqueue durable run records; a separate worker is started with `python -m app.automation_worker` using the same backend image and database. PostgreSQL supports parallel workers via row locking; use a single worker with SQLite. The worker marks in-flight jobs interrupted after restart instead of blindly replaying uncertain external side effects. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Scheduled triggers, bounded retry policies, live progress, per-action scopes, worker health/metrics, and a UI remain pending. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
+API requests now enqueue durable run records; a separate worker is started with `python -m app.automation_worker` using the same backend image and database. PostgreSQL supports parallel workers via row locking; use a single worker with SQLite. The worker marks in-flight jobs interrupted after restart instead of blindly replaying uncertain external side effects. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Recurring interval schedules, durable progress events, signed completion callbacks, private notifications, worker timeout handling and the Automation Center UI are implemented. The worker deliberately does not blindly retry uncertain external side effects. Per-action fine-grained scopes, external n8n workflow review and real staging callback verification remain operational requirements. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
 
 
 ## Private frontend v4
@@ -282,12 +282,13 @@ The v4 frontend now includes a login gate, session restoration, logout, per-acco
 
 The Nginx image proxies `/api/` to `CORE_API_URL`. Configure this environment variable in the frontend service to the private Core API service address (default: `http://clourithai-core:8000`, without a trailing slash). Keep frontend and Core on a private Docker network; do not publish the Core port directly to the internet. TLS should terminate at the trusted reverse proxy.
 
-The login UI and proxy are code-complete but not yet end-to-end tested against a deployed staging Core. Admin screens, project/task screens, automation management screens, and responsive module navigation remain pending.
+The frontend includes authenticated login/session restoration, private conversation history, responsive module navigation, project/task and calendar views, Automation Center, Model Hub, Integration Hub, notifications, administrative controls, Agent Hub, Code Studio and file export actions. These features are implemented in the isolated branch and CI-tested; real browser/device testing against a deployed staging Core remains pending. No production deployment has been performed.
 
 
 ## Multi-model collaboration (initial implementation)
 
 - `POST /api/v1/collaboration/run`: authenticated, CSRF-protected local Ollama orchestration.
+- `GET /api/v1/conversations?limit=...` and `GET /api/v1/conversations/{conversation_id}/messages?limit=...`: bounded private history listing and retrieval. Both enforce conversation ownership; the frontend sidebar uses these endpoints.
 - `GET /api/v1/collaboration/modes`: available collaboration modes.
 - `direct` uses one selected model; `peer_review` and the initial `team` mode use two distinct models sequentially.
 - Model inventory and per-user model grants are checked server-side before execution.
@@ -311,7 +312,7 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - GitHub requests use a fixed API origin and a fixed allowlist of read-only endpoints; no user-controlled URL is accepted.
 - Credential ciphertext is AES-GCM encrypted with the user's provider as associated data; the token is never returned to the frontend.
 - Normal users need an explicit administrator grant for provider `github`; each user can only access their own credentials and connections.
-- No repository writes are enabled. GitHub token testing against a real account and staging deployment remain pending.
+- Repository writes are not automatic: branch/file/PR actions require explicit confirmation and a token with matching GitHub scopes. Real-account integration testing and staging deployment remain pending.
 
 
 ## Private File Manager (initial implementation)
@@ -324,7 +325,7 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Files are stored outside the public web root under `FILE_STORAGE_PATH` (default `/data/clourithai/files`); metadata records owner, size, media type and SHA-256.
 - The backend never executes uploaded files. MIME types are treated as hints, not trusted validation.
 - **Deployment requirement:** mount a persistent writable volume at `/data/clourithai/files` for the Core container (UID 10001, `appuser`). Without that mount, files are container-local and may be lost on redeploy. Staging volume/backup/restore tests remain pending.
-- Text/code artifacts can also be created with `POST /api/v1/files/generated` using an extension allowlist. Text/code files are indexed into private chunks (up to 2 MiB of UTF-8 content per file) for local search. Binary Office/PDF generation, antivirus scanning, PDF/DOCX extraction, previews, semantic embeddings, AI-to-file tool integration, per-user quotas and retention policies remain future work.
+- Text/code artifacts can also be created with `POST /api/v1/files/generated`; structured PDF/DOCX generation and XLSX export from Markdown tables are available through the chat export actions. Text and supported documents can be extracted and indexed into private chunks, with semantic embeddings/RAG served through the local Ollama endpoint. Upload, archive, page, chunk, response and storage limits are enforced. Antivirus scanning, OCR, retention policies and a full malware-inspection pipeline remain future work.
 
 
 ## Private Knowledge Base — textual search (initial implementation)
@@ -334,7 +335,7 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Indexing is bounded to the first 2 MiB of text per file, with 1,600-character chunks and 200-character overlap.
 - Deleting a file also deletes its indexed chunks.
 - Search returns short snippets and file IDs; downloading still passes through the File Manager's ownership check.
-- This is private keyword search, not semantic/vector search. PDF/DOCX parsing, OCR, embeddings, ranking, citations and RAG integration remain future work.
+- Private semantic retrieval uses owner-scoped embeddings generated through local Ollama, bounded retrieval rows and a private RAG context in collaboration. Text/PDF/DOCX extraction is bounded and source references are returned when available. OCR, semantic fact verification and cross-account knowledge sharing are not provided.
 
 
 ## Estado vigente de los servicios v4
