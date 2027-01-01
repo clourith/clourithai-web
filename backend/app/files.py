@@ -262,4 +262,5 @@ async def search_private_knowledge(
             "search_type": "private_text_search",
             "note": "La búsqueda actual es textual; no usa embeddings ni búsqueda semántica."}
 
-
+# Register local embedding-backed retrieval routes on the existing private knowledge router.
+import app.knowledge_rag  # noqa: E402,F401
