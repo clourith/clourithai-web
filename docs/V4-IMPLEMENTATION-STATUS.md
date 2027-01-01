@@ -586,3 +586,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - El worker envía el webhook n8n por streaming y descarta el cuerpo de respuesta; solo utiliza el código HTTP para distinguir aceptación/rechazo. Se mantiene la semántica 2xx=aceptado, callback firmado=finalizado.
 - Se adaptó la prueba de integración para simular el context manager de streaming y conservar la prueba de callback rápido que llega antes de la respuesta HTTP inicial. CI pendiente.
+
+
+### Verificación CI — Model Hub y descarga Ollama (2027-01-01)
+
+- La ejecución `53171839693` sobre el commit `d5ffffd6` terminó `completed/success`: suite backend, verificaciones PostgreSQL, validaciones de configuración y builds incluidos en el workflow.
+- Quedaron validados el límite estructural de manifiestos, la búsqueda remota Hugging Face, el lector NDJSON de eventos Ollama (incluidos límites de línea y fragmentación) y los contadores de progreso.
+- Las ejecuciones posteriores para el flujo n8n por streaming y la gestión de errores de JSON extremo siguen en curso; se registran por separado y no se atribuye su éxito antes de que finalicen.
