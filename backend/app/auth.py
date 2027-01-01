@@ -467,10 +467,12 @@ async def revoke_my_credential(credential_id: str, request: Request,
                                user: User = Depends(get_current_user),
                                db: AsyncSession = Depends(get_auth_db)):
     validate_csrf(request)
+    # Match Integration Hub's lock order: credential first, then its
+    # connections. In-flight GitHub actions finish before revocation commits.
     row = (await db.execute(select(UserApiCredential).where(
         UserApiCredential.id == credential_id,
         UserApiCredential.user_id == user.id,
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
     if row.is_active:
