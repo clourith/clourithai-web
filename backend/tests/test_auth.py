@@ -209,11 +209,15 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 event for event in expiry_audit.json()["events"]
                 if event["resource_id"] == expiring_id
             ]
-            assert len(expiry_events) == 1
-            assert expiry_events[0]["action"] == "admin.proposal.expired"
-            assert expiry_events[0]["actor_user_id"] == proposal.json()["proposal"]["created_by_user_id"]
-            assert expiry_events[0]["details"]["execution_enabled"] is False
-            assert expiry_events[0]["details"]["trigger"] == "admin_list"
+            assert {event["action"] for event in expiry_events} == {
+                "admin.proposal.created", "admin.proposal.expired"
+            }
+            expired_event = next(
+                event for event in expiry_events if event["action"] == "admin.proposal.expired"
+            )
+            assert expired_event["actor_user_id"] == proposal.json()["proposal"]["created_by_user_id"]
+            assert expired_event["details"]["execution_enabled"] is False
+            assert expired_event["details"]["trigger"] == "admin_list"
 
             with TestClient(core.app, base_url="https://testserver") as friend_client:
                 friend_login = friend_client.post(
