@@ -362,10 +362,8 @@ async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Reque
             raise HTTPException(status_code=409, detail="Idempotency conflict")
         return run_out(existing)
     await db.refresh(row)
-    if template.requires_confirmation:
-        return run_out(row)
-    await _dispatch_run(db, row, template)
-    await db.refresh(row)
+    # All task executions go through the durable worker, even when confirmation
+    # is not required. This keeps dispatch out of the API request lifecycle.
     return run_out(row)
 
 
