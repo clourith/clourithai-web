@@ -89,3 +89,66 @@ def test_postgres_automation_workers_claim_distinct_runs_concurrently(monkeypatc
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_postgres_recovery_skips_run_locked_by_callback(monkeypatch):
+    database_url = os.getenv("CL_POSTGRES_TEST_URL")
+    if not database_url:
+        pytest.skip("CL_POSTGRES_TEST_URL is not configured")
+
+    async def scenario():
+        engine = create_async_engine(database_url, pool_size=5, max_overflow=0)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        suffix = uuid4().hex[:10]
+        user_id = f"recovery-{suffix}"
+        template_id = str(uuid4())
+        run_id = str(uuid4())
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            async with sessions() as db:
+                db.add(User(
+                    id=user_id, username=f"recovery-{suffix}",
+                    username_normalized=f"recovery-{suffix}",
+                    password_hash="unused", role="admin", is_active=True,
+                ))
+                await db.flush()
+                db.add(AutomationTemplate(
+                    id=template_id, workflow_key=f"recovery-{suffix}",
+                    name="Recovery lock test", webhook_path="webhook/recovery",
+                    enabled=True, requires_confirmation=False, created_by_user_id=user_id,
+                ))
+                await db.flush()
+                db.add(AutomationRun(
+                    id=run_id, template_id=template_id, user_id=user_id,
+                    idempotency_key=f"recovery-{run_id}", input_json="{}", status="running",
+                    started_at=datetime.now(timezone.utc),
+                ))
+                await db.commit()
+
+            async with sessions() as callback_db:
+                await callback_db.begin()
+                locked = (await callback_db.execute(
+                    select(AutomationRun).where(AutomationRun.id == run_id).with_for_update()
+                )).scalar_one()
+                # A concurrent callback owns the row lock; recovery must skip it.
+                assert await worker.recover_interrupted_runs(sessions) == 0
+                locked.status = "succeeded"
+                locked.finished_at = datetime.now(timezone.utc)
+                await callback_db.commit()
+
+            # Once the callback has committed its terminal state, recovery
+            # must leave it untouched and must not emit a failure notification.
+            assert await worker.recover_interrupted_runs(sessions) == 0
+            async with sessions() as db:
+                row = await db.get(AutomationRun, run_id)
+                assert row.status == "succeeded"
+        finally:
+            async with sessions() as db:
+                await db.execute(AutomationRun.__table__.delete().where(AutomationRun.id == run_id))
+                await db.execute(AutomationTemplate.__table__.delete().where(AutomationTemplate.id == template_id))
+                await db.execute(User.__table__.delete().where(User.id == user_id))
+                await db.commit()
+            await engine.dispose()
+
+    asyncio.run(scenario())
