@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.config import settings
+from app.model_manager import read_bounded_ollama_json
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,22 @@ from app.db import Base, Conversation, LearningObservation, LearningRun, Memory,
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
 
+
+async def read_local_model_inventory(response: httpx.Response) -> dict[str, Any]:
+    """Read bounded Ollama tags and validate the model inventory before exposing it."""
+    payload = await read_bounded_ollama_json(response, max_bytes=2_000_000)
+    models = payload.get("models")
+    if not isinstance(models, list) or len(models) > 5_000:
+        raise ValueError("Invalid Ollama model inventory")
+    for item in models:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not item["name"].strip()
+            or len(item["name"]) > 200
+        ):
+            raise ValueError("Invalid Ollama model entry")
+    return payload
 
 
 @asynccontextmanager
@@ -189,9 +206,10 @@ async def healthz() -> dict[str, str]:
 @app.get("/readyz")
 async def readyz() -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-            response.raise_for_status()
+        async with httpx.AsyncClient(timeout=4.0, follow_redirects=False) as client:
+            async with client.stream("GET", f"{settings.ollama_base_url.rstrip('/')}/api/tags") as response:
+                response.raise_for_status()
+                await read_local_model_inventory(response)
         async with engine.connect() as connection:
             await connection.execute(select(1))
         return {"status": "ready", "ollama": "reachable", "database": "reachable"}
@@ -202,11 +220,11 @@ async def readyz() -> dict[str, Any]:
 @app.get("/api/v1/models", dependencies=[Depends(require_api_token)])
 async def list_models(current_user: User = Depends(require_api_token), db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-            response.raise_for_status()
-            payload = response.json()
-        models = payload.get("models", [])
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            async with client.stream("GET", f"{settings.ollama_base_url.rstrip('/')}/api/tags") as response:
+                response.raise_for_status()
+                payload = await read_local_model_inventory(response)
+        models = payload["models"]
         if current_user.role != "admin":
             grants = list((await db.execute(select(ModelAccessGrant).where(
                 ModelAccessGrant.user_id == current_user.id,
@@ -223,7 +241,7 @@ async def list_models(current_user: User = Depends(require_api_token), db: Async
             models = [item for item in models if isinstance(item, dict) and
                       (local_all or item.get("name") in exact) and item.get("name") not in denied]
         return {"models": models}
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Could not retrieve local model inventory")
 
 
@@ -257,13 +275,11 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
 
     model = payload.model or settings.ollama_model
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            tags_response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
-            tags_response.raise_for_status()
-            installed_models = {
-                item.get("name") for item in tags_response.json().get("models", [])
-                if isinstance(item, dict)
-            }
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            async with client.stream("GET", f"{settings.ollama_base_url.rstrip('/')}/api/tags") as tags_response:
+                tags_response.raise_for_status()
+                inventory = await read_local_model_inventory(tags_response)
+            installed_models = {item["name"] for item in inventory["models"]}
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Could not verify the local model inventory")
     if model not in installed_models:
