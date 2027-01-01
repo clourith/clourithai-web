@@ -219,6 +219,23 @@ async function sendMessage(message) {
                 (data.elapsed_seconds != null ? ' · ' + data.elapsed_seconds + ' s' : '');
             loading.querySelector('.message-content')?.appendChild(detail);
         }
+        if (Array.isArray(data.knowledge_sources) && data.knowledge_sources.length) {
+            const sources = document.createElement('div');
+            sources.className = 'knowledge-chat-sources';
+            const label = document.createElement('small');
+            label.textContent = 'Fuentes de tus documentos: ';
+            sources.appendChild(label);
+            data.knowledge_sources.forEach((source, index) => {
+                if (index) sources.append(' · ');
+                const link = document.createElement('a');
+                link.href = '/api/v1/files/' + encodeURIComponent(source.file_id) + '/download';
+                link.textContent = source.filename + ' (fragmento ' + (source.chunk_index + 1) + ')';
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                sources.appendChild(link);
+            });
+            loading.querySelector('.message-content')?.appendChild(sources);
+        }
     } catch (error) {
         loading.querySelector('p').textContent = error.status === 401
             ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
@@ -306,6 +323,27 @@ document.getElementById('knowledgeSearchForm')?.addEventListener('submit', event
     const query = String(new FormData(event.currentTarget).get('query') || '').trim();
     if (query.length >= 2) searchPrivateKnowledge(query);
 });
+
+
+async function reindexPrivateKnowledge() {
+    const feedback = document.getElementById('knowledgeIndexFeedback');
+    const button = document.getElementById('reindexKnowledge');
+    if (!button || !currentUser) return;
+    button.disabled = true;
+    if (feedback) feedback.textContent = 'Generando embeddings locales para tus documentos…';
+    try {
+        const data = await apiRequest('/api/v1/knowledge/reindex', { method: 'POST' });
+        if (feedback) feedback.textContent = data.indexed
+            ? data.indexed + ' fragmentos indexados con ' + data.model + '. El chat ya puede consultar estos documentos.'
+            : (data.message || 'No hay documentos indexables.');
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo indexar: ' + error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+document.getElementById('reindexKnowledge')?.addEventListener('click', reindexPrivateKnowledge);
 
 async function loadFiles() {
     const container = document.getElementById('myFiles');
