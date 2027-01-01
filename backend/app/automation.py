@@ -253,7 +253,7 @@ class AutomationCallback(BaseModel):
 
 
 class AutomationProgress(BaseModel):
-    stage: str = Field(min_length=1, max_length=80, pattern=r"^[\\w .:/-]{1,80}$")
+    stage: str = Field(min_length=1, max_length=80, pattern=r"^[\w .:/-]{1,80}$")
     percent: int | None = Field(default=None, ge=0, le=100)
     sequence: int = Field(ge=1, le=2_147_483_647)
     model_config = ConfigDict(extra="forbid")
