@@ -16,7 +16,8 @@ from app.auth import get_current_user, validate_csrf
 from app.config import settings
 from app.db import FileTextChunk, SessionLocal, User, UserFile
 
-router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])\nknowledge_router = APIRouter(prefix="/api/v1/knowledge", tags=["private-knowledge-base"])
+router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])
+knowledge_router = APIRouter(prefix="/api/v1/knowledge", tags=["private-knowledge-base"])
 MAX_ABSOLUTE_UPLOAD_BYTES = 100 * 1024 * 1024
 GENERATED_EXTENSIONS = {
     ".txt", ".md", ".json", ".csv", ".html", ".css", ".js", ".mjs",
