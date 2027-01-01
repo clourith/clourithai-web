@@ -233,6 +233,22 @@ def test_requirements_lock_parser_iterates_lines_lazily():
     assert [item["name"] for item in dependencies] == ["fastapi", "httpx"]
 
 
+
+def test_package_lock_parser_rejects_excessive_json_nesting():
+    import json
+    import pytest
+    from app.agents import parse_locked_dependencies
+
+    payload = {"dependencies": {}}
+    current = payload["dependencies"]
+    for index in range(120):
+        current[f"nested-{index}"] = {"version": "1.0.0", "dependencies": {}}
+        current = current[f"nested-{index}"]["dependencies"]
+
+    with pytest.raises(ValueError):
+        parse_locked_dependencies("package-lock.json", json.dumps(payload))
+
+
 def test_agent_static_source_scan_iterates_lines_lazily():
     class NoSplitlines(str):
         def splitlines(self, *args, **kwargs):
