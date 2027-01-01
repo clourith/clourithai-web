@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import ipaddress
+import json
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -17,7 +18,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db import AuthSession, IntegrationConnection, LoginAttempt, SessionLocal, User, UserApiCredential
+from app.db import AuditEvent, AuthSession, IntegrationConnection, LoginAttempt, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -245,6 +246,24 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     return {"authenticated": False}
 
 
+
+@admin_router.get("/audit-events")
+async def list_audit_events(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
+    rows = (await db.execute(
+        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(100)
+    )).scalars().all()
+    return {"events": [
+        {
+            "id": row.id, "actor_user_id": row.actor_user_id,
+            "target_user_id": row.target_user_id, "action": row.action,
+            "resource_type": row.resource_type, "resource_id": row.resource_id,
+            "details": json.loads(row.details_json or "{}"),
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    ]}
+
+
 @admin_router.get("/users")
 async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
     users = list((await db.execute(select(User).order_by(User.created_at))).scalars().all())
@@ -254,7 +273,7 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
 
 
 @admin_router.post("/users", status_code=201)
-async def create_user(payload: UserCreate, _: User = Depends(require_admin),
+async def create_user(payload: UserCreate, admin: User = Depends(require_admin),
                       db: AsyncSession = Depends(get_auth_db)):
     normalized = payload.username.casefold()
     exists = await db.scalar(select(User.id).where(User.username_normalized == normalized))
@@ -263,6 +282,11 @@ async def create_user(payload: UserCreate, _: User = Depends(require_admin),
     user = User(username=payload.username, username_normalized=normalized,
                 password_hash=password_hasher.hash(payload.password), role="user", is_active=True)
     db.add(user)
+    await db.flush()
+    db.add(AuditEvent(
+        actor_user_id=admin.id, target_user_id=user.id, action="user.created",
+        resource_type="user", resource_id=user.id, details_json=json.dumps({"role": "user"}),
+    ))
     await db.commit()
     await db.refresh(user)
     return {"id": user.id, "username": user.username, "role": user.role, "is_active": user.is_active}
@@ -281,6 +305,11 @@ async def set_user_status(user_id: str, payload: UserStatusUpdate, admin: User =
         await db.execute(update(AuthSession).where(
             AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
         ).values(revoked_at=datetime.now(timezone.utc)))
+    db.add(AuditEvent(
+        actor_user_id=admin.id, target_user_id=user.id,
+        action="user.activated" if payload.is_active else "user.disabled",
+        resource_type="user", resource_id=user.id, details_json="{}",
+    ))
     await db.commit()
     return {"id": user.id, "username": user.username, "is_active": user.is_active,
             "sessions_revoked": not payload.is_active}
@@ -305,7 +334,7 @@ async def list_model_grants(user_id: str, _: User = Depends(require_admin),
 
 
 @admin_router.put("/users/{user_id}/model-grants")
-async def set_model_grant(user_id: str, payload: ModelGrantUpdate, _: User = Depends(require_admin),
+async def set_model_grant(user_id: str, payload: ModelGrantUpdate, admin: User = Depends(require_admin),
                           db: AsyncSession = Depends(get_auth_db)):
     from app.db import ModelAccessGrant
     user = await db.get(User, user_id)
@@ -323,6 +352,15 @@ async def set_model_grant(user_id: str, payload: ModelGrantUpdate, _: User = Dep
     grant.allowed = payload.allowed
     grant.max_concurrent = payload.max_concurrent
     grant.budget_limit_micros = payload.budget_limit_micros
+    db.add(AuditEvent(
+        actor_user_id=admin.id, target_user_id=user_id, action="model_grant.updated",
+        resource_type=payload.resource_type, resource_id=payload.resource_id,
+        details_json=json.dumps({
+            "allowed": payload.allowed,
+            "max_concurrent": payload.max_concurrent,
+            "budget_limit_micros": payload.budget_limit_micros,
+        }),
+    ))
     await db.commit()
     return {"user_id": user_id, "resource_type": grant.resource_type,
             "resource_id": grant.resource_id, "allowed": grant.allowed,
