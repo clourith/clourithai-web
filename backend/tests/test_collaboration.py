@@ -47,6 +47,15 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     async def fake_installed():
         return {"qwen2.5:3b", "reviewer:7b"}
 
+    async def fake_retrieve(client, db, owner_user_id, query, limit=5):
+        assert owner_user_id == "user-a"
+        return ([{
+            "filename": "private-guide.md",
+            "chunk_index": 2,
+            "similarity": 0.91,
+            "excerpt": "La guía privada indica usar PostgreSQL con backups cifrados.",
+        }], "used")
+
     async def fake_ask(client, model, system, prompt, max_output_tokens):
         calls.append((model, prompt))
         if model == "qwen2.5:3b":
@@ -57,6 +66,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     core.app.dependency_overrides[collaboration.get_current_user] = override_user
     monkeypatch.setattr(collaboration, "validate_csrf", lambda request: None)
     monkeypatch.setattr(collaboration, "_installed_models", fake_installed)
+    monkeypatch.setattr(collaboration, "retrieve_context_for_prompt", fake_retrieve)
     monkeypatch.setattr(collaboration, "_ask_model", fake_ask)
 
     try:
@@ -74,6 +84,9 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         assert result["reply"] == "Versión revisada y corregida"
         assert [item["model"] for item in result["participants"]] == ["qwen2.5:3b", "reviewer:7b"]
         assert calls[0][0] == "qwen2.5:3b"
+        assert "La guía privada indica usar PostgreSQL" in calls[0][1]
+        assert result["knowledge_status"] == "used"
+        assert result["knowledge_sources"][0]["filename"] == "private-guide.md"
         assert calls[1][0] == "reviewer:7b"
         assert "Borrador inicial" in calls[1][1]
         assert result["resource_policy"] == "sequential_model_execution"
