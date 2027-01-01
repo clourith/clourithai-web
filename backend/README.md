@@ -92,6 +92,7 @@ Esta fase registra y compara resultados de modelos/agentes sin ejecutar automát
 
 - `POST /api/v1/learning/runs`: abre una evaluación con objetivo, tipo de tarea y ámbito.
 - `GET /api/v1/learning/runs`: lista evaluaciones.
+- `PATCH /api/v1/learning/runs/{id}`: cierra una evaluación como `completed` o `archived` solo cuando todas sus observaciones estén revisadas o rechazadas.
 - `GET /api/v1/learning/runs/{id}`: muestra el expediente y sus observaciones.
 - `POST /api/v1/learning/runs/{id}/observations`: añade la respuesta de un modelo, agente o fuente externa con referencia de procedencia.
 - `PATCH /api/v1/learning/observations/{id}`: registra revisión y puntuaciones humanas de relevancia, factualidad y utilidad (1–5).
