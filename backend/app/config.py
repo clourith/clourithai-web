@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     automation_worker_poll_seconds: float = 1.0
     file_storage_path: str = "/data/clourithai/files"
     max_upload_bytes: int = 26214400
+    max_user_storage_bytes: int = 1073741824
 
 
 settings = Settings()
