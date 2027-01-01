@@ -47,12 +47,14 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> str | Non
     now = datetime.now(timezone.utc)
     await db.execute(delete(ModelExecutionLease).where(
         ModelExecutionLease.user_id == user.id,
-        ModelExecutionLease.model == model,
+        ModelExecutionLease.grant_resource_type == grant.resource_type,
+        ModelExecutionLease.grant_resource_id == grant.resource_id,
         ModelExecutionLease.expires_at <= now,
     ))
     active = await db.scalar(select(func.count()).select_from(ModelExecutionLease).where(
         ModelExecutionLease.user_id == user.id,
-        ModelExecutionLease.model == model,
+        ModelExecutionLease.grant_resource_type == grant.resource_type,
+        ModelExecutionLease.grant_resource_id == grant.resource_id,
         ModelExecutionLease.expires_at > now,
     ))
     if int(active or 0) >= grant.max_concurrent:
@@ -68,6 +70,8 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> str | Non
         id=lease_id,
         user_id=user.id,
         model=model,
+        grant_resource_type=grant.resource_type,
+        grant_resource_id=grant.resource_id,
         expires_at=now + LEASE_TTL,
     ))
     await db.commit()
