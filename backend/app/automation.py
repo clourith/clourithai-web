@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, require_admin, validate_csrf
 from app.config import settings
-from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User, UserNotification
+from app.db import AuditEvent, AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User, UserNotification
 
 router = APIRouter(tags=["automation-center"])
 WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
@@ -321,6 +321,11 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
         scheduled_for=scheduled_for,
     )
     db.add(row)
+    db.add(AuditEvent(
+        actor_user_id=admin.id, action="automation_template.created",
+        resource_type="automation_template", resource_id=row.id,
+        details_json=json.dumps({"workflow_key": row.workflow_key, "enabled": row.enabled}),
+    ))
     try:
         await db.commit()
     except IntegrityError:
@@ -540,6 +545,11 @@ async def admin_update_template(template_id: UUID, payload: TemplateUpdate, requ
             raise HTTPException(status_code=422, detail="Template name cannot be blank")
     for key, value in changes.items():
         setattr(row, key, value)
+    db.add(AuditEvent(
+        actor_user_id=admin.id, action="automation_template.updated",
+        resource_type="automation_template", resource_id=row.id,
+        details_json=json.dumps(changes, sort_keys=True),
+    ))
     await db.commit()
     await db.refresh(row)
     return template_out(row)
@@ -585,5 +595,10 @@ async def admin_set_user_automation_grant(user_id: UUID, template_id: UUID,
         db.add(grant)
     else:
         grant.allowed = payload.allowed
+    db.add(AuditEvent(
+        actor_user_id=admin.id, target_user_id=target.id,
+        action="automation_grant.updated", resource_type="automation_template",
+        resource_id=template.id, details_json=json.dumps({"allowed": payload.allowed}),
+    ))
     await db.commit()
     return {"user_id": target.id, "template_id": template.id, "allowed": grant.allowed}
