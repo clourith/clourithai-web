@@ -102,6 +102,41 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 )
                 assert friend_login.status_code == 200
                 friend_csrf = friend_login.json()["csrf_token"]
+
+                # Model access is deny-by-default for normal accounts and can
+                # only be granted or revoked by an administrator.
+                grant_url = f"/api/v1/admin/users/{friend_id}/model-grants"
+                grant_payload = {
+                    "resource_type": "model",
+                    "resource_id": "qwen2.5:3b",
+                    "allowed": True,
+                    "max_concurrent": 1,
+                    "budget_limit_micros": None,
+                }
+                granted = client.put(
+                    grant_url, headers={"X-CSRF-Token": csrf}, json=grant_payload,
+                )
+                assert granted.status_code == 200, granted.text
+                listed_grants = client.get(grant_url)
+                assert listed_grants.status_code == 200
+                assert any(
+                    item["resource_id"] == "qwen2.5:3b" and item["allowed"] is True
+                    for item in listed_grants.json()["grants"]
+                )
+                friend_cannot_manage_grants = friend_client.get(grant_url)
+                assert friend_cannot_manage_grants.status_code == 403
+                revoked = client.put(
+                    grant_url,
+                    headers={"X-CSRF-Token": csrf},
+                    json={**grant_payload, "allowed": False},
+                )
+                assert revoked.status_code == 200, revoked.text
+                after_revoke = client.get(grant_url)
+                assert after_revoke.status_code == 200
+                assert any(
+                    item["resource_id"] == "qwen2.5:3b" and item["allowed"] is False
+                    for item in after_revoke.json()["grants"]
+                )
                 friend_memory = friend_client.post(
                     "/api/v1/memories",
                     headers={"X-CSRF-Token": friend_csrf},
