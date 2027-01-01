@@ -441,6 +441,14 @@ async def add_my_credential(payload: ApiCredentialCreate, request: Request,
         row.key_version = "v1"
         row.masked_suffix = payload.api_key[-4:]
         row.is_active = True
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="credential.created",
+        resource_type="provider_credential",
+        resource_id=row.id,
+        details_json=json.dumps({"provider": row.provider, "label": row.label}),
+    ))
     try:
         await db.commit()
     except IntegrityError:
@@ -467,4 +475,12 @@ async def revoke_my_credential(credential_id: str, request: Request,
         IntegrationConnection.credential_id == row.id,
         IntegrationConnection.owner_user_id == user.id,
     ).values(status="revoked"))
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="credential.revoked",
+        resource_type="provider_credential",
+        resource_id=row.id,
+        details_json=json.dumps({"provider": row.provider, "label": row.label}),
+    ))
     await db.commit()
