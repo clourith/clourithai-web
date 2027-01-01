@@ -79,6 +79,21 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "coolify_diagnose_deployment",
+            "description": "Consulta el detalle de un despliegue existente de Coolify a partir de su UUID exacto. Solo metadatos disponibles; no accede a logs ni cambia su estado.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "deployment_uuid": {"type": "string", "minLength": 1, "maxLength": 128}
+                },
+                "required": ["deployment_uuid"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 _TOOL_RESOURCES = {
@@ -114,6 +129,34 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
             "returned": min(len(items), limit),
             "truncated": len(items) > limit,
             "read_only": True,
+        }
+
+    if name == "coolify_diagnose_deployment":
+        if (
+            not isinstance(arguments, dict)
+            or set(arguments) != {"deployment_uuid"}
+            or not isinstance(arguments["deployment_uuid"], str)
+            or not arguments["deployment_uuid"].strip()
+            or len(arguments["deployment_uuid"]) > 128
+        ):
+            raise HTTPException(status_code=422, detail="A valid deployment_uuid is required")
+        deployment_uuid = arguments["deployment_uuid"].strip()
+        deployments = await _coolify_get("deployments")
+        matches = [item for item in deployments if item.get("deployment_uuid") == deployment_uuid]
+        if not matches:
+            raise HTTPException(status_code=404, detail="Deployment was not found in the connected Coolify account")
+        deployment = matches[0]
+        safe_fields = (
+            "deployment_uuid", "application_name", "application_uuid", "service_name",
+            "service_uuid", "status", "created_at", "updated_at", "commit",
+            "commit_message", "started_at", "finished_at",
+        )
+        return {
+            "read_only": True,
+            "deployment": {key: deployment[key] for key in safe_fields if deployment.get(key) is not None},
+            "diagnostic_scope": "deployment_metadata_only",
+            "logs_available": False,
+            "actions_available": False,
         }
 
     if name == "coolify_infrastructure_overview":

@@ -9,7 +9,7 @@ from app import coolify_agent_tools
 
 def test_only_admin_receives_coolify_tools():
     assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="user")) == []
-    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 6
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 7
 
 
 def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
@@ -327,5 +327,58 @@ def test_coolify_infrastructure_overview_rejects_arguments(monkeypatch):
                 SimpleNamespace(role="admin"),
             )
         assert exc.value.status_code == 422
+
+    asyncio.run(run())
+
+
+def test_deployment_diagnostic_returns_only_safe_metadata(monkeypatch):
+    async def fake_get(resource):
+        assert resource == "deployments"
+        return [
+            {
+                "deployment_uuid": "dep-1", "application_uuid": "app-1",
+                "application_name": "staging", "status": "failed",
+                "commit": "abc123", "commit_message": "test deployment",
+                "started_at": "2027-01-01T10:00:00Z",
+                "finished_at": "2027-01-01T10:01:00Z",
+                "logs": "must not be returned",
+            },
+            {"deployment_uuid": "dep-2", "status": "finished"},
+        ]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_diagnose_deployment",
+        {"deployment_uuid": "dep-1"},
+        SimpleNamespace(role="admin"),
+    ))
+    assert result["deployment"]["deployment_uuid"] == "dep-1"
+    assert result["deployment"]["status"] == "failed"
+    assert result["deployment"]["application_name"] == "staging"
+    assert "logs" not in result["deployment"]
+    assert result["logs_available"] is False
+    assert result["actions_available"] is False
+    assert result["diagnostic_scope"] == "deployment_metadata_only"
+
+
+def test_deployment_diagnostic_rejects_missing_and_invalid_ids(monkeypatch):
+    async def fake_get(resource):
+        return []
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+
+    async def run():
+        with pytest.raises(HTTPException) as missing:
+            await coolify_agent_tools.execute_tool(
+                "coolify_diagnose_deployment", {"deployment_uuid": "missing"},
+                SimpleNamespace(role="admin"),
+            )
+        assert missing.value.status_code == 404
+        with pytest.raises(HTTPException) as invalid:
+            await coolify_agent_tools.execute_tool(
+                "coolify_diagnose_deployment", {"deployment_uuid": " ", "extra": 1},
+                SimpleNamespace(role="admin"),
+            )
+        assert invalid.value.status_code == 422
 
     asyncio.run(run())
