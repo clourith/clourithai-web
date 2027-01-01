@@ -179,6 +179,28 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
 
 
 
+def test_conversation_context_is_bounded_and_keeps_recent_messages():
+    history = [
+        {"role": "user", "content": "old-" + "x" * 12000},
+        {"role": "assistant", "content": "middle-" + "y" * 12000},
+        {"role": "user", "content": "recent request"},
+    ]
+    context = collaboration._bounded_conversation_context(history, max_chars=500)
+    assert len(context) <= 500
+    assert context.startswith("[Se ha omitido parte del historial anterior")
+    assert "recent request" in context
+
+
+def test_conversation_context_ignores_invalid_history_entries():
+    history = [
+        {"role": "system", "content": "must not be included"},
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": None},
+        {"role": "assistant", "content": "world"},
+    ]
+    assert collaboration._bounded_conversation_context(history) == "Usuario: hello\\nClourithAI: world"
+
+
 def test_explicit_model_denial_overrides_wildcard_grant():
     assert collaboration._is_allowed("model-a", {"*", "!deny:model-a"}) is False
     assert collaboration._is_allowed("model-b", {"*", "!deny:model-a"}) is True
