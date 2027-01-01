@@ -171,6 +171,67 @@ function getSessionId(userId) {
     return id;
 }
 
+async function loadConversationHistory() {
+    const container = document.getElementById('conversationHistory');
+    if (!container || !currentUser) return;
+    try {
+        const data = await apiRequest('/api/v1/conversations?limit=40');
+        container.replaceChildren();
+        const conversations = data.conversations || [];
+        if (!conversations.length) {
+            const empty = document.createElement('p');
+            empty.className = 'history-empty';
+            empty.textContent = 'Tus conversaciones aparecerán aquí.';
+            container.appendChild(empty);
+            return;
+        }
+        conversations.forEach(conversation => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'history-item' + (conversation.id === sessionId ? ' active' : '');
+            button.dataset.conversationId = conversation.id;
+            button.textContent = conversation.title || 'Nueva conversación';
+            button.title = conversation.preview || button.textContent;
+            button.addEventListener('click', () => loadConversation(conversation.id));
+            container.appendChild(button);
+        });
+    } catch (error) {
+        console.error('No se pudo cargar el historial privado:', error);
+        container.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'history-empty';
+        empty.textContent = 'No se pudo cargar el historial.';
+        container.appendChild(empty);
+        if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+    }
+}
+
+async function loadConversation(conversationId) {
+    if (!currentUser || sending || !conversationId) return;
+    try {
+        const data = await apiRequest('/api/v1/conversations/' + encodeURIComponent(conversationId) + '/messages?limit=200');
+        sessionId = conversationId;
+        sessionStorage.setItem(SESSION_STORAGE_PREFIX + currentUser.id, sessionId);
+        chatBody.replaceChildren();
+        const messages = data.messages || [];
+        if (!messages.length) {
+            addMessage('Esta conversación todavía no tiene mensajes.', 'assistant');
+        } else {
+            messages.forEach(item => {
+                if (item.role === 'user' || item.role === 'assistant') addMessage(item.content, item.role);
+            });
+        }
+        document.querySelectorAll('#conversationHistory .history-item').forEach(button => {
+            button.classList.toggle('active', button.dataset.conversationId === sessionId);
+        });
+        chatInput.focus();
+    } catch (error) {
+        console.error('No se pudo abrir la conversación:', error);
+        if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+        else alert('No se pudo abrir esta conversación: ' + error.message);
+    }
+}
+
 function showLogin(message = '') {
     currentUser = null;
     csrfToken = '';
@@ -197,6 +258,7 @@ function showApp(user, token) {
     document.getElementById('topAvatar').textContent = initial;
     chatInput.focus();
     loadCollaborationModels();
+    loadConversationHistory().then(() => loadConversation(sessionId));
 }
 
 async function parseResponse(response) {
@@ -415,6 +477,7 @@ async function sendMessage(message) {
             });
             loading.querySelector('.message-content')?.appendChild(sources);
         }
+        await loadConversationHistory();
     } catch (error) {
         loading.querySelector('p').textContent = error.status === 401
             ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
@@ -1383,6 +1446,7 @@ document.getElementById('newChat').addEventListener('click', () => {
     sessionStorage.setItem(SESSION_STORAGE_PREFIX + currentUser.id, sessionId);
     chatBody.innerHTML = '';
     addMessage('Conversación nueva. ¿En qué puedo ayudarte?', 'assistant');
+    loadConversationHistory();
     chatInput.focus();
 });
 
