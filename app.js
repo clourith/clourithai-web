@@ -1388,11 +1388,12 @@ async function loadCalendar() {
     const endInput = document.getElementById('calendarEnd');
     const container = document.getElementById('calendarEvents');
     if (!startInput || !endInput || !container) return;
-    if (!startInput.value) startInput.value = new Date().toISOString().slice(0, 10);
+    const localDate = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if (!startInput.value) startInput.value = localDate(new Date());
     if (!endInput.value) {
         const end = new Date();
         end.setDate(end.getDate() + 30);
-        endInput.value = end.toISOString().slice(0, 10);
+        endInput.value = localDate(end);
     }
     if (endInput.value < startInput.value) {
         addEmptyState(container, 'La fecha final debe ser posterior a la inicial.');
