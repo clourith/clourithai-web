@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+import httpx
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user, validate_csrf
+from app.config import settings
+from app.db import IntegrationConnection, ModelAccessGrant, SessionLocal, User, UserApiCredential
+
+router = APIRouter(prefix="/api/v1/integrations", tags=["integration-hub"])
+GITHUB_API = "https://api.github.com"
+GITHUB_HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "ClourithAI-IntegrationHub/0.1",
+}
+
+
+class GitHubConnectRequest(BaseModel):
+    credential_id: UUID
+    label: str = Field(min_length=1, max_length=120)
+
+
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
+
+def _encryption_key() -> bytes:
+    encoded = settings.credentials_encryption_key.strip()
+    try:
+        key = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Credential encryption is not configured")
+    if len(key) != 32:
+        raise HTTPException(status_code=503, detail="Credential encryption is not configured")
+    return key
+
+
+def decrypt_user_credential(row: UserApiCredential, user_id: str) -> str:
+    if not row.is_active:
+        raise HTTPException(status_code=409, detail="The linked credential has been revoked")
+    try:
+        key = _encryption_key()
+        nonce = base64.urlsafe_b64decode(row.nonce)
+        ciphertext = base64.urlsafe_b64decode(row.encrypted_secret)
+        raw = AESGCM(key).decrypt(nonce, ciphertext, f"{user_id}:{row.provider}".encode("utf-8"))
+        return raw.decode("utf-8")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Credential could not be decrypted; check the encryption key")
+
+
+async def github_request(token: str, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
+    # The origin is a fixed constant and endpoints are fixed literals below: no user-controlled URL,
+    # redirect target, hostname, or arbitrary path is accepted (SSRF protection).
+    if endpoint not in {"/user", "/user/repos"}:
+        raise HTTPException(status_code=400, detail="Unsupported GitHub endpoint")
+    headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+            response = await client.get(f"{GITHUB_API}{endpoint}", headers=headers, params=params)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
+    if response.status_code == 401:
+        raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+    if response.status_code == 403:
+        raise HTTPException(status_code=429, detail="GitHub denied the request or rate limit was reached")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
+    try:
+        return response.json(), response.headers
+    except ValueError:
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+
+
+async def require_provider_access(db: AsyncSession, user: User, provider: str) -> None:
+    if user.role == "admin":
+        return
+    grant = (await db.execute(select(ModelAccessGrant.id).where(
+        ModelAccessGrant.user_id == user.id,
+        ModelAccessGrant.resource_type == "provider",
+        ModelAccessGrant.resource_id == provider,
+        ModelAccessGrant.allowed.is_(True),
+    ))).scalar_one_or_none()
+    if grant is None:
+        raise HTTPException(status_code=403, detail=f"The administrator has not enabled {provider} for this account")
+
+
+async def owned_connection(db: AsyncSession, user: User, connection_id: str) -> tuple[IntegrationConnection, UserApiCredential]:
+    row = (await db.execute(select(IntegrationConnection).where(
+        IntegrationConnection.id == connection_id,
+        IntegrationConnection.owner_user_id == user.id,
+        IntegrationConnection.status == "active",
+        IntegrationConnection.provider == "github",
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Integration connection not found")
+    await require_provider_access(db, user, row.provider)
+    credential = (await db.execute(select(UserApiCredential).where(
+        UserApiCredential.id == row.credential_id,
+        UserApiCredential.user_id == user.id,
+        UserApiCredential.provider == row.provider,
+        UserApiCredential.is_active.is_(True),
+    ))).scalar_one_or_none()
+    if credential is None:
+        raise HTTPException(status_code=409, detail="The integration credential is unavailable or revoked")
+    return row, credential
+
+
+@router.get("/providers")
+async def list_supported_providers():
+    return {"providers": [
+        {"id": "github", "name": "GitHub", "connection_type": "personal_token",
+         "capabilities": ["account.read", "repositories.list"],
+         "write_enabled": False, "status": "available_read_only",
+         "credential_setup": "Create a personal access token with the minimum read-only repository metadata permissions needed."},
+        {"id": "gitlab", "name": "GitLab", "connection_type": "planned", "status": "planned"},
+        {"id": "n8n", "name": "n8n", "connection_type": "server_managed", "status": "planned"},
+        {"id": "mcp", "name": "MCP servers", "connection_type": "isolated_server", "status": "planned"},
+    ]}
+
+
+@router.get("/connections")
+async def list_my_connections(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = list((await db.execute(select(IntegrationConnection).where(
+        IntegrationConnection.owner_user_id == user.id
+    ).order_by(IntegrationConnection.created_at.desc()))).scalars().all())
+    return {"connections": [
+        {"id": row.id, "provider": row.provider, "label": row.label,
+         "external_username": row.external_username, "status": row.status,
+         "scopes": json.loads(row.scopes_json or "[]"),
+         "last_verified_at": row.last_verified_at.isoformat() if row.last_verified_at else None,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]}
+
+
+@router.post("/github/connect", status_code=201)
+async def connect_github(payload: GitHubConnectRequest, request: Request,
+                         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    validate_csrf(request)
+    await require_provider_access(db, user, "github")
+    credential = (await db.execute(select(UserApiCredential).where(
+        UserApiCredential.id == str(payload.credential_id),
+        UserApiCredential.user_id == user.id,
+        UserApiCredential.provider == "github",
+        UserApiCredential.is_active.is_(True),
+    ))).scalar_one_or_none()
+    if credential is None:
+        raise HTTPException(status_code=404, detail="Your active GitHub credential was not found")
+    token = decrypt_user_credential(credential, user.id)
+    profile, headers = await github_request(token, "/user")
+    if not isinstance(profile, dict) or not profile.get("id") or not profile.get("login"):
+        raise HTTPException(status_code=502, detail="GitHub account response is incomplete")
+    account_id = str(profile["id"])
+    row = (await db.execute(select(IntegrationConnection).where(
+        IntegrationConnection.owner_user_id == user.id,
+        IntegrationConnection.provider == "github",
+        IntegrationConnection.external_account_id == account_id,
+    ))).scalar_one_or_none()
+    scopes = sorted(scope.strip() for scope in headers.get("x-oauth-scopes", "").split(",") if scope.strip())
+    now = datetime.now(timezone.utc)
+    if row is None:
+        row = IntegrationConnection(
+            owner_user_id=user.id, credential_id=credential.id, provider="github",
+            label=payload.label.strip(), external_account_id=account_id,
+            external_username=str(profile["login"]), scopes_json=json.dumps(scopes),
+            status="active", last_verified_at=now,
+        )
+        db.add(row)
+    else:
+        row.credential_id = credential.id
+        row.label = payload.label.strip()
+        row.external_username = str(profile["login"])
+        row.scopes_json = json.dumps(scopes)
+        row.status = "active"
+        row.last_verified_at = now
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "provider": row.provider, "label": row.label,
+            "external_username": row.external_username, "status": row.status,
+            "scopes": scopes, "write_enabled": False}
+
+
+@router.get("/{connection_id}/github/repos")
+async def list_github_repositories(
+    connection_id: UUID,
+    page: int = Query(default=1, ge=1, le=20),
+    per_page: int = Query(default=30, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    connection, credential = await owned_connection(db, user, str(connection_id))
+    token = decrypt_user_credential(credential, user.id)
+    payload, _ = await github_request(token, "/user/repos", {
+        "visibility": "all",
+        "affiliation": "owner,collaborator,organization",
+        "sort": "updated",
+        "direction": "desc",
+        "per_page": per_page,
+        "page": page,
+    })
+    if not isinstance(payload, list):
+        raise HTTPException(status_code=502, detail="GitHub repository response is invalid")
+    repositories = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        repositories.append({
+            "id": item.get("id"),
+            "full_name": item.get("full_name"),
+            "name": item.get("name"),
+            "description": item.get("description"),
+            "url": item.get("html_url"),
+            "private": bool(item.get("private")),
+            "visibility": item.get("visibility"),
+            "default_branch": item.get("default_branch"),
+            "updated_at": item.get("updated_at"),
+            "archived": bool(item.get("archived")),
+            "fork": bool(item.get("fork")),
+            "permissions": item.get("permissions") if isinstance(item.get("permissions"), dict) else None,
+        })
+    connection.last_verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"connection_id": connection.id, "account": connection.external_username,
+            "page": page, "per_page": per_page, "repositories": repositories,
+            "write_enabled": False}
+
+
+@router.delete("/connections/{connection_id}", status_code=204)
+async def disconnect_integration(connection_id: UUID, request: Request,
+                                 user: User = Depends(get_current_user),
+                                 db: AsyncSession = Depends(get_db)):
+    validate_csrf(request)
+    row = (await db.execute(select(IntegrationConnection).where(
+        IntegrationConnection.id == str(connection_id),
+        IntegrationConnection.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Integration connection not found")
+    row.status = "revoked"
+    await db.commit()
