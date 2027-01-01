@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, Memory, Message, make_database
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, make_database
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
@@ -245,6 +246,124 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     return ChatResponse(reply=reply, sessionId=session_id, model=model)
 
 
+
+class LearningRunCreate(BaseModel):
+    objective: str = Field(min_length=1, max_length=12000)
+    task_type: str = Field(default="general", min_length=1, max_length=80)
+    scope: MemoryScope = "global"
+    scope_id: str | None = Field(default=None, max_length=200)
+
+
+class LearningObservationCreate(BaseModel):
+    source_type: str = Field(min_length=1, max_length=40)
+    source_ref: str = Field(min_length=1, max_length=500)
+    model: str | None = Field(default=None, max_length=200)
+    content: str = Field(min_length=1, max_length=30000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LearningReview(BaseModel):
+    review_status: Literal["reviewed", "rejected"]
+    relevance_score: int | None = Field(default=None, ge=1, le=5)
+    factuality_score: int | None = Field(default=None, ge=1, le=5)
+    usefulness_score: int | None = Field(default=None, ge=1, le=5)
+    review_notes: str | None = Field(default=None, max_length=5000)
+
+    @model_validator(mode="after")
+    def require_scores_for_reviewed(self):
+        if self.review_status == "reviewed" and any(
+            value is None for value in (self.relevance_score, self.factuality_score, self.usefulness_score)
+        ):
+            raise ValueError("A reviewed observation requires all three scores")
+        return self
+
+
+class LearningCandidateCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=12000)
+    category: str = Field(default="learned_knowledge", min_length=1, max_length=80)
+    importance: int = Field(default=3, ge=1, le=5)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    observation_ids: list[UUID] = Field(min_length=1, max_length=20)
+
+
+class LearningObservationResponse(BaseModel):
+    id: str
+    run_id: str
+    source_type: str
+    source_ref: str
+    model: str | None
+    content: str
+    metadata: dict[str, Any]
+    review_status: str
+    relevance_score: int | None
+    factuality_score: int | None
+    usefulness_score: int | None
+    review_notes: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+
+
+class LearningRunResponse(BaseModel):
+    id: str
+    objective: str
+    task_type: str
+    scope: str
+    scope_id: str | None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    observation_count: int
+    distinct_sources: int
+
+
+class LearningRunDetail(LearningRunResponse):
+    observations: list[LearningObservationResponse]
+
+
+def observation_to_response(item: LearningObservation) -> dict[str, Any]:
+    try:
+        metadata = json.loads(item.metadata_json or "{}")
+        if not isinstance(metadata, dict):
+            metadata = {}
+    except (TypeError, ValueError):
+        metadata = {}
+    return {
+        "id": item.id,
+        "run_id": item.run_id,
+        "source_type": item.source_type,
+        "source_ref": item.source_ref,
+        "model": item.model,
+        "content": item.content,
+        "metadata": metadata,
+        "review_status": item.review_status,
+        "relevance_score": item.relevance_score,
+        "factuality_score": item.factuality_score,
+        "usefulness_score": item.usefulness_score,
+        "review_notes": item.review_notes,
+        "created_at": item.created_at,
+        "reviewed_at": item.reviewed_at,
+    }
+
+
+async def learning_run_summary(db: AsyncSession, run: LearningRun) -> dict[str, Any]:
+    observations = list((await db.execute(
+        select(LearningObservation).where(LearningObservation.run_id == run.id)
+    )).scalars().all())
+    sources = {item.source_ref for item in observations}
+    return {
+        "id": run.id,
+        "objective": run.objective,
+        "task_type": run.task_type,
+        "scope": run.scope,
+        "scope_id": run.scope_id,
+        "status": run.status,
+        "created_at": run.created_at,
+        "updated_at": run.updated_at,
+        "observation_count": len(observations),
+        "distinct_sources": len(sources),
+    }
+
+
 def validate_scope(scope: str, scope_id: str | None) -> None:
     if scope in {"project", "session"} and not scope_id:
         raise HTTPException(status_code=422, detail=f"scope_id is required for {scope} memories")
@@ -328,3 +447,132 @@ async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> 
         raise HTTPException(status_code=404, detail="Memory not found")
     await db.delete(memory)
     await db.commit()
+
+
+@app.post("/api/v1/learning/runs", response_model=LearningRunResponse, status_code=201,
+          dependencies=[Depends(require_api_token)])
+async def create_learning_run(payload: LearningRunCreate, db: AsyncSession = Depends(get_db)):
+    validate_scope(payload.scope, payload.scope_id)
+    run = LearningRun(**payload.model_dump(), status="collecting")
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    return await learning_run_summary(db, run)
+
+
+@app.get("/api/v1/learning/runs", response_model=list[LearningRunResponse],
+         dependencies=[Depends(require_api_token)])
+async def list_learning_runs(
+    status_filter: Literal["collecting", "review", "completed", "archived"] | None = Query(default=None, alias="status"),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(LearningRun)
+    if status_filter:
+        stmt = stmt.where(LearningRun.status == status_filter)
+    stmt = stmt.order_by(LearningRun.updated_at.desc()).limit(limit)
+    runs = list((await db.execute(stmt)).scalars().all())
+    return [await learning_run_summary(db, run) for run in runs]
+
+
+@app.get("/api/v1/learning/runs/{run_id}", response_model=LearningRunDetail,
+         dependencies=[Depends(require_api_token)])
+async def get_learning_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
+    run = await db.get(LearningRun, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Learning run not found")
+    summary = await learning_run_summary(db, run)
+    observations = list((await db.execute(
+        select(LearningObservation)
+        .where(LearningObservation.run_id == run.id)
+        .order_by(LearningObservation.created_at, LearningObservation.id)
+    )).scalars().all())
+    return {**summary, "observations": [observation_to_response(item) for item in observations]}
+
+
+@app.post("/api/v1/learning/runs/{run_id}/observations",
+          response_model=LearningObservationResponse, status_code=201,
+          dependencies=[Depends(require_api_token)])
+async def add_learning_observation(
+    run_id: UUID, payload: LearningObservationCreate, db: AsyncSession = Depends(get_db)
+):
+    run = await db.get(LearningRun, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Learning run not found")
+    if run.status in {"completed", "archived"}:
+        raise HTTPException(status_code=409, detail="This learning run is closed")
+    if payload.source_type.lower() in {"model", "agent"} and not payload.model:
+        raise HTTPException(status_code=422, detail="Model or agent observations must identify the model")
+    observation = LearningObservation(
+        run_id=run.id,
+        source_type=payload.source_type,
+        source_ref=payload.source_ref,
+        model=payload.model,
+        content=payload.content,
+        metadata_json=json.dumps(payload.metadata, ensure_ascii=False),
+    )
+    db.add(observation)
+    run.status = "review"
+    await db.commit()
+    await db.refresh(observation)
+    return observation_to_response(observation)
+
+
+@app.patch("/api/v1/learning/observations/{observation_id}",
+           response_model=LearningObservationResponse,
+           dependencies=[Depends(require_api_token)])
+async def review_learning_observation(
+    observation_id: UUID, payload: LearningReview, db: AsyncSession = Depends(get_db)
+):
+    observation = await db.get(LearningObservation, str(observation_id))
+    if observation is None:
+        raise HTTPException(status_code=404, detail="Learning observation not found")
+    observation.review_status = payload.review_status
+    observation.relevance_score = payload.relevance_score
+    observation.factuality_score = payload.factuality_score
+    observation.usefulness_score = payload.usefulness_score
+    observation.review_notes = payload.review_notes
+    observation.reviewed_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(observation)
+    return observation_to_response(observation)
+
+
+@app.post("/api/v1/learning/runs/{run_id}/candidates",
+          response_model=MemoryResponse, status_code=201,
+          dependencies=[Depends(require_api_token)])
+async def create_learning_candidate(
+    run_id: UUID, payload: LearningCandidateCreate, db: AsyncSession = Depends(get_db)
+):
+    run = await db.get(LearningRun, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Learning run not found")
+    ids = [str(item) for item in payload.observation_ids]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="Duplicate observation IDs are not allowed")
+    observations = list((await db.execute(
+        select(LearningObservation).where(
+            LearningObservation.run_id == run.id,
+            LearningObservation.id.in_(ids),
+        )
+    )).scalars().all())
+    if len(observations) != len(ids):
+        raise HTTPException(status_code=422, detail="Every evidence observation must belong to this learning run")
+    if any(item.review_status != "reviewed" for item in observations):
+        raise HTTPException(status_code=409, detail="All evidence observations must be reviewed before creating a candidate")
+    evidence_ref = "learning-run:" + run.id + ";observations:" + ",".join(ids)
+    memory = Memory(
+        content=payload.content,
+        scope=run.scope,
+        scope_id=run.scope_id,
+        category=payload.category,
+        importance=payload.importance,
+        confidence=payload.confidence,
+        status="candidate",
+        source_type="learning_pipeline",
+        source_ref=evidence_ref,
+    )
+    db.add(memory)
+    await db.commit()
+    await db.refresh(memory)
+    return memory
