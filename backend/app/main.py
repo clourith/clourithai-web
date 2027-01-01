@@ -102,6 +102,18 @@ async def readyz() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="A required dependency is not reachable")
 
 
+@app.get("/api/v1/models", dependencies=[Depends(require_api_token)])
+async def list_models() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+            response.raise_for_status()
+            payload = response.json()
+        return {"models": payload.get("models", [])}
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not retrieve local model inventory")
+
+
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
 async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depends(get_db)) -> ChatResponse:
     session_id = str(payload.session_id) if payload.session_id else None
