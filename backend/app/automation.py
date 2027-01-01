@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, require_admin, validate_csrf
 from app.config import settings
-from app.db import AutomationRun, AutomationTemplate, SessionLocal, User
+from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, User
 
 router = APIRouter(tags=["automation-center"])
 WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
@@ -51,6 +51,11 @@ class TemplateUpdate(BaseModel):
 
 class RunCreate(BaseModel):
     input: dict = Field(default_factory=dict)
+    model_config = ConfigDict(extra="forbid")
+
+
+class AutomationGrantUpdate(BaseModel):
+    allowed: bool
     model_config = ConfigDict(extra="forbid")
 
 
@@ -144,9 +149,13 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
 @router.get("/api/v1/automations/templates")
 async def list_available_templates(user: User = Depends(get_current_user),
                                    db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(AutomationTemplate).where(
-        AutomationTemplate.enabled.is_(True)
-    ).order_by(AutomationTemplate.name))).scalars().all()
+    query = select(AutomationTemplate).where(AutomationTemplate.enabled.is_(True))
+    if user.role != "admin":
+        query = query.join(AutomationAccessGrant, AutomationAccessGrant.template_id == AutomationTemplate.id).where(
+            AutomationAccessGrant.user_id == user.id,
+            AutomationAccessGrant.allowed.is_(True),
+        )
+    rows = (await db.execute(query.order_by(AutomationTemplate.name))).scalars().all()
     return {"templates": [template_out(row) for row in rows]}
 
 
@@ -179,6 +188,14 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
     ))).scalar_one_or_none()
     if template is None:
         raise HTTPException(status_code=404, detail="Automation template not found or disabled")
+    if user.role != "admin":
+        grant = (await db.execute(select(AutomationAccessGrant).where(
+            AutomationAccessGrant.user_id == user.id,
+            AutomationAccessGrant.template_id == template.id,
+            AutomationAccessGrant.allowed.is_(True),
+        ))).scalar_one_or_none()
+        if grant is None:
+            raise HTTPException(status_code=403, detail="This automation has not been enabled for your account")
 
     existing = (await db.execute(select(AutomationRun).where(
         AutomationRun.user_id == user.id,
@@ -313,3 +330,47 @@ async def admin_update_template(template_id: UUID, payload: TemplateUpdate, requ
     await db.commit()
     await db.refresh(row)
     return template_out(row)
+
+
+@router.get("/api/v1/admin/users/{user_id}/automation-grants")
+async def admin_list_user_automation_grants(user_id: UUID,
+                                            admin: User = Depends(require_admin),
+                                            db: AsyncSession = Depends(get_db)):
+    target = await db.get(User, str(user_id))
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    rows = (await db.execute(
+        select(AutomationAccessGrant, AutomationTemplate)
+        .join(AutomationTemplate, AutomationTemplate.id == AutomationAccessGrant.template_id)
+        .where(AutomationAccessGrant.user_id == target.id)
+        .order_by(AutomationTemplate.name)
+    )).all()
+    return {"user_id": target.id, "grants": [
+        {"template_id": grant.template_id, "workflow_key": template.workflow_key,
+         "name": template.name, "allowed": grant.allowed}
+        for grant, template in rows
+    ]}
+
+
+@router.put("/api/v1/admin/users/{user_id}/automation-grants/{template_id}")
+async def admin_set_user_automation_grant(user_id: UUID, template_id: UUID,
+                                          payload: AutomationGrantUpdate, request: Request,
+                                          admin: User = Depends(require_admin),
+                                          db: AsyncSession = Depends(get_db)):
+    validate_csrf(request)
+    target = await db.get(User, str(user_id))
+    template = await db.get(AutomationTemplate, str(template_id))
+    if target is None or template is None:
+        raise HTTPException(status_code=404, detail="User or automation template not found")
+    grant = (await db.execute(select(AutomationAccessGrant).where(
+        AutomationAccessGrant.user_id == target.id,
+        AutomationAccessGrant.template_id == template.id,
+    ))).scalar_one_or_none()
+    if grant is None:
+        grant = AutomationAccessGrant(user_id=target.id, template_id=template.id,
+                                      allowed=payload.allowed)
+        db.add(grant)
+    else:
+        grant.allowed = payload.allowed
+    await db.commit()
+    return {"user_id": target.id, "template_id": template.id, "allowed": grant.allowed}
