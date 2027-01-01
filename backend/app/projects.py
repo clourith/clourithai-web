@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -10,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
-from app.db import Project, ProjectEvent, SessionLocal, Task, User
+from app.db import Project, ProjectEvent, ProjectWorkspaceFile, SessionLocal, Task, User
 
 router = APIRouter(prefix="/api/v1", tags=["projects-and-tasks"])
 
@@ -58,6 +60,46 @@ class ProjectUpdate(BaseModel):
             if not value:
                 raise ValueError("Project name cannot be blank")
         return value
+
+
+class WorkspaceFileCreate(BaseModel):
+    relative_path: str = Field(min_length=1, max_length=500)
+    content: str = Field(max_length=524288)
+
+
+class WorkspaceFileUpdate(BaseModel):
+    content: str = Field(max_length=524288)
+    expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    model_config = ConfigDict(extra="forbid")
+
+
+def safe_workspace_path(value: str) -> str:
+    path = value.strip()
+    if not path or path.startswith("/") or "\\\\" in path or any(ord(ch) < 32 for ch in path):
+        raise HTTPException(status_code=422, detail="Invalid workspace path")
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} or part.startswith(".git") for part in parts):
+        raise HTTPException(status_code=422, detail="Invalid workspace path")
+    if any(part.lower() in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"} or
+           part.lower().endswith((".pem", ".key", ".p12", ".pfx")) for part in parts):
+        raise HTTPException(status_code=422, detail="Secret or private-key files are not allowed in the workspace")
+    if not re.fullmatch(r"[A-Za-z0-9._@+ -]+(?:/[A-Za-z0-9._@+ -]+)*", path):
+        raise HTTPException(status_code=422, detail="Workspace path contains unsupported characters")
+    return path
+
+
+def workspace_file_out(item: ProjectWorkspaceFile, include_content: bool = False) -> dict:
+    result = {
+        "id": item.id,
+        "project_id": item.project_id,
+        "relative_path": item.relative_path,
+        "size_bytes": item.size_bytes,
+        "sha256": item.sha256,
+        "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+    }
+    if include_content:
+        result["content"] = item.content
+    return result
 
 
 class TaskCreate(BaseModel):
@@ -347,3 +389,154 @@ async def archive_task(task_id: UUID, request: Request,
     await add_event(db, project, user, "task.cancelled", {"task_id": item.id})
     await db.commit()
     return {"cancelled": True, "id": item.id}
+
+
+WORKSPACE_FILE_MAX_BYTES = 512 * 1024
+WORKSPACE_TOTAL_MAX_BYTES = 10 * 1024 * 1024
+WORKSPACE_MAX_FILES = 500
+
+
+@router.get("/projects/{project_id}/workspace/files")
+async def list_workspace_files(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await owned_project(db, str(project_id), user.id)
+    rows = (await db.execute(
+        select(ProjectWorkspaceFile).where(
+            ProjectWorkspaceFile.project_id == project.id,
+            ProjectWorkspaceFile.owner_user_id == user.id,
+        ).order_by(ProjectWorkspaceFile.relative_path)
+    )).scalars().all()
+    return {"files": [workspace_file_out(item) for item in rows],
+            "file_count": len(rows),
+            "total_bytes": sum(item.size_bytes for item in rows),
+            "execution_enabled": False}
+
+
+@router.post("/projects/{project_id}/workspace/files", status_code=201)
+async def create_workspace_file(
+    project_id: UUID,
+    payload: WorkspaceFileCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _write_guard(request)
+    project = await owned_project(db, str(project_id), user.id)
+    if project.status == "archived":
+        raise HTTPException(status_code=409, detail="Cannot edit an archived project")
+    relative_path = safe_workspace_path(payload.relative_path)
+    encoded = payload.content.encode("utf-8")
+    if b"\\x00" in encoded:
+        raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
+    size = len(encoded)
+    if size > WORKSPACE_FILE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Workspace files are limited to 512 KiB")
+    rows = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ).with_for_update())).scalars().all()
+    if any(item.relative_path == relative_path for item in rows):
+        raise HTTPException(status_code=409, detail="Workspace file already exists")
+    if len(rows) >= WORKSPACE_MAX_FILES or sum(item.size_bytes for item in rows) + size > WORKSPACE_TOTAL_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Project workspace quota reached")
+    item = ProjectWorkspaceFile(
+        project_id=project.id,
+        owner_user_id=user.id,
+        relative_path=relative_path,
+        content=payload.content,
+        sha256=hashlib.sha256(encoded).hexdigest(),
+        size_bytes=size,
+    )
+    db.add(item)
+    await add_event(db, project, user, "workspace.file.created", {"path": relative_path, "size_bytes": size})
+    await db.commit()
+    await db.refresh(item)
+    return workspace_file_out(item)
+
+
+@router.get("/projects/{project_id}/workspace/files/{file_id}")
+async def get_workspace_file(
+    project_id: UUID,
+    file_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await owned_project(db, str(project_id), user.id)
+    item = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.id == str(file_id),
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workspace file not found")
+    return workspace_file_out(item, include_content=True)
+
+
+@router.put("/projects/{project_id}/workspace/files/{file_id}")
+async def update_workspace_file(
+    project_id: UUID,
+    file_id: UUID,
+    payload: WorkspaceFileUpdate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _write_guard(request)
+    project = await owned_project(db, str(project_id), user.id)
+    if project.status == "archived":
+        raise HTTPException(status_code=409, detail="Cannot edit an archived project")
+    item = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.id == str(file_id),
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ).with_for_update())).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workspace file not found")
+    if item.sha256 != payload.expected_sha256:
+        raise HTTPException(status_code=409, detail="Workspace file changed; reload before saving")
+    encoded = payload.content.encode("utf-8")
+    if b"\\x00" in encoded:
+        raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
+    size = len(encoded)
+    if size > WORKSPACE_FILE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Workspace files are limited to 512 KiB")
+    other_total = await db.scalar(select(func.coalesce(func.sum(ProjectWorkspaceFile.size_bytes), 0)).where(
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.id != item.id,
+    ))
+    if int(other_total or 0) + size > WORKSPACE_TOTAL_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Project workspace quota reached")
+    item.content = payload.content
+    item.sha256 = hashlib.sha256(encoded).hexdigest()
+    item.size_bytes = size
+    await add_event(db, project, user, "workspace.file.updated", {"path": item.relative_path, "size_bytes": size})
+    await db.commit()
+    await db.refresh(item)
+    return workspace_file_out(item)
+
+
+@router.delete("/projects/{project_id}/workspace/files/{file_id}")
+async def delete_workspace_file(
+    project_id: UUID,
+    file_id: UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _write_guard(request)
+    project = await owned_project(db, str(project_id), user.id)
+    item = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.id == str(file_id),
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workspace file not found")
+    path = item.relative_path
+    await db.delete(item)
+    await add_event(db, project, user, "workspace.file.deleted", {"path": path})
+    await db.commit()
+    return {"deleted": True, "id": str(file_id)}
