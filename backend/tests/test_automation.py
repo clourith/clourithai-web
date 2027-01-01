@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -250,3 +251,65 @@ def test_worker_blocks_queued_run_after_grant_revocation(tmp_path, monkeypatch):
         asyncio.run(verify())
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_worker_waits_until_scheduled_for_is_due(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from app.db import AutomationRun
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'scheduled.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(id="user-s", username="scheduler", username_normalized="scheduler",
+                        password_hash="unused", role="admin", is_active=True))
+            db.add(AutomationTemplate(
+                id="template-s", workflow_key="scheduled-workflow",
+                name="Scheduled", webhook_path="webhook/approved-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="user-s",
+            ))
+            await db.flush()
+            db.add(AutomationRun(
+                id="run-s", template_id="template-s", user_id="user-s",
+                idempotency_key="scheduled-run-0001", input_json="{}", status="queued",
+                scheduled_for=datetime.now(timezone.utc) + timedelta(hours=1),
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+    try:
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is False
+
+        async def make_due():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "run-s")
+                row.scheduled_for = datetime.now(timezone.utc) - timedelta(seconds=1)
+                await db.commit()
+        asyncio.run(make_due())
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+
+        async def verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "run-s")
+                assert row.status == "failed"
+                assert row.error_code == "bridge_not_configured"
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_schedule_validation_requires_timezone_and_bounds():
+    from datetime import datetime, timedelta, timezone
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException):
+        automation._validate_schedule(datetime.now())
+    with pytest.raises(HTTPException):
+        automation._validate_schedule(datetime.now(timezone.utc) - timedelta(minutes=1))
+    with pytest.raises(HTTPException):
+        automation._validate_schedule(datetime.now(timezone.utc) + timedelta(days=91))
+    scheduled = automation._validate_schedule(datetime.now(timezone.utc) + timedelta(minutes=5))
+    assert scheduled is not None and scheduled.tzinfo is not None
