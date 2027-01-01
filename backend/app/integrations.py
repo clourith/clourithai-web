@@ -192,6 +192,7 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
     branch_name = validate_git_branch_name(branch)
     base_name = validate_git_branch_name(base)
     headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
+    write_started = False
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             base_response = await client.get(
@@ -209,6 +210,7 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
             sha = (base_data.get("object") or {}).get("sha")
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
+            write_started = True
             response = await client.post(
                 f"{GITHUB_API}/repos/{repository}/git/refs",
                 headers=headers,
@@ -217,6 +219,8 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
     except HTTPException:
         raise
     except httpx.HTTPError:
+        if write_started:
+            raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect the repository before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
     if response.status_code == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
@@ -260,6 +264,7 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
         "content": base64.b64encode(payload.content.encode("utf-8")).decode("ascii"),
         "branch": branch,
     }
+    write_started = False
     try:
         async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
             contents_url = f"{GITHUB_API}/repos/{repository}/contents/{path}"
@@ -278,10 +283,13 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
                 if existing.status_code == 403:
                     raise HTTPException(status_code=403, detail="GitHub denied repository file access")
                 raise HTTPException(status_code=502, detail="GitHub could not inspect the target file")
+            write_started = True
             response = await client.put(contents_url, headers=headers, json=body)
     except HTTPException:
         raise
     except httpx.HTTPError:
+        if write_started:
+            raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect the file and commit history before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
     if response.status_code == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
@@ -324,10 +332,14 @@ async def github_create_pull_request(token: str, repository: str, payload: GitHu
             "base": base, "body": payload.body}
     if not body["title"] or len(body["title"]) > 256:
         raise HTTPException(status_code=422, detail="Invalid pull request title")
+    write_started = False
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            write_started = True
             response = await client.post(f"{GITHUB_API}/repos/{repository}/pulls", headers=headers, json=body)
     except httpx.HTTPError:
+        if write_started:
+            raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect open pull requests before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
     if response.status_code == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
