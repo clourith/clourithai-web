@@ -287,6 +287,44 @@
             <div id="adminTemplates" class="module-list"><div class="empty-state">Cargando workflows…</div></div>
           </div>
         </div>
+        <div class="panel-card module-panel admin-audit-panel proposal-panel">
+          <div class="panel-title">
+            <h3>Propuestas de acciones administrativas</h3>
+            <button class="secondary-action" id="refreshAdminProposals" type="button">↻ Actualizar</button>
+          </div>
+          <p class="module-note">La IA puede preparar propuestas sobre recursos de Coolify. Revisar o aprobar una propuesta solo registra tu decisión: no ejecuta reinicios, despliegues, paradas ni eliminaciones.</p>
+          <form class="stacked-form proposal-form" id="createAdminProposalForm">
+            <label>Operación propuesta
+              <select name="action_name" required>
+                <option value="coolify.restart_application">Reiniciar aplicación</option>
+                <option value="coolify.redeploy_application">Volver a desplegar aplicación</option>
+                <option value="coolify.start_application">Iniciar aplicación</option>
+                <option value="coolify.stop_application">Detener aplicación</option>
+                <option value="coolify.delete_application">Eliminar aplicación</option>
+              </select>
+            </label>
+            <label>Tipo de recurso
+              <select name="resource_type" required>
+                <option value="coolify_application">Aplicación de Coolify</option>
+                <option value="coolify_service">Servicio de Coolify</option>
+              </select>
+            </label>
+            <label>UUID o identificador del recurso<input name="resource_id" maxlength="200" required placeholder="Identificador visible en Coolify"></label>
+            <label>Riesgo estimado
+              <select name="risk_level" required>
+                <option value="medium">Medio</option>
+                <option value="high">Alto</option>
+                <option value="critical">Crítico</option>
+                <option value="low">Bajo</option>
+              </select>
+            </label>
+            <label>Motivo y resumen<input name="summary" required minlength="5" maxlength="500" placeholder="Explica por qué se propone esta operación"></label>
+            <button class="primary-action" type="submit">Crear propuesta (sin ejecutar)</button>
+            <p class="form-feedback" id="adminProposalFeedback" aria-live="polite"></p>
+          </form>
+          <div class="panel-title spaced"><h3>Historial de propuestas</h3></div>
+          <div id="adminActionProposals" class="module-list"><div class="empty-state">Cargando propuestas…</div></div>
+        </div>
         <div class="panel-card module-panel admin-audit-panel">
           <div class="panel-title"><h3>Registro de seguridad y administración</h3></div>
           <div id="adminAuditEvents" class="module-list"><div class="empty-state">Cargando actividad administrativa…</div></div>

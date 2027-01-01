@@ -2549,6 +2549,7 @@ async function loadAdminWorkspace() {
             apiRequest('/api/v1/admin/audit-events'),
             apiRequest('/api/v1/learning/runs?limit=20')
         ]);
+        await loadAdminActionProposals();
         const usersList = document.getElementById('adminUsers');
         const userSelect = document.getElementById('grantUserSelect');
         const modelUserSelect = document.getElementById('modelGrantUserSelect');
@@ -2879,6 +2880,119 @@ document.getElementById('refreshCoolifyAdmin')?.addEventListener('click', loadCo
 
 document.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
 document.getElementById('refreshAdmin').addEventListener('click', loadCoolifyAdminWorkspace);
+
+
+async function loadAdminActionProposals() {
+    const list = document.getElementById('adminActionProposals');
+    if (!list || currentUser?.role !== 'admin') return;
+    try {
+        const data = await apiRequest('/api/v1/admin/action-proposals?limit=100');
+        list.replaceChildren();
+        const proposals = data.proposals || [];
+        if (!proposals.length) {
+            addEmptyState(list, 'Todavía no hay propuestas administrativas.');
+            return;
+        }
+        const statusLabels = {
+            pending: 'Pendiente', approved: 'Aprobada · no ejecutada',
+            rejected: 'Rechazada', expired: 'Caducada', cancelled: 'Cancelada'
+        };
+        const riskLabels = { low: 'Bajo', medium: 'Medio', high: 'Alto', critical: 'Crítico' };
+        proposals.forEach(proposal => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row proposal-row';
+            const info = document.createElement('div');
+            info.className = 'proposal-info';
+            const title = document.createElement('b');
+            title.textContent = proposal.summary || proposal.action_name;
+            const meta = document.createElement('small');
+            meta.textContent = [
+                proposal.action_name,
+                proposal.resource_type + (proposal.resource_id ? ': ' + proposal.resource_id : ''),
+                'Riesgo ' + (riskLabels[proposal.risk_level] || 'No indicado'),
+                statusLabels[proposal.status] || proposal.status,
+                proposal.created_at ? new Date(proposal.created_at).toLocaleString() : ''
+            ].filter(Boolean).join(' · ');
+            const safety = document.createElement('small');
+            safety.className = 'proposal-safety';
+            safety.textContent = proposal.execution_enabled ? 'Ejecución habilitada (estado inesperado)' : 'Sin ejecución · ' + (proposal.expires_at ? 'Caduca ' + new Date(proposal.expires_at).toLocaleString() : 'caducidad no disponible');
+            info.append(title, meta, safety);
+            row.appendChild(info);
+            if (proposal.status === 'pending') {
+                const controls = document.createElement('div');
+                controls.className = 'proposal-actions';
+                [
+                    ['approved', 'Aprobar', 'secondary-action'],
+                    ['rejected', 'Rechazar', 'danger-action'],
+                    ['cancelled', 'Cancelar', 'secondary-action']
+                ].forEach(([decision, label, style]) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'small-action ' + style;
+                    button.textContent = label;
+                    button.addEventListener('click', async () => {
+                        const prompt = decision === 'approved'
+                            ? '¿Aprobar esta propuesta? Esto NO ejecutará ninguna operación en Coolify.'
+                            : '¿' + label + ' esta propuesta?';
+                        if (!window.confirm(prompt)) return;
+                        button.disabled = true;
+                        try {
+                            await apiRequest('/api/v1/admin/action-proposals/' + encodeURIComponent(proposal.id) + '/review', {
+                                method: 'PATCH',
+                                body: JSON.stringify({ decision })
+                            });
+                            await loadAdminActionProposals();
+                        } catch (error) {
+                            window.alert('No se pudo revisar la propuesta: ' + error.message);
+                            button.disabled = false;
+                        }
+                    });
+                    controls.appendChild(button);
+                });
+                row.appendChild(controls);
+            }
+            list.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(list, 'No se pudieron cargar las propuestas: ' + error.message);
+    }
+}
+
+document.getElementById('createAdminProposalForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('adminProposalFeedback');
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    feedback.textContent = 'Guardando propuesta…';
+    try {
+        const idempotencyKey = window.crypto?.randomUUID
+            ? window.crypto.randomUUID()
+            : 'proposal-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+        await apiRequest('/api/v1/admin/action-proposals', {
+            method: 'POST',
+            body: JSON.stringify({
+                action_name: data.get('action_name'),
+                resource_type: data.get('resource_type'),
+                resource_id: String(data.get('resource_id') || '').trim(),
+                summary: String(data.get('summary') || '').trim(),
+                risk_level: data.get('risk_level'),
+                parameters: {},
+                idempotency_key: idempotencyKey
+            })
+        });
+        feedback.textContent = 'Propuesta guardada. No se ha ejecutado ninguna operación.';
+        form.reset();
+        await loadAdminActionProposals();
+    } catch (error) {
+        feedback.textContent = 'No se pudo guardar la propuesta: ' + error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
+
+document.getElementById('refreshAdminProposals')?.addEventListener('click', loadAdminActionProposals);
 
 // ---------- Model Hub: administrator-only local model management ----------
 function formatBytes(bytes) {

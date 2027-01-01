@@ -2566,3 +2566,23 @@ footer span {
     background: linear-gradient(90deg, #5b8def, #8b5cf6);
     transition: width .2s ease;
 }
+
+
+/* Administrative action proposal review */
+.proposal-form {
+  margin: 4px 0 18px;
+  padding: 16px;
+  border: 1px solid rgba(111,139,220,.2);
+  border-radius: 12px;
+  background: rgba(8,14,30,.48);
+}
+.proposal-row { align-items: flex-start; }
+.proposal-info { min-width: 0; flex: 1; }
+.proposal-info .proposal-safety { color: #83cfc0; }
+.proposal-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.proposal-actions button:disabled { opacity: .55; cursor: wait; }
+.proposal-actions .danger-action { color: #ffb2bd; }
+@media (max-width: 700px) {
+  .proposal-row { flex-direction: column; }
+  .proposal-actions { width: 100%; justify-content: flex-start; }
+}
