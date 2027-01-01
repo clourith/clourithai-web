@@ -373,3 +373,30 @@ def test_model_pull_job_transitions_cannot_overwrite_terminal_states(monkeypatch
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_model_pull_cancellation_during_startup_is_recorded(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    async def scenario():
+        started = asyncio.Event()
+        calls = []
+
+        async def blocked_persist(job_id, **changes):
+            calls.append(changes)
+            if changes.get("status") == "running":
+                started.set()
+                await asyncio.Future()
+            return True
+
+        monkeypatch.setattr(manager, "persist_job", blocked_persist)
+        task = asyncio.create_task(manager.run_pull("cancel-before-stream", "qwen2.5:3b"))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert calls[0]["status"] == "running"
+        assert calls[1]["status"] == "cancelled"
+
+    asyncio.run(scenario())
