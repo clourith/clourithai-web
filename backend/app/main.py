@@ -910,3 +910,6 @@ from app.notifications import router as notifications_router
 app.include_router(notifications_router)
 from app.transcription import router as transcription_router
 app.include_router(transcription_router)
+
+from app.web_research import router as web_research_router
+app.include_router(web_research_router)
