@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,10 +82,16 @@ class MemoryCreate(BaseModel):
     scope_id: str | None = Field(default=None, max_length=200)
     category: str = Field(default="general", min_length=1, max_length=80)
     importance: int = Field(default=3, ge=1, le=5)
-    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     status: MemoryStatus = "verified"
     source_type: str = Field(default="user", min_length=1, max_length=40)
     source_ref: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def require_review_for_model_memories(self):
+        if self.source_type != "user" and self.status == "verified":
+            raise ValueError("Memories from models or agents must start as candidate")
+        return self
 
 
 class MemoryUpdate(BaseModel):
