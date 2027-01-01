@@ -41,9 +41,10 @@ engine, SessionLocal = make_database(settings.database_url)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Prototype bootstrap only; use Alembic migrations before staging/production.
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+    # Local convenience only. Staging/production schemas are managed by Alembic.
+    if settings.environment.lower() == "development":
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
 
