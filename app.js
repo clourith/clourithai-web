@@ -1515,10 +1515,11 @@ document.getElementById('markAllNotificationsRead')?.addEventListener('click', a
 async function loadAdminWorkspace() {
     if (currentUser?.role !== 'admin') return;
     try {
-        const [usersData, templatesData, auditData] = await Promise.all([
+        const [usersData, templatesData, auditData, learningRuns] = await Promise.all([
             apiRequest('/api/v1/admin/users'),
             apiRequest('/api/v1/admin/automation-templates'),
-            apiRequest('/api/v1/admin/audit-events')
+            apiRequest('/api/v1/admin/audit-events'),
+            apiRequest('/api/v1/learning/runs?limit=20')
         ]);
         const usersList = document.getElementById('adminUsers');
         const userSelect = document.getElementById('grantUserSelect');
@@ -1599,6 +1600,49 @@ async function loadAdminWorkspace() {
             row.appendChild(info);
             auditList.appendChild(row);
         });
+
+        const learningList = document.getElementById('adminLearningRuns');
+        if (learningList) {
+            learningList.replaceChildren();
+            if (!learningRuns.length) addEmptyState(learningList, 'Todavía no hay ejecuciones de aprendizaje.');
+            learningRuns.forEach(run => {
+                const row = document.createElement('article');
+                row.className = 'template-admin-row';
+                const info = document.createElement('div');
+                const title = document.createElement('b');
+                title.textContent = run.objective || 'Ejecución de aprendizaje';
+                const meta = document.createElement('small');
+                meta.textContent = [run.status, run.observation_count + ' observaciones',
+                    run.distinct_sources + ' fuentes'].join(' · ');
+                info.append(title, meta);
+                const quality = document.createElement('button');
+                quality.className = 'small-action';
+                quality.type = 'button';
+                quality.textContent = 'Analizar calidad';
+                quality.addEventListener('click', async () => {
+                    quality.disabled = true;
+                    try {
+                        const report = await apiRequest('/api/v1/learning/runs/' + encodeURIComponent(run.id) + '/quality');
+                        const warnings = report.warnings?.length ? report.warnings.join(', ') : 'Sin avisos automáticos';
+                        window.alert(
+                            'Calidad de aprendizaje\\n' +
+                            'Observaciones: ' + report.observation_count + '\\n' +
+                            'Revisadas: ' + report.reviewed_count + '\\n' +
+                            'Pendientes: ' + report.pending_count + '\\n' +
+                            'Rechazadas: ' + report.rejected_count + '\\n' +
+                            'Duplicados exactos: ' + report.duplicate_groups.length + '\\n' +
+                            'Avisos: ' + warnings + '\\n\\n' + report.disclaimer
+                        );
+                    } catch (error) {
+                        window.alert('No se pudo analizar la ejecución: ' + error.message);
+                    } finally {
+                        quality.disabled = false;
+                    }
+                });
+                row.append(info, quality);
+                learningList.appendChild(row);
+            });
+        }
 
         templatesData.templates.forEach(template => {
             const row = document.createElement('article');
