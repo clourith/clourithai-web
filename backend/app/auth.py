@@ -7,6 +7,7 @@ import json
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 from typing import Annotated
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -19,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db import AuditEvent, AuthSession, IntegrationConnection, LoginAttempt, SessionLocal, User, UserApiCredential
+from app.db import AdminActionProposal, AuditEvent, AuthSession, IntegrationConnection, LoginAttempt, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -255,6 +256,163 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     return {"authenticated": False}
 
 
+
+
+class AdminActionProposalCreate(BaseModel):
+    action_name: str = Field(min_length=3, max_length=100, pattern=r"^[a-z][a-z0-9_.-]+$")
+    resource_type: str = Field(min_length=2, max_length=60, pattern=r"^[a-z][a-z0-9_.-]+$")
+    resource_id: str | None = Field(default=None, max_length=200)
+    parameters: dict = Field(default_factory=dict)
+    summary: str = Field(min_length=5, max_length=500)
+    risk_level: str = Field(default="medium", pattern=r"^(low|medium|high|critical)$")
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+
+    @field_validator("summary")
+    @classmethod
+    def clean_summary(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Summary cannot be blank")
+        return value
+
+    @field_validator("parameters")
+    @classmethod
+    def validate_parameters(cls, value: dict) -> dict:
+        forbidden = {"password", "secret", "token", "api_key", "authorization", "credential"}
+        def walk(item):
+            if isinstance(item, dict):
+                for key, child in item.items():
+                    if str(key).casefold() in forbidden:
+                        raise ValueError("Sensitive credentials must not be stored in proposals")
+                    walk(child)
+            elif isinstance(item, list):
+                for child in item:
+                    walk(child)
+        walk(value)
+        encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > 8192:
+            raise ValueError("Proposal parameters exceed 8 KiB")
+        return value
+
+
+class AdminActionProposalReview(BaseModel):
+    decision: str = Field(pattern=r"^(approved|rejected|cancelled)$")
+    note: str | None = Field(default=None, max_length=500)
+
+
+def _proposal_payload(row: AdminActionProposal) -> dict:
+    return {
+        "id": row.id, "created_by_user_id": row.created_by_user_id,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "action_name": row.action_name, "resource_type": row.resource_type,
+        "resource_id": row.resource_id, "parameters": json.loads(row.parameters_json or "{}"),
+        "summary": row.summary, "risk_level": row.risk_level, "status": row.status,
+        "execution_enabled": False, "created_at": row.created_at.isoformat() if row.created_at else None,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+        "review_note": row.review_note, "executed_at": None,
+    }
+
+
+@admin_router.post("/action-proposals", status_code=201)
+async def create_admin_action_proposal(
+    payload: AdminActionProposalCreate,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_auth_db),
+):
+    existing = await db.scalar(select(AdminActionProposal).where(
+        AdminActionProposal.created_by_user_id == admin.id,
+        AdminActionProposal.idempotency_key == payload.idempotency_key,
+    ))
+    if existing:
+        return {"proposal": _proposal_payload(existing), "reused": True, "execution_enabled": False}
+    now = datetime.now(timezone.utc)
+    row = AdminActionProposal(
+        id=str(uuid4()), created_by_user_id=admin.id, action_name=payload.action_name,
+        resource_type=payload.resource_type, resource_id=payload.resource_id,
+        parameters_json=json.dumps(payload.parameters, separators=(",", ":"), ensure_ascii=False),
+        summary=payload.summary, risk_level=payload.risk_level, status="pending",
+        idempotency_key=payload.idempotency_key, execution_enabled=False,
+        expires_at=now + timedelta(hours=24),
+    )
+    db.add(row)
+    db.add(AuditEvent(
+        actor_user_id=admin.id, action="admin.proposal.created",
+        resource_type="admin_action_proposal", resource_id=row.id,
+        details_json=json.dumps({"status": "pending", "execution_enabled": False}),
+    ))
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing = await db.scalar(select(AdminActionProposal).where(
+            AdminActionProposal.created_by_user_id == admin.id,
+            AdminActionProposal.idempotency_key == payload.idempotency_key,
+        ))
+        if existing:
+            return {"proposal": _proposal_payload(existing), "reused": True, "execution_enabled": False}
+        raise
+    await db.refresh(row)
+    return {"proposal": _proposal_payload(row), "reused": False, "execution_enabled": False}
+
+
+@admin_router.get("/action-proposals")
+async def list_admin_action_proposals(
+    status_filter: str | None = Query(default=None, alias="status", pattern=r"^(pending|approved|rejected|expired|cancelled)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_auth_db),
+):
+    now = datetime.now(timezone.utc)
+    if status_filter is None:
+        await db.execute(
+            update(AdminActionProposal).where(
+                AdminActionProposal.status == "pending",
+                AdminActionProposal.expires_at <= now,
+            ).values(status="expired")
+        )
+        await db.commit()
+    query = select(AdminActionProposal)
+    if status_filter:
+        query = query.where(AdminActionProposal.status == status_filter)
+    rows = (await db.execute(query.order_by(
+        AdminActionProposal.created_at.desc(), AdminActionProposal.id.desc()
+    ).limit(limit))).scalars().all()
+    return {"proposals": [_proposal_payload(row) for row in rows], "execution_enabled": False}
+
+
+@admin_router.patch("/action-proposals/{proposal_id}/review")
+async def review_admin_action_proposal(
+    proposal_id: str,
+    payload: AdminActionProposalReview,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_auth_db),
+):
+    row = await db.scalar(select(AdminActionProposal).where(
+        AdminActionProposal.id == proposal_id
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="Only pending proposals can be reviewed")
+    now = datetime.now(timezone.utc)
+    if row.expires_at <= now:
+        row.status = "expired"
+        await db.commit()
+        raise HTTPException(status_code=409, detail="Proposal has expired")
+    row.status = payload.decision
+    row.reviewed_by_user_id = admin.id
+    row.reviewed_at = now
+    row.review_note = payload.note.strip()[:500] if payload.note else None
+    row.execution_enabled = False
+    db.add(AuditEvent(
+        actor_user_id=admin.id, action=f"admin.proposal.{payload.decision}",
+        resource_type="admin_action_proposal", resource_id=row.id,
+        details_json=json.dumps({"status": payload.decision, "execution_enabled": False}),
+    ))
+    await db.commit()
+    await db.refresh(row)
+    return {"proposal": _proposal_payload(row), "executed": False, "execution_enabled": False}
 
 @admin_router.get("/audit-events")
 async def list_audit_events(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
