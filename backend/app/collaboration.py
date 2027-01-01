@@ -213,7 +213,8 @@ async def run_collaboration(
                 final_answer = review
     
     db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
-    db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=primary))
+    response_model = payload.reviewer_model if payload.mode != "direct" else primary
+    db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=response_model))
     conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
