@@ -34,6 +34,11 @@ job_tasks: dict[str, asyncio.Task] = {}
 
 class PullRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    estimated_size_bytes: int = Field(gt=0, le=10 * 1024**4)
+    context_length: int = Field(default=4096, ge=512, le=2_000_000)
+    quantization: str | None = Field(default=None, max_length=40)
+    reserve_ram_gib: float = Field(default=4.0, ge=1.0, le=64.0)
+    confirm_limited: bool = False
 
 
 class DeleteRequest(BaseModel):
@@ -249,6 +254,31 @@ async def run_pull(job_id: str, name: str) -> None:
 @router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
 async def start_pull(payload: PullRequest) -> dict[str, Any]:
     name = validate_model_ref(payload.name)
+    from app.hardware import classify_model, current_hardware
+    hardware = current_hardware()
+    assessment = classify_model(
+        payload.estimated_size_bytes,
+        hardware["ram_total_bytes"],
+        hardware["ram_available_bytes"],
+        hardware["cpu_cores"],
+        hardware["disk_free_bytes"],
+        context_length=payload.context_length,
+        quantization=payload.quantization,
+        reserve_ram_bytes=int(payload.reserve_ram_gib * 1024**3),
+    )
+    if assessment["status"] in {"incompatible", "not_recommended", "unknown"}:
+        raise HTTPException(status_code=409, detail={
+            "message": assessment["reason"],
+            "assessment": assessment,
+            "download_started": False,
+        })
+    if assessment["status"] == "limited" and not payload.confirm_limited:
+        raise HTTPException(status_code=409, detail={
+            "message": "El modelo podría funcionar con poco margen. Confirma expresamente para continuar.",
+            "assessment": assessment,
+            "requires_confirmation": True,
+            "download_started": False,
+        })
     async with jobs_lock:
         async with SessionLocal() as db:
             result = await db.execute(
@@ -273,7 +303,7 @@ async def start_pull(payload: PullRequest) -> dict[str, Any]:
             db.add(job)
             await db.commit()
         job_tasks[job_id] = asyncio.create_task(run_pull(job_id, name))
-    return {"job_id": job_id, "status": "queued", "duplicate": False}
+    return {"job_id": job_id, "status": "queued", "duplicate": False, "assessment": assessment}
 
 
 @router.get("/jobs", dependencies=[Depends(require_admin)])
