@@ -2109,3 +2109,34 @@ footer span {
   color: #91a1c4;
   font-size: 10px;
 }
+
+.knowledge-search-form {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.knowledge-search-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(116,139,219,.32);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #eaf0ff;
+  background: #101a31;
+  font: inherit;
+  font-size: 12px;
+}
+.knowledge-results { display: grid; gap: 10px; margin-top: 12px; }
+.knowledge-result {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid rgba(116,139,219,.18);
+  border-radius: 8px;
+}
+.knowledge-result a { color: #a9c0ff; font-size: 11px; font-weight: 700; }
+.knowledge-result p { margin: 0; color: #b7c4df; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .knowledge-search-form { align-items: stretch; flex-direction: column; }
+  .knowledge-search-form button { width: 100%; }
+}
