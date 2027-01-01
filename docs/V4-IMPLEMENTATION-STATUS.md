@@ -116,3 +116,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Las comprobaciones de cuota bloquean la operación antes de escribir el archivo y usan bloqueo de fila de usuario en bases de datos que lo soportan para reducir carreras entre subidas simultáneas.
 
 - Validación CI de cuotas por usuario: ejecución `53092015674` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, JavaScript, build Docker y Nginx. Incluye bloqueo por exceso de cuota tanto en subidas como en artefactos generados.
+
+- Seguridad de autenticación: `X-Real-IP` solo se acepta desde peers incluidos en `TRUSTED_PROXY_IPS`; por defecto se usa la IP del peer inmediato. La lista debe configurarse tras verificar la red real del proxy en Coolify/Traefik.
