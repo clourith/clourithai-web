@@ -343,3 +343,12 @@ La especificación del protocolo local, emparejamiento, permisos por capacidad, 
 ## Estado real de implementación
 
 La matriz viva de módulos, lo implementado frente a lo pendiente, las pruebas CI y los bloqueos antes de staging se mantiene en [V4-IMPLEMENTATION-STATUS.md](./V4-IMPLEMENTATION-STATUS.md). No interpretar esta arquitectura como una declaración de que todos los módulos ya están construidos.
+
+
+### GitHub: escritura controlada de pull requests
+
+- GitHub ya permite lectura de identidad y repositorios con credenciales personales cifradas.
+- Se añadió creación de pull requests con repositorio, rama origen, rama destino, título y descripción.
+- La operación exige confirmación explícita desde la interfaz, valida el identificador de repositorio y no acepta URLs/hosts arbitrarios.
+- La API usa el token personal del usuario y requiere que GitHub conceda el permiso de escritura correspondiente. No se crean ramas ni commits automáticamente.
+- Las creaciones se registran en la auditoría sin almacenar tokens.
