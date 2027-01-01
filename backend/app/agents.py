@@ -324,6 +324,48 @@ def make_cyclonedx_sbom(repository: str, commit_sha: str,
     }
 
 
+
+def normalize_osv_batch_results(
+    items: list[dict[str, str]], payload: Any,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Normalize OSV results and report incomplete/malformed batches as partial."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        return [], False
+    results = payload["results"]
+    complete = len(results) == len(items)
+    findings: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        if index >= len(results) or not isinstance(results[index], dict):
+            complete = False
+            continue
+        vulnerabilities = results[index].get("vulns") or []
+        if not isinstance(vulnerabilities, list):
+            complete = False
+            continue
+        normalized = []
+        for vuln in vulnerabilities:
+            if not isinstance(vuln, dict):
+                complete = False
+                continue
+            aliases = vuln.get("aliases", [])
+            if not isinstance(aliases, list):
+                aliases = []
+                complete = False
+            normalized.append({
+                "id": vuln.get("id") if isinstance(vuln.get("id"), str) else None,
+                "modified": vuln.get("modified") if isinstance(vuln.get("modified"), str) else None,
+                "aliases": [alias for alias in aliases[:10] if isinstance(alias, str)],
+            })
+        if normalized:
+            findings.append({
+                "package": item["name"],
+                "ecosystem": item["ecosystem"],
+                "version": item["version"],
+                "vulnerabilities": normalized[:50],
+            })
+    return findings, complete
+
+
 def decode_github_file_content(payload: Any, max_bytes: int) -> bytes | None:
     """Decode bounded GitHub Contents API base64 without accepting malformed input."""
     if not isinstance(payload, dict) or payload.get("encoding") != "base64":
@@ -695,20 +737,9 @@ async def scan_agent_locked_dependencies(
                 scan_status = "unavailable"
             else:
                 payload = osv_response.json()
-                results = payload.get("results", [])
-                for item, result in zip(items, results):
-                    vulnerabilities = result.get("vulns") or []
-                    if vulnerabilities:
-                        osv_results.append({
-                            "package": item["name"],
-                            "ecosystem": item["ecosystem"],
-                            "version": item["version"],
-                            "vulnerabilities": [{
-                                "id": vuln.get("id"),
-                                "modified": vuln.get("modified"),
-                                "aliases": vuln.get("aliases", [])[:10],
-                            } for vuln in vulnerabilities[:50]],
-                        })
+                osv_results, batch_complete = normalize_osv_batch_results(items, payload)
+                if not batch_complete:
+                    scan_status = "partial"
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
