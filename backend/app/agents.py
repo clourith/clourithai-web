@@ -286,6 +286,20 @@ STATIC_RULES = [
 MAX_STATIC_FINDINGS = 500
 
 
+def static_scan_risk_level(
+    findings: list[dict[str, Any]], inspected_count: int,
+    skipped_count: int, findings_truncated: bool,
+) -> str:
+    """Never label an incomplete no-finding scan as low risk."""
+    if any(item.get("severity") == "high" for item in findings):
+        return "high"
+    if any(item.get("severity") == "medium" for item in findings):
+        return "medium"
+    if skipped_count or findings_truncated or not inspected_count:
+        return "not_assessed"
+    return "low"
+
+
 def append_static_finding(
     findings: list[dict[str, Any]], finding: dict[str, Any],
     max_findings: int = MAX_STATIC_FINDINGS,
@@ -1022,7 +1036,7 @@ async def scan_agent_source_code(
 
     high = sum(1 for item in findings if item["severity"] == "high")
     medium = sum(1 for item in findings if item["severity"] == "medium")
-    risk = "high" if high else "medium" if medium else "low" if inspected else "not_assessed"
+    risk = static_scan_risk_level(findings, len(inspected), skipped, findings_truncated)
     return {
         "repository": repo,
         "commit_sha": sha,
