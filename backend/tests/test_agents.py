@@ -480,6 +480,8 @@ def test_agent_osv_malformed_vulnerability_records_force_partial_result():
         "GHSA-valid", "GHSA-valid-2",
     ]
     assert findings[0]["vulnerabilities"][1]["aliases"] == []
+    assert normalize_osv_batch_results(packages, {"results": [{"vulns": None}]}) == ([], False)
+    assert normalize_osv_batch_results(packages, {"results": [{}]}) == ([], True)
 
 
 def test_agent_osv_batch_mismatch_is_reported_as_partial_not_clean():
