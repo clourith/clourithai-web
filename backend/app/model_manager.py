@@ -196,22 +196,49 @@ async def model_details(name: str) -> dict[str, Any]:
 
 
 @router.get("/catalog/search", dependencies=[Depends(require_admin)])
+async def read_bounded_huggingface_models(response: httpx.Response, max_bytes: int = 2_000_000) -> list[dict[str, Any]]:
+    """Stream bounded Hugging Face catalogue JSON before normalizing model cards."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError as exc:
+            raise ValueError("Invalid Hugging Face response size") from exc
+        if declared < 0 or declared > max_bytes:
+            raise ValueError("Hugging Face response exceeds size limit")
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("Hugging Face response exceeds size limit")
+            chunks.append(chunk)
+        payload = json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("Invalid Hugging Face catalogue JSON") from exc
+    if not isinstance(payload, list) or not registry_manifest_within_limits(payload):
+        raise ValueError("Invalid or overly complex Hugging Face catalogue")
+    return [item for item in payload if isinstance(item, dict)]
+
+
 async def search_catalog(
     q: str = Query(min_length=1, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
 ) -> dict[str, Any]:
     # Hugging Face metadata is discovery only. It does not imply Ollama compatibility.
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            response = await client.get(
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+            async with client.stream(
+                "GET",
                 "https://huggingface.co/api/models",
                 params={"search": q.strip(), "limit": limit, "sort": "downloads", "direction": "-1"},
                 headers={"Accept": "application/json"},
-            )
-            response.raise_for_status()
-            rows = response.json()
+            ) as response:
+                response.raise_for_status()
+                rows = await read_bounded_huggingface_models(response)
         results = []
-        for item in rows if isinstance(rows, list) else []:
+        for item in rows[:limit]:
             card = item.get("cardData") or {}
             results.append({
                 "id": item.get("id"),
