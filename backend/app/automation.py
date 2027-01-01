@@ -228,6 +228,15 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
                 task_run.status = "running"
                 task_run.summary = row.response_summary
                 task_run.finished_at = None
+        elif response_status >= 500:
+            # A proxy/server error can be returned after the receiver has already
+            # accepted work. Treat it like a lost response, not a definite reject.
+            row.status = "running"
+            row.error_code = "n8n_delivery_uncertain"
+            row.response_summary = (
+                f"n8n/proxy devolvió HTTP {response_status}; la aceptación no puede "
+                "descartarse. Esperando callback firmado o vencimiento del plazo."
+            )
         else:
             row.status = "failed"
             row.error_code = "n8n_rejected_request"
