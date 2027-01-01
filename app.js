@@ -183,7 +183,7 @@ async function loadConversationHistory() {
             empty.className = 'history-empty';
             empty.textContent = 'Tus conversaciones aparecerán aquí.';
             container.appendChild(empty);
-            return;
+            return [];
         }
         conversations.forEach(conversation => {
             const button = document.createElement('button');
@@ -195,6 +195,7 @@ async function loadConversationHistory() {
             button.addEventListener('click', () => loadConversation(conversation.id));
             container.appendChild(button);
         });
+        return conversations;
     } catch (error) {
         console.error('No se pudo cargar el historial privado:', error);
         container.replaceChildren();
@@ -203,6 +204,7 @@ async function loadConversationHistory() {
         empty.textContent = 'No se pudo cargar el historial.';
         container.appendChild(empty);
         if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+        return [];
     }
 }
 
@@ -258,7 +260,9 @@ function showApp(user, token) {
     document.getElementById('topAvatar').textContent = initial;
     chatInput.focus();
     loadCollaborationModels();
-    loadConversationHistory().then(() => loadConversation(sessionId));
+    loadConversationHistory().then(conversations => {
+        if (conversations.some(item => item.id === sessionId)) loadConversation(sessionId);
+    });
 }
 
 async function parseResponse(response) {
