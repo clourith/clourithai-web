@@ -447,8 +447,8 @@ async def create_workspace_file(
         ProjectWorkspaceFile.project_id == project.id,
         ProjectWorkspaceFile.owner_user_id == user.id,
     ).with_for_update())).scalars().all()
-    if any(item.relative_path == relative_path for item in rows):
-        raise HTTPException(status_code=409, detail="Workspace file already exists")
+    if any(item.relative_path.casefold() == relative_path.casefold() for item in rows):
+        raise HTTPException(status_code=409, detail="Workspace file already exists or collides by case")
     if len(rows) >= WORKSPACE_MAX_FILES or sum(item.size_bytes for item in rows) + size > WORKSPACE_TOTAL_MAX_BYTES:
         raise HTTPException(status_code=413, detail="Project workspace quota reached")
     item = ProjectWorkspaceFile(
@@ -642,8 +642,8 @@ async def import_project_workspace_zip(
         ProjectWorkspaceFile.project_id == project.id,
         ProjectWorkspaceFile.owner_user_id == user.id,
     ).with_for_update())).scalars().all()
-    existing_paths = {item.relative_path for item in existing}
-    duplicates = sorted(existing_paths.intersection(incoming))
+    existing_paths = {item.relative_path.casefold() for item in existing}
+    duplicates = sorted(path for path in incoming if path.casefold() in existing_paths)
     if duplicates:
         raise HTTPException(status_code=409, detail={
             "message": "El ZIP contiene rutas que ya existen. No se ha importado ningún archivo.",
