@@ -323,4 +323,14 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Files are stored outside the public web root under `FILE_STORAGE_PATH` (default `/data/clourithai/files`); metadata records owner, size, media type and SHA-256.
 - The backend never executes uploaded files. MIME types are treated as hints, not trusted validation.
 - **Deployment requirement:** mount a persistent writable volume at `/data/clourithai/files` for the Core container (UID 10001, `appuser`). Without that mount, files are container-local and may be lost on redeploy. Staging volume/backup/restore tests remain pending.
-- Text/code artifacts can also be created with `POST /api/v1/files/generated` using an extension allowlist. Binary Office/PDF generation, antivirus scanning, content extraction/indexing, previews, AI-to-file tool integration, per-user quotas and retention policies remain future work.
+- Text/code artifacts can also be created with `POST /api/v1/files/generated` using an extension allowlist. Text/code files are indexed into private chunks (up to 2 MiB of UTF-8 content per file) for local search. Binary Office/PDF generation, antivirus scanning, PDF/DOCX extraction, previews, semantic embeddings, AI-to-file tool integration, per-user quotas and retention policies remain future work.
+
+
+## Private Knowledge Base — textual search (initial implementation)
+
+- `GET /api/v1/knowledge/search?q=...`: searches text chunks belonging only to the authenticated user.
+- UTF-8 text and code extensions from the File Manager allowlist are indexed at upload or artifact creation.
+- Indexing is bounded to the first 2 MiB of text per file, with 1,600-character chunks and 200-character overlap.
+- Deleting a file also deletes its indexed chunks.
+- Search returns short snippets and file IDs; downloading still passes through the File Manager's ownership check.
+- This is private keyword search, not semantic/vector search. PDF/DOCX parsing, OCR, embeddings, ranking, citations and RAG integration remain future work.
