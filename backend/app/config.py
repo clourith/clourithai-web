@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = 120.0
     database_url: str = "sqlite+aiosqlite:///./clourithai.db"
     conversation_context_messages: int = 20
+    n8n_webhook_base_url: str = ""
+    automation_webhook_secret: str = ""
+    automation_timeout_seconds: float = 20.0
 
 
 settings = Settings()
