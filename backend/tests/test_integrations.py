@@ -297,6 +297,8 @@ def test_github_file_commit_updates_existing_file_with_current_sha(monkeypatch):
 
     class FakeClient:
         body = None
+        def __init__(self, *args, **kwargs):
+            pass
         async def __aenter__(self):
             return self
         async def __aexit__(self, *args):
