@@ -422,3 +422,11 @@ def test_ollama_registry_manifest_reader_enforces_body_limit():
             await manager.read_bounded_registry_manifest(malformed, max_bytes=100)
 
     asyncio.run(run_checks())
+
+
+def test_ollama_manifest_structure_enforces_depth_and_node_budgets():
+    import app.model_manager as manager
+
+    assert manager.registry_manifest_within_limits({"layers": [{"size": 10}]})
+    assert not manager.registry_manifest_within_limits([[[1]]], max_depth=2)
+    assert not manager.registry_manifest_within_limits([1, 2, 3], max_nodes=3)
