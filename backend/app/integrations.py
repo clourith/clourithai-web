@@ -170,6 +170,31 @@ def decrypt_user_credential(row: UserApiCredential, user_id: str) -> str:
         raise HTTPException(status_code=503, detail="Credential could not be decrypted; check the encryption key")
 
 
+async def _read_bounded_github_json(response: httpx.Response, max_bytes: int = 2_000_000) -> Any:
+    """Read GitHub JSON with a hard decompressed response budget."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) < 0 or int(content_length) > max_bytes:
+                raise HTTPException(status_code=502, detail="GitHub response exceeds the inspection size limit")
+        except ValueError:
+            raise HTTPException(status_code=502, detail="GitHub returned an invalid response size")
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(status_code=502, detail="GitHub response exceeds the inspection size limit")
+            chunks.append(chunk)
+        payload = json.loads(b"".join(chunks))
+    except HTTPException:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+    return payload
+
+
 async def github_request(token: str, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
     # The origin is a fixed constant and endpoints are fixed literals below: no user-controlled URL,
     # redirect target, hostname, or arbitrary path is accepted (SSRF protection).
@@ -178,19 +203,22 @@ async def github_request(token: str, endpoint: str, params: dict[str, Any] | Non
     headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
-            response = await client.get(f"{GITHUB_API}{endpoint}", headers=headers, params=params)
+            async with client.stream("GET", f"{GITHUB_API}{endpoint}", headers=headers, params=params) as response:
+                if response.status_code == 401:
+                    raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+                if response.status_code == 403:
+                    raise HTTPException(status_code=429, detail="GitHub denied the request or rate limit was reached")
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
+                payload = await _read_bounded_github_json(response)
+                response_headers = response.headers
+    except HTTPException:
+        raise
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
-    if response.status_code == 401:
-        raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-    if response.status_code == 403:
-        raise HTTPException(status_code=429, detail="GitHub denied the request or rate limit was reached")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
-    try:
-        return response.json(), response.headers
-    except ValueError:
+    if not isinstance(payload, (dict, list)):
         raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+    return payload, response_headers
 
 
 async def require_provider_access(db: AsyncSession, user: User, provider: str) -> None:
