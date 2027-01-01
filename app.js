@@ -476,20 +476,6 @@ async function loadAutomations() {
                         body: JSON.stringify(runBody)
                     });
                     selectedTaskForAutomation = null;
-                    if (result.status === 'pending_confirmation') {
-                        const confirmButton = document.createElement('button');
-                        confirmButton.className = 'small-action';
-                        confirmButton.type = 'button';
-                        confirmButton.textContent = 'Confirmar';
-                        confirmButton.addEventListener('click', async () => {
-                            confirmButton.disabled = true;
-                            try {
-                                await apiRequest(`/api/v1/automations/runs/${result.id}/confirm`, { method: 'POST' });
-                                loadAutomations();
-                            } catch (error) { alert(error.message); confirmButton.disabled = false; }
-                        });
-                        actions.appendChild(confirmButton);
-                    }
                     loadAutomations();
                 } catch (error) { alert(error.message); run.disabled = false; }
             });
@@ -513,6 +499,20 @@ async function loadAutomations() {
             state.className = 'status-text';
             state.textContent = run.status;
             row.append(info, state);
+            if (run.status === 'pending_confirmation') {
+                const confirm = document.createElement('button');
+                confirm.className = 'small-action';
+                confirm.type = 'button';
+                confirm.textContent = 'Confirmar';
+                confirm.addEventListener('click', async () => {
+                    confirm.disabled = true;
+                    try {
+                        await apiRequest(`/api/v1/automations/runs/${run.id}/confirm`, { method: 'POST' });
+                        loadAutomations();
+                    } catch (error) { alert(error.message); confirm.disabled = false; }
+                });
+                row.appendChild(confirm);
+            }
             if (['pending_confirmation', 'queued'].includes(run.status)) {
                 const cancel = document.createElement('button');
                 cancel.className = 'small-action';
