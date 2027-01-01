@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0018, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas y programaciones recurrentes; upgrade head validado por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0019, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes y workspace de proyectos; upgrade head validado por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -20,8 +20,8 @@
 | Integration Hub | GitHub personal cifrado por usuario; lectura de repositorios, creación de ramas, commits de archivos y pull requests con confirmación y auditoría; UI integrada | Prueba con token real en staging; OAuth, GitLab, Drive, MCP, navegador y conectores adicionales pendientes |
 | File Manager / File Studio | Subida, listado, descarga y borrado privados; generación de documentos y artefactos; indexación PDF/DOCX; cuota por usuario, SHA-256; plantillas de proyectos ZIP (web, FastAPI, Python CLI y Godot 2D) guardadas en el espacio privado | Montaje de volúmenes en Coolify, backup/restore real, antivirus, previews y OCR pendientes |
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
-| Agent Hub | Catálogo y búsqueda GitHub, revisión preliminar de licencia/actividad/releases, registro persistente de decisiones de administrador fijadas a SHA verificado y primer inventario de manifiestos/scripts; auditoría de decisiones | SBOM real, CVE scan, análisis de código y worker de instalación aislado/rollback pendientes; instalación sigue desactivada |
-| Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados, prioridades, fechas, agenda de vencimientos, eventos mínimos, archivado y aislamiento probado |
+| Agent Hub | Catálogo y búsqueda GitHub, revisión preliminar fijada a SHA, inventario de manifiestos/scripts, SBOM CycloneDX 1.5 y consulta OSV parcial de versiones exactas en lockfiles; auditoría | Análisis estático profundo, escaneo completo de dependencias, worker de instalación aislado y rollback pendientes; instalación sigue desactivada |
+| Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados, prioridades, fechas, agenda de vencimientos, workspace privado de archivos de proyecto con edición, import/export ZIP y preview HTML estática aislada; eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso | Worker/bridge/callback reales en Coolify, retries/backoff y ejecución real en staging pendientes |
 | TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
 | Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
@@ -36,7 +36,7 @@
 - Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
-- Code Studio tiene generación de ZIP para web, FastAPI, Python CLI y Godot 2D. IDE, edición en workspace, preview, terminal aislada y conexión segura a repositorios pendientes.
+- Code Studio tiene generación de ZIP para web, FastAPI, Python CLI y Godot 2D; workspace privado editable por proyecto, import/export ZIP validado y vista previa HTML estática sin scripts ni red. Terminal aislada, preview dinámico, depuración, colaboración en tiempo real y conexión segura a repositorios pendientes.
 - ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada y pasa las pruebas automatizadas; la prueba real con Ollama en staging sigue pendiente.
 - Execution Lab aislado para investigación y pruebas autorizadas.
 - Desktop Companion para Windows, después macOS/Linux.
@@ -271,7 +271,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Devuelve una lista explícita de comprobaciones manuales para código, dependencias, SBOM, permisos, artefactos, secretos, sandbox y rollback.
 - La interfaz administrativa permite solicitar esta evaluación desde cada tarjeta de agente.
 - La evaluación es solo una clasificación de metadatos públicos; no escanea malware, no audita el código ni habilita instalación. installation_enabled permanece siempre en false.
-- La instalación aislada y el pipeline de escaneo/revisión siguen pendientes.
+- El SBOM CycloneDX 1.5 y la consulta OSV cubren versiones exactas detectadas en cuatro formatos de lockfile. La instalación aislada y el análisis estático profundo siguen pendientes.
 
 
 ## ClourithAI Core — control de calidad de evidencias de aprendizaje
@@ -328,7 +328,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Añadido catálogo privado de plantillas y generación de proyectos ZIP para web estática HTML/CSS/JavaScript, API Python FastAPI y aplicación Python CLI.
 - Los ZIP se guardan en el almacenamiento privado del usuario, respetan la cuota individual y se descargan mediante el endpoint de archivos con control de propietario.
 - Las rutas dentro del ZIP son fijas y allowlisted; el nombre del proyecto se escapa en HTML. No se ejecutan scripts, no se instala dependencias y no se despliega código.
-- Es un generador de esqueletos iniciales, no todavía un IDE completo con edición de archivos, terminal o preview.
+- Se complementa con workspace privado por proyecto, edición de archivos, import/export ZIP con validación y vista previa HTML estática aislada. Todavía no ejecuta código, no incluye terminal ni depuración.
 
 - Se añade plantilla `ops/searxng/` con SearXNG y Redis sin puertos publicados, conectados a una red Docker privada compartida `clourithai-private`. El Core debe unirse a esa red y usar `SEARXNG_BASE_URL=http://searxng:8080`. La búsqueda usa Safe Search nivel 1.
 
@@ -363,4 +363,4 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Cada proyecto puede contener archivos de texto/código privados en base de datos, con rutas relativas, SHA-256, control de concurrencia optimista y aislamiento por propietario.
 - Límites: 512 KiB por archivo, 10 MiB y 500 archivos por proyecto. Se bloquean rutas de traversal, el directorio `.git`, archivos `.env` y claves privadas. Los eventos guardan solo ruta y tamaño, no contenido.
-- La UI permite crear, abrir, editar, guardar, eliminar exportar el workspace completo como ZIP e importar archivos ZIP validados, sin ejecutar su contenido. La ejecución de código permanece desactivada; incluye vista previa HTML estática aislada con sandbox sin scripts, formularios ni red. Todavía no hay terminal ni preview ejecutable.
+- La UI permite crear, abrir, editar, guardar, eliminar y exportar el workspace completo como ZIP, además de importar archivos ZIP validados, sin ejecutar su contenido. La ejecución de código permanece desactivada; incluye vista previa HTML estática aislada con sandbox sin scripts, formularios ni red. Todavía no hay terminal ni preview ejecutable.
