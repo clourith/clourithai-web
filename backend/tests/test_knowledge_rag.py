@@ -20,17 +20,6 @@ def test_semantic_retrieval_is_scoped_to_current_user(monkeypatch, tmp_path):
     async def setup():
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            await conn.execute(text("""
-                CREATE TABLE file_chunk_embeddings (
-                    id VARCHAR(36) PRIMARY KEY,
-                    chunk_id VARCHAR(36) NOT NULL,
-                    owner_user_id VARCHAR(36) NOT NULL,
-                    embedding_model VARCHAR(120) NOT NULL,
-                    embedding_json TEXT NOT NULL,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(chunk_id, embedding_model)
-                )
-            """))
         async with sessions() as db:
             db.add_all([
                 User(id="user-a", username="alice", username_normalized="alice",
