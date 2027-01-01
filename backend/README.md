@@ -167,3 +167,22 @@ Límites y garantías de esta fase:
 - No se ejecutan instalaciones automáticamente desde resultados de Hugging Face. El usuario debe elegir una referencia Ollama válida.
 - El catálogo no calcula todavía requisitos reales ni valida licencias legalmente. El Hardware Advisor existente debe ampliarse para puntuar modelos candidatos antes de habilitar una descarga desde la interfaz.
 - No exponer la API directamente al navegador: mantener el token en el backend y añadir autenticación/BFF antes de integrar la UI.
+
+
+## Hardware Advisor: evaluación previa de modelos
+
+- \`GET /api/v1/system/hardware\`: CPU, RAM disponible/total y disco visto por el contenedor del backend.
+- \`GET /api/v1/models/advisor\`: evaluación aproximada de modelos ya instalados.
+- \`POST /api/v1/models/advisor/evaluate\`: evalúa un candidato antes de descargarlo. Ejemplo de cuerpo:
+
+\`\`\`json
+{
+  "name": "qwen2.5:7b",
+  "size_bytes": 5000000000,
+  "context_length": 8192,
+  "quantization": "Q4_K_M",
+  "reserve_ram_gib": 4
+}
+\`\`\`
+
+La evaluación devuelve una categoría \`recommended\`, \`limited\`, \`not_recommended\` o \`incompatible\`; nunca inicia la descarga. El cálculo reserva memoria para otros servicios y aumenta la estimación al subir el contexto. El tamaño del archivo, la cuantización y el contexto no permiten conocer con exactitud el uso real: la VRAM no se detecta todavía de forma fiable, y los límites de Docker pueden hacer que las cifras del contenedor difieran de las del host. Antes de automatizar descargas, se deben contrastar las estimaciones con pruebas reales en el VPS.
