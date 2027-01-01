@@ -209,17 +209,17 @@ STATIC_CODE_EXTENSIONS = {
     ".json", ".dockerfile", ".tf", ".hcl",
 }
 STATIC_RULES = [
-    ("shell_true", "high", re.compile(r"\\bshell\\s*=\\s*True\\b")),
-    ("dynamic_eval_exec", "high", re.compile(r"\\b(?:eval|exec)\\s*\\(")),
-    ("os_system", "high", re.compile(r"\\bos\\.system\\s*\\(")),
-    ("subprocess_execution", "medium", re.compile(r"\\bsubprocess\\.(?:Popen|run|call)\\s*\\(")),
-    ("child_process_execution", "medium", re.compile(r"\\bchild_process\\.(?:exec|execSync|spawn)\\s*\\(")),
-    ("docker_socket_access", "high", re.compile(r"docker\\.sock")),
-    ("privileged_container", "high", re.compile(r"(?i)privileged\\s*:\\s*true")),
-    ("insecure_tls", "medium", re.compile(r"(?i)(?:verify\\s*=\\s*False|InsecureSkipVerify\\s*:\\s*true)")),
-    ("download_pipe_shell", "high", re.compile(r"(?i)(?:curl|wget)[^\\n|]*\\|\\s*(?:sh|bash)")),
-    ("world_writable_permissions", "medium", re.compile(r"chmod\\s+(?:-R\\s+)?777")),
-    ("possible_hardcoded_secret", "high", re.compile(r"(?i)\\b(?:api[_-]?key|secret|token|password)\\b\\s*[:=]\\s*['\"][A-Za-z0-9_+/=-]{16,}['\"]")),
+    ("shell_true", "high", re.compile(r"\bshell\s*=\s*True\b")),
+    ("dynamic_eval_exec", "high", re.compile(r"\b(?:eval|exec)\s*\(")),
+    ("os_system", "high", re.compile(r"\bos\.system\s*\(")),
+    ("subprocess_execution", "medium", re.compile(r"\bsubprocess\.(?:Popen|run|call)\s*\(")),
+    ("child_process_execution", "medium", re.compile(r"\bchild_process\.(?:exec|execSync|spawn)\s*\(")),
+    ("docker_socket_access", "high", re.compile(r"docker\.sock")),
+    ("privileged_container", "high", re.compile(r"(?i)privileged\s*:\s*true")),
+    ("insecure_tls", "medium", re.compile(r"(?i)(?:verify\s*=\s*False|InsecureSkipVerify\s*:\s*true)")),
+    ("download_pipe_shell", "high", re.compile(r"(?i)(?:curl|wget)[^\n|]*\|\s*(?:sh|bash)")),
+    ("world_writable_permissions", "medium", re.compile(r"chmod\s+(?:-R\s+)?777")),
+    ("possible_hardcoded_secret", "high", re.compile(r"(?i)\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*['\"][A-Za-z0-9_+/=-]{16,}['\"]")),
 ]
 
 
