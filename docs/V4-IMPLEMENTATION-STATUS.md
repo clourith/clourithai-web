@@ -643,3 +643,9 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Añadido middleware ASGI puro con presupuesto general de 32 MiB para cuerpos HTTP y una excepción de 105 MiB únicamente para `POST /api/v1/files`, que conserva el máximo de carga de archivo de 100 MiB más el encapsulado multipart. Rechaza `Content-Length` declarado excesivo antes de ejecutar la ruta y aplica un segundo límite contando los fragmentos recibidos, también para cuerpos sin longitud declarada; devuelve 413 al excederlo.
 - Las conexiones no HTTP pasan sin cambios. Añadidas pruebas para longitud declarada excesiva, cuerpo transmitido por encima del límite, cuerpo válido y scope WebSocket.
 - La suite completa de pytest, las comprobaciones PostgreSQL de concurrencia, rutas privadas, migraciones y validaciones de frontend/backup han pasado en CI `53175043790`; los builds de contenedores seguían en curso al registrar este estado.
+
+### Base de conocimiento privada — respuestas de embeddings Ollama acotadas
+
+- Las respuestas de `/api/embed` ahora se consumen mediante streaming con un máximo de 8 MB descomprimidos; la ruta de compatibilidad `/api/embeddings` y el inventario `/api/tags` usado por RAG quedan limitados a 1 MB.
+- El lector JSON permite presupuestos estructurales configurables. Para lotes RAG usa hasta 300.000 nodos, suficiente para 16 vectores de hasta 16.384 dimensiones, sin relajar el presupuesto predeterminado de otros metadatos Ollama.
+- Se añadieron pruebas de respuestas transmitidas excesivas y del lote de máxima dimensionalidad admitida. CI de implementación, pruebas y documentación: `53175553520`, `53175567377`, `53175590240`, `53175645476`, `53175653348`, `53175660875` y `53175669925`; permanecen en curso y no se registran como éxito.
