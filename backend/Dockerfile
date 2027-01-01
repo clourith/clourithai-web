@@ -11,7 +11,9 @@ COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./alembic.ini
 
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data/clourithai/files \
+    && chown -R appuser:appuser /data
 USER appuser
 EXPOSE 8000
 
