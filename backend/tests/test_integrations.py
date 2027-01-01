@@ -211,6 +211,16 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                 ))).scalars().all())
                 assert len(audit) == 1
                 assert '"path": "src/hello.py"' in audit[0].details_json
+                connected_events = list((await db.execute(select(AuditEvent).where(
+                    AuditEvent.action == "integration.connected"
+                ))).scalars().all())
+                disconnected_events = list((await db.execute(select(AuditEvent).where(
+                    AuditEvent.action == "integration.disconnected"
+                ))).scalars().all())
+                assert len(connected_events) == 3
+                assert len(disconnected_events) == 1
+                assert all(token not in event.details_json for event in connected_events + disconnected_events)
+                assert all(event.resource_id == connection_id for event in connected_events + disconnected_events)
 
         asyncio.run(verify_persisted())
     finally:
