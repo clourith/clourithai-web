@@ -99,6 +99,14 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
             assert detail.status_code == 200
             assert detail.json()["observation_count"] == 1
             assert detail.json()["distinct_sources"] == 1
+
+            closed = client.patch(
+                f"/api/v1/learning/runs/{run_id}",
+                headers=headers,
+                json={"status": "completed"},
+            )
+            assert closed.status_code == 200
+            assert closed.json()["status"] == "completed"
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(test_engine.dispose())
