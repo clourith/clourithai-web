@@ -159,7 +159,10 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
     except httpx.HTTPError:
         row.status = "failed"
         row.error_code = "n8n_unavailable"
-    row.finished_at = datetime.now(timezone.utc)
+    if row.status in {"succeeded", "failed"}:
+        row.finished_at = datetime.now(timezone.utc)
+    else:
+        row.finished_at = None
     if task_run is not None:
         task_run.status = row.status
         task_run.finished_at = row.finished_at
