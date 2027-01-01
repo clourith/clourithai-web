@@ -200,6 +200,15 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         )
         assert malicious.status_code == 422
 
+        binary_buffer = BytesIO()
+        with zipfile.ZipFile(binary_buffer, "w") as archive:
+            archive.writestr("binary.dat", b"\\x00\\x01")
+        binary = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("binary.zip", binary_buffer.getvalue(), "application/zip")},
+        )
+        assert binary.status_code == 422
+
         current["id"] = "workspace-b"
         assert client.get(f"/api/v1/projects/{project_id}/workspace/files").status_code == 404
         assert client.get(f"{base}/{file_id}").status_code == 404
