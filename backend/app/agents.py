@@ -165,6 +165,21 @@ def classify_agent_tree(tree: list[dict[str, Any]], truncated: bool = False) -> 
 MAX_LOCKED_DEPENDENCIES = 5_000
 
 
+def npm_package_name_from_lock_path(package_path: str) -> str | None:
+    parts = package_path.split("/")
+    positions = [index for index, part in enumerate(parts[:-1]) if part == "node_modules"]
+    if not positions:
+        return None
+    index = positions[-1] + 1
+    if index >= len(parts) or not parts[index]:
+        return None
+    if parts[index].startswith("@"):
+        if index + 1 >= len(parts) or not parts[index + 1]:
+            return None
+        return f"{parts[index]}/{parts[index + 1]}"
+    return parts[index]
+
+
 def parse_locked_dependencies(
     path: str, raw_text: str, max_dependencies: int = MAX_LOCKED_DEPENDENCIES,
 ) -> list[dict[str, str]]:
@@ -204,11 +219,11 @@ def parse_locked_dependencies(
             for package_path, details in packages.items():
                 if len(dependencies) >= limit:
                     break
-                if not isinstance(details, dict) or not isinstance(package_path, str) or not package_path.startswith("node_modules/"):
+                if not isinstance(details, dict) or not isinstance(package_path, str):
                     continue
-                name = package_path[len("node_modules/"):]
+                name = npm_package_name_from_lock_path(package_path)
                 version = details.get("version")
-                if isinstance(version, str):
+                if name and isinstance(version, str):
                     add("npm", name, version)
         else:
             # Iterative traversal avoids recursion exhaustion on adversarial
