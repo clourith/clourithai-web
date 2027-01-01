@@ -195,7 +195,6 @@ async def model_details(name: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail="Could not retrieve model details")
 
 
-@router.get("/catalog/search", dependencies=[Depends(require_admin)])
 async def read_bounded_huggingface_models(response: httpx.Response, max_bytes: int = 2_000_000) -> list[dict[str, Any]]:
     """Stream bounded Hugging Face catalogue JSON before normalizing model cards."""
     content_length = response.headers.get("content-length")
@@ -222,6 +221,7 @@ async def read_bounded_huggingface_models(response: httpx.Response, max_bytes: i
     return [item for item in payload if isinstance(item, dict)]
 
 
+@router.get("/catalog/search", dependencies=[Depends(require_admin)])
 async def search_catalog(
     q: str = Query(min_length=1, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
