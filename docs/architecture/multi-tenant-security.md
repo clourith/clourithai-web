@@ -123,3 +123,12 @@ Se ha añadido una prueba de regresión en `backend/tests/test_auth.py` que crea
 - Completar la verificación de despliegue en staging, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
 
 La existencia de código y pruebas no equivale a una certificación de seguridad ni demuestra que el entorno de producción esté protegido; el despliegue v4 permanece separado.
+
+## 9. Integration connection audit trail
+
+GitHub connection creation/reactivation and disconnection create owner-attributed
+audit events (`integration.connected` and `integration.disconnected`) tied to the
+connection ID. The event metadata is limited to provider, external account name,
+label and granted scopes; access tokens, encrypted credential material and
+authorization headers must never be copied into audit details. Branch creation,
+file commits and pull-request creation retain their separate action audit events.
