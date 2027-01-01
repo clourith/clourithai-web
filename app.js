@@ -318,7 +318,47 @@ async function sendMessage(message) {
             })
         });
         const data = await parseResponse(response);
-        loading.querySelector('p').textContent = data.reply || 'Los modelos no devolvieron una respuesta.';
+        const assistantReply = data.reply || 'Los modelos no devolvieron una respuesta.';
+        loading.querySelector('p').textContent = assistantReply;
+        const exportBar = document.createElement('div');
+        exportBar.className = 'chat-export-actions';
+        const markdownRows = assistantReply.split('\\n')
+            .filter(line => /^\\s*\\|.*\\|\\s*$/.test(line))
+            .map(line => line.trim().replace(/^\\||\\|$/g, '').split('|').map(cell => cell.trim()))
+            .filter(row => row.length && !row.every(cell => /^:?-{3,}:?$/.test(cell)));
+        const createExport = async (format) => {
+            const payload = {
+                format,
+                filename: 'respuesta-clourithai-' + new Date().toISOString().slice(0, 10),
+                title: 'Respuesta de ClourithAI',
+                content: assistantReply,
+                ...(format === 'xlsx' ? { rows: markdownRows } : {})
+            };
+            const created = await apiRequest('/api/v1/files/generated/structured', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+            const link = document.createElement('a');
+            link.href = created.download_url;
+            link.download = created.name;
+            link.textContent = 'Descargar ' + created.name;
+            link.className = 'chat-export-link';
+            exportBar.replaceChildren(link);
+        };
+        [['pdf', 'Guardar PDF'], ['docx', 'Guardar Word'], ...(markdownRows.length ? [['xlsx', 'Guardar Excel']] : [])].forEach(([format, label]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'small-action';
+            button.textContent = label;
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                try { await createExport(format); }
+                catch (error) { alert('No se pudo generar el archivo: ' + error.message); }
+                finally { button.disabled = false; }
+            });
+            exportBar.appendChild(button);
+        });
+        loading.querySelector('.message-content')?.appendChild(exportBar);
         if (Array.isArray(data.participants) && data.participants.length) {
             const detail = document.createElement('small');
             detail.className = 'message-time';
