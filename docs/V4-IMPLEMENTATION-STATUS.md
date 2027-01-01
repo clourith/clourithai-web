@@ -202,3 +202,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - El botón de micrófono existente utiliza Web Speech API del navegador para transcribir y escribir en el campo del chat.
 - Esta implementación no garantiza procesamiento local: según navegador y sistema, el audio puede enviarse al servicio de reconocimiento del proveedor del navegador. La interfaz ahora lo advierte explícitamente.
 - La sustitución por Whisper/faster-whisper autoalojado en CPU, con audio enviado únicamente al endpoint privado de ClourithAI y sin conservar grabaciones, queda como siguiente mejora de privacidad.
+
+
+## Transcripción de voz local — servicio aislado
+
+- Añadido endpoint autenticado `POST /api/v1/transcription` que exige sesión y CSRF, limita tamaño y formatos de audio y firma la petición interna con HMAC.
+- Añadido servicio independiente `backend/Dockerfile.voice` basado en faster-whisper, configurado inicialmente para CPU, cuantización int8 y modelo tiny.
+- El botón de micrófono ahora graba desde el navegador y envía el audio por HTTPS al Core; el Core lo reenvía al voice-worker por la red interna. El audio se procesa localmente en el VPS y el fichero temporal se elimina al terminar.
+- La primera descarga del modelo Whisper se realiza desde Hugging Face y se almacena en un volumen `/models`; no se usa una API de transcripción de pago.
+- El worker no expone puertos públicos y requiere un secreto HMAC compartido con Core.
+- Pendiente: configurar el servicio y volumen en Coolify, primer pull del modelo, medir consumo/latencia en el VPS y validar navegadores reales. Hasta ese despliegue, el endpoint devolverá servicio no disponible si el voice-worker no está configurado/activo.
