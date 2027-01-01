@@ -18,3 +18,41 @@ def test_rejects_invalid_model_references(value):
 
 def test_recovery_model_is_explicitly_defined():
     assert BACKUP_MODEL == "qwen2.5:3b"
+
+
+def test_model_pull_jobs_have_persistent_progress_and_recovery_fields():
+    from app.db import Base
+
+    table = Base.metadata.tables["model_pull_jobs"]
+    assert {
+        "id", "model_name", "status", "phase", "progress_percent",
+        "total_bytes", "completed_bytes", "error", "created_at",
+        "started_at", "finished_at", "updated_at",
+    }.issubset(set(table.columns.keys()))
+
+
+def test_model_pull_job_response_keeps_terminal_status_and_progress():
+    from datetime import datetime, timezone
+    from app.db import ModelPullJob
+    from app.model_manager import job_to_response
+
+    now = datetime.now(timezone.utc)
+    job = ModelPullJob(
+        id="job-123",
+        model_name="qwen2.5:7b",
+        status="interrupted",
+        phase="backend_restarted",
+        progress_percent=42.5,
+        total_bytes=1000,
+        completed_bytes=425,
+        error="Backend restarted.",
+        created_at=now,
+        started_at=now,
+        finished_at=now,
+        updated_at=now,
+    )
+    result = job_to_response(job)
+    assert result["job_id"] == "job-123"
+    assert result["status"] == "interrupted"
+    assert result["progress_percent"] == 42.5
+    assert result["completed_bytes"] == 425
