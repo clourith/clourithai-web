@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.collaboration as collaboration
+from app.collaboration import parse_collaboration_plan
 import app.main as core
 from app.db import Base, ModelAccessGrant, Message, User
 
@@ -61,6 +62,8 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
 
     async def fake_ask(client, model, system, prompt, max_output_tokens):
         calls.append((model, prompt))
+        if "planificador" in system.lower():
+            return '{"tasks":["Diseñar los componentes","Definir las pruebas"]}', {"eval_count": 12}
         if model == "qwen2.5:3b":
             return "Borrador inicial", {"eval_count": 20}
         if model == "reviewer:7b":
@@ -114,6 +117,28 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         ]
         assert [call[0] for call in calls] == ["qwen2.5:3b", "reviewer:7b", "advisor:7b"]
 
+        calls.clear()
+        planner = client.post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000126",
+            "prompt": "Construye un pequeño servicio web y prepara sus pruebas",
+            "mode": "planner",
+            "primary_model": "qwen2.5:3b",
+            "reviewer_model": "reviewer:7b",
+            "advisor_model": "advisor:7b",
+        })
+        assert planner.status_code == 200, planner.text
+        planner_result = planner.json()
+        assert planner_result["verification"] == "planner_worker_integrator"
+        assert planner_result["reply"] == "Síntesis final del consejo"
+        assert planner_result["plan"] == ["Diseñar los componentes", "Definir las pruebas"]
+        assert len(planner_result["work_results"]) == 2
+        assert [item["role"] for item in planner_result["participants"]] == [
+            "planner", "worker", "worker", "integrator"
+        ]
+        assert [call[0] for call in calls] == [
+            "qwen2.5:3b", "reviewer:7b", "reviewer:7b", "advisor:7b"
+        ]
+
         current["id"] = "user-b"
         cross_user = client.post("/api/v1/collaboration/run", json={
             "sessionId": "00000000-0000-0000-0000-000000000123",
@@ -151,3 +176,17 @@ def test_explicit_model_denial_overrides_wildcard_grant():
     assert collaboration._is_allowed("model-b", {"*", "!deny:model-a"}) is True
     assert collaboration._is_allowed("model-a", {"model-a"}) is True
     assert collaboration._is_allowed("model-a", {"!deny:model-a"}) is False
+
+
+def test_collaboration_plan_parser_rejects_unbounded_or_invalid_plans():
+    import pytest
+    from fastapi import HTTPException
+
+    assert parse_collaboration_plan('{"tasks":["A","B"]}') == ["A", "B"]
+    assert parse_collaboration_plan('Respuesta: {"tasks":["A","B","C"]}') == ["A", "B", "C"]
+    with pytest.raises(HTTPException):
+        parse_collaboration_plan("not json")
+    with pytest.raises(HTTPException):
+        parse_collaboration_plan('{"tasks":["only one"]}')
+    with pytest.raises(HTTPException):
+        parse_collaboration_plan('{"tasks":["A", "B", "C", "D", "E"]}')
