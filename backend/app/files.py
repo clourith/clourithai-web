@@ -6,17 +6,17 @@ import re
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
-from app.db import SessionLocal, User, UserFile
+from app.db import FileTextChunk, SessionLocal, User, UserFile
 
-router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])
+router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])\nknowledge_router = APIRouter(prefix="/api/v1/knowledge", tags=["private-knowledge-base"])
 MAX_ABSOLUTE_UPLOAD_BYTES = 100 * 1024 * 1024
 GENERATED_EXTENSIONS = {
     ".txt", ".md", ".json", ".csv", ".html", ".css", ".js", ".mjs",
@@ -30,6 +30,33 @@ class GeneratedFileRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     content: str = Field(max_length=5_000_000)
 
+
+
+
+INDEXABLE_EXTENSIONS = GENERATED_EXTENSIONS
+MAX_INDEX_BYTES = 2 * 1024 * 1024
+CHUNK_SIZE = 1600
+CHUNK_OVERLAP = 200
+
+
+def _text_chunks(filename: str, data: bytes) -> list[str]:
+    if Path(filename).suffix.lower() not in INDEXABLE_EXTENSIONS:
+        return []
+    text = data[:MAX_INDEX_BYTES].decode("utf-8", errors="replace").replace(chr(0), "").strip()
+    if not text:
+        return []
+    step = CHUNK_SIZE - CHUNK_OVERLAP
+    chunks = [text[start:start + CHUNK_SIZE] for start in range(0, len(text), step)]
+    return [chunk for chunk in chunks[:1500] if chunk.strip()]
+
+
+def _add_text_chunks(db: AsyncSession, file_id: str, owner_user_id: str,
+                     filename: str, data: bytes) -> None:
+    db.add_all([
+        FileTextChunk(file_id=file_id, owner_user_id=owner_user_id,
+                      chunk_index=index, content=chunk)
+        for index, chunk in enumerate(_text_chunks(filename, data))
+    ])
 
 
 async def get_db():
@@ -99,6 +126,7 @@ async def upload_private_file(
     )
     try:
         db.add(row)
+        _add_text_chunks(db, file_id, user.id, row.original_name, data)
         await db.commit()
         await db.refresh(row)
     except Exception:
@@ -143,6 +171,7 @@ async def create_generated_text_file(
     )
     try:
         db.add(row)
+        _add_text_chunks(db, file_id, user.id, row.original_name, data)
         await db.commit()
         await db.refresh(row)
     except Exception:
@@ -192,6 +221,44 @@ async def delete_private_file(
     if row is None:
         raise HTTPException(status_code=404, detail="File not found")
     target = _storage_target(row.storage_key)
+    await db.execute(delete(FileTextChunk).where(FileTextChunk.file_id == row.id, FileTextChunk.owner_user_id == user.id))
     await db.delete(row)
     await db.commit()
     await asyncio.to_thread(target.unlink, missing_ok=True)
+
+@knowledge_router.get("/search")
+async def search_private_knowledge(
+    q: str = Query(min_length=2, max_length=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="La búsqueda debe contener al menos dos caracteres")
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rows = (await db.execute(
+        select(FileTextChunk, UserFile)
+        .join(UserFile, UserFile.id == FileTextChunk.file_id)
+        .where(
+            FileTextChunk.owner_user_id == user.id,
+            UserFile.owner_user_id == user.id,
+            FileTextChunk.content.ilike(f"%{escaped}%", escape="\\"),
+        )
+        .order_by(FileTextChunk.created_at.desc())
+        .limit(25)
+    )).all()
+    results = []
+    for chunk, file_row in rows:
+        position = chunk.content.lower().find(query.lower())
+        start = max(0, position - 100) if position >= 0 else 0
+        results.append({
+            "file_id": file_row.id,
+            "filename": file_row.original_name,
+            "chunk_index": chunk.chunk_index,
+            "snippet": chunk.content[start:start + 320],
+        })
+    return {"query": query, "results": results, "count": len(results),
+            "search_type": "private_text_search",
+            "note": "La búsqueda actual es textual; no usa embeddings ni búsqueda semántica."}
+
+
