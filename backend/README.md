@@ -258,6 +258,7 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - Administrator-managed templates are registered by a stable `workflow_key`.
 - Only fixed n8n webhook paths (`webhook/<slug>` or `webhook-test/<slug>`) are accepted; users cannot supply URLs, hosts, ports, or webhook paths.
 - Users can list enabled templates, request runs, confirm templates that require confirmation, inspect their own run history, and cancel runs before dispatch.
+- Project tasks can launch an approved workflow through `POST /api/v1/tasks/{task_id}/runs`; `GET /api/v1/tasks/{task_id}/runs` returns the task owner's execution history. TaskRun records are linked to automation runs and updated with dispatch outcomes.
 - Each run is owned by the requesting user. Other users receive 404 for its confirmation/cancellation and never see it in their run list.
 - `Idempotency-Key` prevents duplicate dispatches per user.
 - The bridge sends a timestamped HMAC-SHA256 signature and stable run ID to n8n. Redirects are disabled; raw upstream response bodies and secrets are not stored.
