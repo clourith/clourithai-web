@@ -291,6 +291,18 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
 
 
 
+
+def test_partial_static_scan_without_findings_is_not_labeled_low_risk():
+    from app.agents import static_scan_risk_level
+
+    assert static_scan_risk_level([], 2, 0, False) == "low"
+    assert static_scan_risk_level([], 2, 1, False) == "not_assessed"
+    assert static_scan_risk_level([], 2, 0, True) == "not_assessed"
+    assert static_scan_risk_level(
+        [{"severity": "high"}], 1, 1, True
+    ) == "high"
+
+
 def test_external_json_structure_enforces_depth_and_node_budgets():
     from app.agents import json_structure_within_limits
 
