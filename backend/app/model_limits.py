@@ -16,62 +16,58 @@ from app.db import ModelAccessGrant, ModelExecutionLease, User
 LEASE_TTL = timedelta(minutes=15)
 
 
-async def acquire_model_execution_lease(
-    db,
-    user: User,
-    model: str,
-) -> str | None:
+async def acquire_model_execution_lease(db, user: User, model: str) -> str | None:
     if user.role == "admin":
         return None
 
     grant = (await db.execute(
-            select(ModelAccessGrant)
-            .where(
-                ModelAccessGrant.user_id == user.id,
-                ModelAccessGrant.resource_type == "model",
-                ModelAccessGrant.resource_id == model,
-            )
-            .with_for_update()
+        select(ModelAccessGrant)
+        .where(
+            ModelAccessGrant.user_id == user.id,
+            ModelAccessGrant.resource_type == "model",
+            ModelAccessGrant.resource_id == model,
+        )
+        .with_for_update()
     )).scalar_one_or_none()
     if grant is None:
         grant = (await db.execute(
-                select(ModelAccessGrant)
-                .where(
-                    ModelAccessGrant.user_id == user.id,
-                    ModelAccessGrant.resource_type == "local_models",
-                    ModelAccessGrant.resource_id == "*",
-                )
-                .with_for_update()
+            select(ModelAccessGrant)
+            .where(
+                ModelAccessGrant.user_id == user.id,
+                ModelAccessGrant.resource_type == "local_models",
+                ModelAccessGrant.resource_id == "*",
+            )
+            .with_for_update()
         )).scalar_one_or_none()
 
     if grant is None or not grant.allowed or grant.max_concurrent is None:
-            return None
+        return None
 
     now = datetime.now(timezone.utc)
     await db.execute(delete(ModelExecutionLease).where(
-            ModelExecutionLease.user_id == user.id,
-            ModelExecutionLease.model == model,
-            ModelExecutionLease.expires_at <= now,
-        ))
+        ModelExecutionLease.user_id == user.id,
+        ModelExecutionLease.model == model,
+        ModelExecutionLease.expires_at <= now,
+    ))
     active = await db.scalar(select(func.count()).select_from(ModelExecutionLease).where(
-            ModelExecutionLease.user_id == user.id,
-            ModelExecutionLease.model == model,
-            ModelExecutionLease.expires_at > now,
-        ))
+        ModelExecutionLease.user_id == user.id,
+        ModelExecutionLease.model == model,
+        ModelExecutionLease.expires_at > now,
+    ))
     if int(active or 0) >= grant.max_concurrent:
         await db.commit()
         raise HTTPException(
-                status_code=429,
-                detail="Has alcanzado el máximo de ejecuciones simultáneas permitido para este modelo.",
-                headers={"Retry-After": "5"},
-            )
+            status_code=429,
+            detail="Has alcanzado el máximo de ejecuciones simultáneas permitido para este modelo.",
+            headers={"Retry-After": "5"},
+        )
 
     lease_id = str(uuid4())
     db.add(ModelExecutionLease(
-            id=lease_id,
-            user_id=user.id,
-            model=model,
-            expires_at=now + LEASE_TTL,
+        id=lease_id,
+        user_id=user.id,
+        model=model,
+        expires_at=now + LEASE_TTL,
     ))
     await db.commit()
     return lease_id
