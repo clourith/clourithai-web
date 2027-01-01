@@ -56,3 +56,47 @@ def test_model_pull_job_response_keeps_terminal_status_and_progress():
     assert result["status"] == "interrupted"
     assert result["progress_percent"] == 42.5
     assert result["completed_bytes"] == 425
+
+
+def test_model_pull_preflight_blocks_unsafe_estimates_and_requires_confirmation(monkeypatch):
+    import app.model_manager as manager
+
+    gib = 1024 ** 3
+    monkeypatch.setattr(manager, "current_hardware", lambda: {
+        "cpu_cores": 8,
+        "ram_total_bytes": 16 * gib,
+        "ram_available_bytes": 4 * gib,
+        "disk_free_bytes": 100 * gib,
+    })
+    payload = manager.PullRequest(
+        name="qwen2.5:14b",
+        estimated_size_bytes=4 * gib,
+        context_length=4096,
+    )
+    with pytest.raises(HTTPException) as blocked:
+        manager.assess_model_pull(payload)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["download_started"] is False
+    assert blocked.value.detail["assessment"]["status"] == "not_recommended"
+
+    # A marginal model requires an explicit administrator override.
+    monkeypatch.setattr(manager, "current_hardware", lambda: {
+        "cpu_cores": 8,
+        "ram_total_bytes": 8 * gib,
+        "ram_available_bytes": 7 * gib,
+        "disk_free_bytes": 100 * gib,
+    })
+    limited = manager.PullRequest(
+        name="small-model:latest",
+        estimated_size_bytes=3 * gib,
+        reserve_ram_gib=1.0,
+    )
+    with pytest.raises(HTTPException) as confirmation:
+        manager.assess_model_pull(limited)
+    assert confirmation.value.status_code == 409
+    assert confirmation.value.detail["requires_confirmation"] is True
+
+    approved = limited.model_copy(update={"confirm_limited": True})
+    result = manager.assess_model_pull(approved)
+    assert result["status"] == "limited"
+    assert result["estimate_is_approximate"] is True
