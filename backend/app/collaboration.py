@@ -93,6 +93,9 @@ async def _ask_authorized_model(
             status_code=403,
             detail=f"No tienes permiso para utilizar el modelo: {model}",
         )
+    # End the read transaction before inference so the next model step sees
+    # administrator grant changes committed while this model was running.
+    await db.commit()
     return await _ask_model(client, model, system, prompt, max_output_tokens)
 
 
