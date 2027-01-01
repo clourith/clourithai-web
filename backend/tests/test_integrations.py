@@ -86,7 +86,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         result = connected.json()
         assert result["external_username"] == "alice-gh"
         assert result["write_enabled"] == "requires_token_permission_and_confirmation"
-        assert "token" not in connected.text.lower()
+        assert token not in connected.text
         connection_id = result["id"]
 
         listed = client.get("/api/v1/integrations/connections")
