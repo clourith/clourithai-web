@@ -430,3 +430,29 @@ def test_ollama_manifest_structure_enforces_depth_and_node_budgets():
     assert manager.registry_manifest_within_limits({"layers": [{"size": 10}]})
     assert not manager.registry_manifest_within_limits([[[1]]], max_depth=2)
     assert not manager.registry_manifest_within_limits([1, 2, 3], max_nodes=3)
+
+
+def test_huggingface_catalog_reader_enforces_response_and_structure_budgets():
+    import asyncio
+    import httpx
+    import pytest
+    import app.model_manager as manager
+
+    async def run_checks():
+        valid = httpx.Response(200, content=b'[{"id":"org/model","tags":["text-generation"]}]')
+        assert await manager.read_bounded_huggingface_models(valid, max_bytes=200) == [
+            {"id": "org/model", "tags": ["text-generation"]}
+        ]
+        oversized = httpx.Response(200, headers={"content-length": "201"}, content=b"[]")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_huggingface_models(oversized, max_bytes=200)
+        malformed = httpx.Response(200, content=b"not-json")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_huggingface_models(malformed, max_bytes=200)
+        nested = b'[' + b'{"x":' * 110 + b'0' + b'}' * 110 + b']'
+        with pytest.raises(ValueError):
+            await manager.read_bounded_huggingface_models(
+                httpx.Response(200, content=nested), max_bytes=1000
+            )
+
+    asyncio.run(run_checks())
