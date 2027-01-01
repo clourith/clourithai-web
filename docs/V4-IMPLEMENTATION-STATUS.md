@@ -455,3 +455,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - This serializes concurrent valid callback deliveries on PostgreSQL, preventing two simultaneous callbacks from both observing a non-terminal run and creating duplicate completion notifications.
 - Added a replay test: submitting the same valid callback after completion returns the terminal result without creating a second notification.
 - CI for the callback-lock and replay-test commits must be checked to completion before treating this change as verified.
+
+
+
+## Agent Hub bounded GitHub tree inspection
+
+- Supply-chain inventory, lockfile/SBOM scanning and static source scanning now reject malformed Git tree payloads and trees above 50,000 entries before processing them.
+- This caps local inventory and candidate-selection work on unusually large repositories; truncated GitHub trees remain explicitly rejected for scans that would otherwise claim completeness.
+- Added tests for malformed tree payloads, over-limit trees and filtering non-object entries.
+- CI must complete successfully before this hardening is considered verified.
