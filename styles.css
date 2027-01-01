@@ -1981,3 +1981,17 @@ footer span {
   color: #8f9fbe;
   font-size: 10px;
 }
+
+.integration-item {
+  display: grid;
+  gap: 7px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(116,139,219,.16);
+}
+.integration-item:last-child { border-bottom: 0; }
+.integration-item b { color: #e6edff; font-size: 12px; }
+.integration-item small { color: #91a1c4; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.integration-item a { color: #9db8ff; font-size: 12px; overflow-wrap: anywhere; }
+.integration-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.integration-actions .secondary-action { padding: 6px 9px; font-size: 10px; }
+.integration-actions .secondary-action:disabled { opacity: .45; cursor: not-allowed; }
