@@ -136,3 +136,13 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - Los archivos del workspace se guardan en PostgreSQL, ligados al propietario y al proyecto. No se requiere un volumen adicional para estos archivos; los adjuntos de File Manager sí requieren `/data/clourithai/files`.
 - Límites de workspace: 512 KiB por archivo, 10 MiB y 500 archivos por proyecto. Los ZIP se limitan a 10 MiB comprimidos y descomprimidos; se rechazan traversal, enlaces, archivos especiales, entradas cifradas, rutas de secretos, contenido binario y ratios de compresión sospechosos.
 - La vista previa HTML es estática y aislada. No permite scripts, formularios ni conexiones de red. No usarla como prueba de ejecución de una aplicación real.
+
+
+
+### Agent Hub execution boundary
+
+- Agent Hub review decisions, including `approved_for_sandbox`, are metadata-only and never enable installation or code execution.
+- Do not mount the Docker socket, host filesystem, production secrets, SSH keys or administrator credentials into Core API, automation-worker or voice-worker containers.
+- Do not deploy third-party agent repositories as application containers or execute their install scripts during staging validation.
+- Any future execution runner must be a separately reviewed disposable sandbox with immutable commit pinning, non-root execution, no host/Docker socket mounts, strict CPU/RAM/PID/disk/time limits, restricted network egress, ephemeral filesystem, secret-free environment and verified teardown.
+- Staging acceptance must explicitly verify that an approved review record still returns `installation_enabled=false` and that no API route starts third-party code.
