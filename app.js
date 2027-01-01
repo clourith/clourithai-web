@@ -271,6 +271,7 @@ function showWorkspaceView(view) {
     if (view === 'projects') loadProjects();
     if (view === 'automations') loadAutomations();
     if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
+    if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
@@ -747,10 +748,201 @@ document.getElementById('modelGrantForm').addEventListener('submit', async event
 });
 \ndocument.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
 
+// ---------- Model Hub: administrator-only local model management ----------
+function formatBytes(bytes) {
+    if (bytes === null || bytes === undefined || !Number.isFinite(Number(bytes))) return 'No disponible';
+    const value = Number(bytes);
+    if (value >= 1024 ** 3) return (value / (1024 ** 3)).toFixed(1) + ' GiB';
+    if (value >= 1024 ** 2) return (value / (1024 ** 2)).toFixed(0) + ' MiB';
+    return value.toLocaleString() + ' bytes';
+}
+
+async function loadModelHub() {
+    if (currentUser?.role !== 'admin') return;
+    const installedList = document.getElementById('installedModels');
+    const jobsList = document.getElementById('modelJobs');
+    try {
+        const [inventory, jobs, hardware, advice] = await Promise.all([
+            apiRequest('/api/v1/model-hub/installed'),
+            apiRequest('/api/v1/model-hub/jobs'),
+            apiRequest('/api/v1/system/hardware'),
+            apiRequest('/api/v1/models/advisor')
+        ]);
+
+        const hardwareSummary = document.getElementById('hardwareSummary');
+        hardwareSummary.replaceChildren();
+        const stats = [
+            ['CPU', `${hardware.cpu_cores} núcleos`],
+            ['RAM total', formatBytes(hardware.ram_total_bytes)],
+            ['RAM disponible', formatBytes(hardware.ram_available_bytes)],
+            ['Disco libre', formatBytes(hardware.disk_free_bytes)],
+            ['GPU detectada', hardware.gpu_device_detected ? 'Sí · VRAM sin medir' : 'No detectada']
+        ];
+        stats.forEach(([label, value]) => {
+            const row = document.createElement('div');
+            row.className = 'hardware-stat';
+            const name = document.createElement('span');
+            name.textContent = label;
+            const val = document.createElement('b');
+            val.textContent = value;
+            row.append(name, val);
+            hardwareSummary.appendChild(row);
+        });
+
+        const adviceList = document.getElementById('modelAdvice');
+        adviceList.replaceChildren();
+        if (!advice.models.length) addEmptyState(adviceList, 'No hay modelos locales para evaluar.');
+        advice.models.forEach(model => {
+            const row = document.createElement('article');
+            row.className = 'model-advice-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = model.name;
+            const reason = document.createElement('small');
+            reason.textContent = model.reason;
+            info.append(title, reason);
+            const state = document.createElement('span');
+            state.className = 'advice-status ' + model.status;
+            const labels = { recommended: 'Recomendado', limited: 'Con límites', not_recommended: 'No recomendado', incompatible: 'No compatible', unknown: 'Desconocido' };
+            state.textContent = labels[model.status] || model.status;
+            row.append(info, state);
+            adviceList.appendChild(row);
+        });
+
+        installedList.replaceChildren();
+        if (!inventory.models.length) addEmptyState(installedList, 'No hay modelos instalados.');
+        inventory.models.forEach(model => {
+            const nameValue = model.name || model.model || 'Modelo desconocido';
+            const row = document.createElement('article');
+            row.className = 'model-inventory-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = nameValue;
+            const meta = document.createElement('small');
+            meta.textContent = `${formatBytes(model.size)} · ${model.details?.format || 'Ollama local'}`;
+            info.append(title, meta);
+            row.appendChild(info);
+            if (nameValue !== inventory.backup_model) {
+                const remove = document.createElement('button');
+                remove.className = 'small-action';
+                remove.type = 'button';
+                remove.textContent = 'Eliminar';
+                remove.addEventListener('click', async () => {
+                    if (!window.confirm(`¿Eliminar ${nameValue}? Esta acción borra el modelo local.`)) return;
+                    try {
+                        await apiRequest(`/api/v1/model-hub/installed/${encodeURIComponent(nameValue)}`, {
+                            method: 'DELETE', body: JSON.stringify({ confirm: true })
+                        });
+                        loadModelHub();
+                    } catch (error) { alert(error.message); }
+                });
+                row.appendChild(remove);
+            } else {
+                const protectedLabel = document.createElement('span');
+                protectedLabel.className = 'advice-status recommended';
+                protectedLabel.textContent = 'Respaldo protegido';
+                row.appendChild(protectedLabel);
+            }
+            installedList.appendChild(row);
+        });
+
+        jobsList.replaceChildren();
+        if (!jobs.jobs.length) addEmptyState(jobsList, 'No hay descargas registradas.');
+        jobs.jobs.forEach(job => {
+            const row = document.createElement('article');
+            row.className = 'model-job-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = job.name;
+            const meta = document.createElement('small');
+            meta.textContent = `${job.status} · ${job.phase || ''} · ${job.progress_percent == null ? 'progreso sin porcentaje' : job.progress_percent + '%'}`;
+            info.append(title, meta);
+            row.appendChild(info);
+            if (['queued', 'running', 'cancelling'].includes(job.status)) {
+                const cancel = document.createElement('button');
+                cancel.className = 'small-action';
+                cancel.type = 'button';
+                cancel.textContent = 'Cancelar';
+                cancel.addEventListener('click', async () => {
+                    try {
+                        await apiRequest(`/api/v1/model-hub/jobs/${job.job_id}/cancel`, { method: 'POST' });
+                        loadModelHub();
+                    } catch (error) { alert(error.message); }
+                });
+                row.appendChild(cancel);
+            }
+            if (job.progress_percent != null) {
+                const progress = document.createElement('div');
+                progress.className = 'job-progress';
+                const bar = document.createElement('span');
+                bar.style.width = Math.max(0, Math.min(100, job.progress_percent)) + '%';
+                progress.appendChild(bar);
+                row.appendChild(progress);
+            }
+            jobsList.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(installedList, 'No se pudo cargar Model Hub: ' + error.message);
+    }
+}
+
+document.getElementById('refreshModelHub').addEventListener('click', loadModelHub);
+document.getElementById('pullModelForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('pullModelFeedback');
+    try {
+        const result = await apiRequest('/api/v1/model-hub/pull', {
+            method: 'POST', body: JSON.stringify({ name: data.get('name').trim() })
+        });
+        feedback.textContent = result.duplicate ? 'La descarga ya estaba en curso.' : 'Descarga añadida a la cola.';
+        loadModelHub();
+    } catch (error) { feedback.textContent = error.message; }
+});
+
+document.getElementById('modelSearchForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const query = new FormData(form).get('q').trim();
+    const list = document.getElementById('modelCatalog');
+    addEmptyState(list, 'Buscando en Hugging Face…');
+    try {
+        const data = await apiRequest(`/api/v1/model-hub/catalog/search?q=${encodeURIComponent(query)}&limit=20`);
+        list.replaceChildren();
+        if (!data.results.length) addEmptyState(list, 'No se encontraron modelos.');
+        data.results.forEach(model => {
+            const row = document.createElement('article');
+            row.className = 'catalog-result';
+            const info = document.createElement('div');
+            info.className = 'catalog-meta';
+            const title = document.createElement('b');
+            title.textContent = model.id || 'Modelo sin identificador';
+            const meta = document.createElement('small');
+            meta.textContent = `Licencia: ${model.license || 'no declarada'} · Descargas: ${model.downloads ?? 'N/D'} · Likes: ${model.likes ?? 'N/D'} · Compatibilidad Ollama: no verificada`;
+            const activity = document.createElement('small');
+            activity.textContent = model.last_modified ? 'Última modificación: ' + new Date(model.last_modified).toLocaleDateString() : 'Actividad no disponible';
+            info.append(title, meta, activity);
+            if (model.url) {
+                const link = document.createElement('a');
+                link.href = model.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = 'Ver repositorio';
+                info.appendChild(link);
+            }
+            row.appendChild(info);
+            list.appendChild(row);
+        });
+    } catch (error) { addEmptyState(list, 'Error al buscar modelos: ' + error.message); }
+});
+
+
 // Keep admin controls invisible for non-admin accounts.
 const originalShowApp = showApp;
 showApp = function(user, token) {
     originalShowApp(user, token);
     document.getElementById('adminNav').classList.toggle('hidden', user.role !== 'admin');
+    document.getElementById('modelsNav').classList.toggle('hidden', user.role !== 'admin');
     showWorkspaceView('home');
 };
