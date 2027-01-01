@@ -41,6 +41,17 @@ class GitHubBranchCreate(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class GitHubFileCommitCreate(BaseModel):
+    repository: str = Field(min_length=3, max_length=200)
+    path: str = Field(min_length=1, max_length=240)
+    content: str = Field(max_length=100000)
+    message: str = Field(min_length=1, max_length=200)
+    branch: str = Field(min_length=1, max_length=200)
+    confirm: bool = False
+
+    model_config = {"extra": "forbid"}
+
+
 class GitHubPullRequestCreate(BaseModel):
     repository: str = Field(min_length=3, max_length=200)
     title: str = Field(min_length=1, max_length=256)
@@ -202,6 +213,65 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
     except ValueError:
         raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
     return {"branch": branch_name, "base": base_name, "sha": sha, "url": data.get("url")}
+
+
+def validate_github_file_path(path: str) -> str:
+    value = path.strip()
+    if (not value or value.startswith("/") or "\\" in value
+            or any(ord(char) < 32 for char in value)
+            or len(value) > 240):
+        raise HTTPException(status_code=422, detail="Invalid repository file path")
+    parts = value.split("/")
+    if any(part in {"", ".", ".."} or part.startswith(".") and part in {".git", ".github"} for part in parts):
+        raise HTTPException(status_code=422, detail="Invalid repository file path")
+    if not re.fullmatch(r"[A-Za-z0-9._ @+-]+(?:/[A-Za-z0-9._ @+-]+)*", value):
+        raise HTTPException(status_code=422, detail="Repository file path contains unsupported characters")
+    return value
+
+
+async def github_commit_file(token: str, repository: str, payload: GitHubFileCommitCreate) -> dict[str, Any]:
+    validate_github_repository(repository)
+    path = validate_github_file_path(payload.path)
+    branch = validate_git_branch_name(payload.branch)
+    message = payload.message.strip()
+    if not message or any(ord(char) < 32 for char in message):
+        raise HTTPException(status_code=422, detail="Invalid commit message")
+    headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
+    body = {
+        "message": message,
+        "content": base64.b64encode(payload.content.encode("utf-8")).decode("ascii"),
+        "branch": branch,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
+            response = await client.put(
+                f"{GITHUB_API}/repos/{repository}/contents/{path}", headers=headers, json=body
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
+    if response.status_code == 401:
+        raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+    if response.status_code == 403:
+        raise HTTPException(status_code=403, detail="GitHub denied the commit; check contents write permission")
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="Repository or target branch was not found")
+    if response.status_code == 409:
+        raise HTTPException(status_code=409, detail="GitHub detected a repository conflict; refresh and retry")
+    if response.status_code not in {200, 201}:
+        raise HTTPException(status_code=502, detail="GitHub rejected the file commit")
+    try:
+        result = response.json()
+        commit = result.get("commit") or {}
+        content = result.get("content") or {}
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid commit response")
+    return {
+        "path": path,
+        "branch": branch,
+        "commit_sha": commit.get("sha"),
+        "commit_url": commit.get("html_url"),
+        "content_sha": content.get("sha"),
+    }
 
 
 async def github_create_pull_request(token: str, repository: str, payload: GitHubPullRequestCreate) -> dict[str, Any]:
@@ -385,6 +455,34 @@ async def create_github_branch(
         resource_type="github_repository",
         resource_id=payload.repository,
         details_json=json.dumps({"branch": result["branch"], "base": result["base"], "sha": result["sha"]}),
+    ))
+    connection.last_verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"connection_id": connection.id, "repository": payload.repository, **result}
+
+
+@router.post("/{connection_id}/github/files", status_code=201)
+async def commit_github_file(
+    connection_id: UUID,
+    payload: GitHubFileCommitCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    if not payload.confirm:
+        raise HTTPException(status_code=409, detail="Explicit confirmation is required before committing a file")
+    connection, credential = await owned_connection(db, user, str(connection_id))
+    token = decrypt_user_credential(credential, user.id)
+    result = await github_commit_file(token, payload.repository, payload)
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="github.file.committed",
+        resource_type="github_repository",
+        resource_id=payload.repository,
+        details_json=json.dumps({
+            "path": result["path"], "branch": result["branch"], "commit_sha": result["commit_sha"]
+        }),
     ))
     connection.last_verified_at = datetime.now(timezone.utc)
     await db.commit()
