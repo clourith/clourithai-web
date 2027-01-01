@@ -19,7 +19,7 @@
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
 | File Manager | Subida, listado, descarga y borrado privados; creación de artefactos de texto/código; indexación textual por chunks con búsqueda privada; SHA-256 y almacenamiento fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews y generación de documentos Office/PDF pendientes |
-| Knowledge Base | Búsqueda textual privada sobre archivos de texto/código indexados por chunks; aislamiento por propietario y borrado asociado al archivo | Extracción PDF/DOCX, OCR, embeddings, búsqueda semántica, RAG, citas y evaluación de relevancia pendientes |
+| Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; prueba de aislamiento entre usuarios | Inyección de contexto RAG en el chat, citas en respuestas, extracción PDF/DOCX, OCR y evaluación de relevancia pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y ejecutar reindexado |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
@@ -76,7 +76,7 @@
 2. Implementar TaskRun + Automation Bridge n8n con permisos por usuario, confirmación y cancelación.
 3. Crear la UI real de login, administración y proyectos/tareas.
 4. Completar Model Hub/Hardware Advisor con fuentes, estimaciones y límites verificables.
-5. Completar memoria semántica y Learning Pipeline.
+5. Integrar la recuperación semántica privada con el chat (RAG con citas), añadir extracción PDF/DOCX y evaluación de relevancia; después completar memoria semántica y Learning Pipeline.
 6. Integration Hub y Agent installation pipeline.
 7. File/Knowledge/Web/Code Studios.
 8. Image/Video/Music/Game Studios.
@@ -84,3 +84,12 @@
 10. Staging, pruebas de carga/seguridad, backup/restore y despliegue gradual.
 
 Los módulos solo pasan a «implementados» cuando existe código, pruebas y documentación coherente. Una especificación o maqueta visual no cuenta como funcionalidad terminada.
+
+
+## Avance de Knowledge Base — embeddings locales
+
+- Migración `0013_knowledge_embeddings`: tabla de embeddings vinculada a cada fragmento y propietario, con cascada al borrar el fragmento/usuario.
+- `backend/app/knowledge_rag.py`: `POST /api/v1/knowledge/reindex` genera embeddings en Ollama por lotes de 16 para los documentos del usuario autenticado; `POST /api/v1/knowledge/retrieve` vectoriza la consulta y devuelve los fragmentos top-k por similitud coseno.
+- Modelo configurable mediante `CLOURITHAI_EMBEDDING_MODEL`; valor predeterminado `nomic-embed-text`. No descarga el modelo automáticamente: si no está instalado, devuelve un error explícito y el administrador debe instalarlo desde Model Hub.
+- La recuperación filtra por propietario tanto en el índice como en los fragmentos y los archivos originales. La prueba `test_semantic_retrieval_is_scoped_to_current_user` comprueba que no se filtran documentos de otra cuenta.
+- Estado: API de recuperación semántica implementada; todavía no está conectada al endpoint de chat, por lo que el chat no usa automáticamente estos documentos. Esa integración y las citas visibles son el siguiente paso.
