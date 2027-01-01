@@ -540,3 +540,55 @@ def test_ollama_metadata_reader_enforces_body_and_structure_budgets():
             )
 
     asyncio.run(run_checks())
+
+
+
+def test_model_delete_is_blocked_while_execution_lease_is_active(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class Result:
+        def scalar_one_or_none(self):
+            return "active-lease"
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def execute(self, statement):
+            return Result()
+
+    class FakeSessionFactory:
+        def __call__(self):
+            return FakeSession()
+
+    monkeypatch.setattr(manager, "SessionLocal", FakeSessionFactory())
+    with pytest.raises(HTTPException) as blocked:
+        asyncio.run(manager.ensure_model_not_in_use("qwen2.5:7b"))
+    assert blocked.value.status_code == 409
+    assert "currently in use" in blocked.value.detail
+
+
+def test_model_delete_allows_model_without_active_execution_lease(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class Result:
+        def scalar_one_or_none(self):
+            return None
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def execute(self, statement):
+            return Result()
+
+    class FakeSessionFactory:
+        def __call__(self):
+            return FakeSession()
+
+    monkeypatch.setattr(manager, "SessionLocal", FakeSessionFactory())
+    asyncio.run(manager.ensure_model_not_in_use("qwen2.5:7b"))

@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import require_admin
-from app.db import ModelAccessGrant, User
+from app.db import ModelAccessGrant, ModelExecutionLease, User
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
@@ -633,6 +633,24 @@ async def cancel_pull_job(job_id: str) -> dict[str, Any]:
     return {"job_id": job_id, "status": "cancelling"}
 
 
+async def ensure_model_not_in_use(name: str) -> None:
+    """Prevent deleting a model while a non-expired execution lease exists."""
+    async with SessionLocal() as db:
+        result = await db.execute(
+            select(ModelExecutionLease.id)
+            .where(
+                ModelExecutionLease.model == name,
+                ModelExecutionLease.expires_at > datetime.now(timezone.utc),
+            )
+            .limit(1)
+        )
+        if result.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Model is currently in use; wait for active executions to finish before deleting it",
+            )
+
+
 @router.delete("/installed/{name:path}", dependencies=[Depends(require_admin)])
 async def delete_installed(name: str, payload: DeleteRequest) -> dict[str, str]:
     name = validate_model_ref(name)
@@ -640,6 +658,7 @@ async def delete_installed(name: str, payload: DeleteRequest) -> dict[str, str]:
         raise HTTPException(status_code=400, detail="Explicit confirmation is required")
     if name == BACKUP_MODEL:
         raise HTTPException(status_code=409, detail=f"{BACKUP_MODEL} is protected as the recovery model")
+    await ensure_model_not_in_use(name)
     existing = {item.get("name") for item in await installed_models() if isinstance(item, dict)}
     if name not in existing:
         raise HTTPException(status_code=404, detail="Model is not installed")
