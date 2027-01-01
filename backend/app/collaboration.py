@@ -242,11 +242,14 @@ async def run_collaboration(
                     {key: item[key] for key in ("file_id", "filename", "chunk_index", "similarity")}
                     for item in knowledge_context
                 ]
-            draft, primary_stats = await _ask_model(
-                client, primary,
-                "Eres el modelo principal de ClourithAI. Responde a la petición del usuario de forma útil, precisa y clara. No afirmes que has verificado algo si no lo has hecho.",
-                model_prompt, payload.max_output_tokens,
-            )
+            if payload.mode == "planner":
+                draft, primary_stats = "", {}
+            else:
+                draft, primary_stats = await _ask_model(
+                    client, primary,
+                    "Eres el modelo principal de ClourithAI. Responde a la petición del usuario de forma útil, precisa y clara. No afirmes que has verificado algo si no lo has hecho.",
+                    model_prompt, payload.max_output_tokens,
+                )
             participants = [{"role": "primary", "model": primary, "status": "completed", "stats": primary_stats}]
             plan = None
             work_results = []
