@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +34,14 @@ class ProjectCreate(BaseModel):
     description: str = Field(default="", max_length=12000)
     priority: str = "normal"
 
+    @field_validator("name")
+    @classmethod
+    def non_blank_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Project name cannot be blank")
+        return value
+
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
@@ -41,6 +49,15 @@ class ProjectUpdate(BaseModel):
     status: str | None = None
     priority: str | None = None
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def non_blank_name(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Project name cannot be blank")
+        return value
 
 
 class TaskCreate(BaseModel):
@@ -53,6 +70,14 @@ class TaskCreate(BaseModel):
     start_at: datetime | None = None
     position: int = Field(default=0, ge=0, le=1000000)
 
+    @field_validator("title")
+    @classmethod
+    def non_blank_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Task title cannot be blank")
+        return value
+
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -64,6 +89,15 @@ class TaskUpdate(BaseModel):
     start_at: datetime | None = None
     position: int | None = Field(default=None, ge=0, le=1000000)
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title")
+    @classmethod
+    def non_blank_title(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Task title cannot be blank")
+        return value
 
 
 def project_out(item: Project) -> dict:
@@ -116,7 +150,7 @@ async def create_project(payload: ProjectCreate, request: Request,
                    description=payload.description, priority=payload.priority)
     db.add(item)
     await db.flush()
-    await add_event(db, item, user, "project.created", {"name": item.name})
+    await add_event(db, item, user, "project.created", {"project_id": item.id})
     await db.commit()
     await db.refresh(item)
     return project_out(item)
@@ -192,7 +226,7 @@ async def create_task(project_id: UUID, payload: TaskCreate, request: Request,
                 due_at=payload.due_at, start_at=payload.start_at, position=payload.position)
     db.add(item)
     await db.flush()
-    await add_event(db, project, user, "task.created", {"task_id": item.id, "title": item.title})
+    await add_event(db, project, user, "task.created", {"task_id": item.id})
     await db.commit()
     await db.refresh(item)
     return task_out(item)
