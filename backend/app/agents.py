@@ -202,6 +202,41 @@ def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
     return list(dependencies.values())
 
 
+STATIC_CODE_EXTENSIONS = {
+    ".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+    ".sh", ".bash", ".zsh", ".go", ".rs", ".java", ".kt", ".php",
+    ".rb", ".pl", ".ps1", ".bat", ".cmd", ".yml", ".yaml", ".toml",
+    ".json", ".dockerfile", ".tf", ".hcl",
+}
+STATIC_RULES = [
+    ("shell_true", "high", re.compile(r"\\bshell\\s*=\\s*True\\b")),
+    ("dynamic_eval_exec", "high", re.compile(r"\\b(?:eval|exec)\\s*\\(")),
+    ("os_system", "high", re.compile(r"\\bos\\.system\\s*\\(")),
+    ("subprocess_execution", "medium", re.compile(r"\\bsubprocess\\.(?:Popen|run|call)\\s*\\(")),
+    ("child_process_execution", "medium", re.compile(r"\\bchild_process\\.(?:exec|execSync|spawn)\\s*\\(")),
+    ("docker_socket_access", "high", re.compile(r"docker\\.sock")),
+    ("privileged_container", "high", re.compile(r"(?i)privileged\\s*:\\s*true")),
+    ("insecure_tls", "medium", re.compile(r"(?i)(?:verify\\s*=\\s*False|InsecureSkipVerify\\s*:\\s*true)")),
+    ("download_pipe_shell", "high", re.compile(r"(?i)(?:curl|wget)[^\\n|]*\\|\\s*(?:sh|bash)")),
+    ("world_writable_permissions", "medium", re.compile(r"chmod\\s+(?:-R\\s+)?777")),
+    ("possible_hardcoded_secret", "high", re.compile(r"(?i)\\b(?:api[_-]?key|secret|token|password)\\b\\s*[:=]\\s*['\"][A-Za-z0-9_+/=-]{16,}['\"]")),
+]
+
+
+def scan_source_text(path: str, source: str) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    for line_number, line in enumerate(source.splitlines(), start=1):
+        for rule_id, severity, pattern in STATIC_RULES:
+            if pattern.search(line):
+                findings.append({
+                    "path": path,
+                    "line": line_number,
+                    "rule": rule_id,
+                    "severity": severity,
+                })
+    return findings
+
+
 def make_cyclonedx_sbom(repository: str, commit_sha: str,
                         dependencies: list[dict[str, str]]) -> dict[str, Any]:
     components = []
@@ -614,4 +649,115 @@ async def scan_agent_locked_dependencies(
         "truncated": len(dependencies) > 200,
         "code_executed": False,
         "disclaimer": "SBOM y consulta OSV limitados a versiones exactas detectadas en lockfiles compatibles. No cubre dependencias transitivas no fijadas, binarios, vulnerabilidades privadas ni análisis estático completo. Un resultado sin alertas no certifica seguridad.",
+    }
+
+
+@router.get("/catalog/static-scan")
+async def scan_agent_source_code(
+    repo: str = Query(min_length=3, max_length=200),
+    commit_sha: str = Query(pattern=r"^[0-9a-fA-F]{40}$"),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Run bounded pattern-based static checks over source at an immutable Git commit."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    sha = commit_sha.lower()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ClourithAI-AgentHub/0.1",
+    }
+    findings: list[dict[str, Any]] = []
+    inspected = []
+    skipped = 0
+    total_bytes = 0
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=False) as client:
+            commit_response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/commits/{sha}")
+            if commit_response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Pinned commit was not found")
+            if commit_response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
+            tree_sha = extract_commit_tree_sha(commit_response.json(), sha)
+            tree_response = await client.get(
+                f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{tree_sha}",
+                params={"recursive": "1"},
+            )
+            if tree_response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
+            tree_payload = tree_response.json()
+            tree = tree_payload.get("tree", [])
+            if tree_payload.get("truncated"):
+                raise HTTPException(status_code=422, detail="GitHub tree is truncated; static scan would be incomplete")
+            candidates = []
+            for item in tree:
+                if not isinstance(item, dict) or item.get("type") != "blob":
+                    continue
+                path = str(item.get("path") or "")
+                basename = path.rsplit("/", 1)[-1].lower()
+                if basename in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"} or basename.endswith((".pem", ".key", ".p12", ".pfx")):
+                    findings.append({"path": path, "line": None, "rule": "secret_file_present", "severity": "high"})
+                    continue
+                extension = ".dockerfile" if basename.startswith("dockerfile") else "." + basename.rsplit(".", 1)[-1] if "." in basename else ""
+                if extension not in STATIC_CODE_EXTENSIONS:
+                    continue
+                size = int(item.get("size") or 0)
+                if size > 256_000:
+                    skipped += 1
+                    continue
+                candidates.append(path)
+            if len(candidates) > 100:
+                skipped += len(candidates) - 100
+                candidates = candidates[:100]
+            for path in candidates:
+                if total_bytes >= 4_000_000:
+                    skipped += 1
+                    continue
+                content_response = await client.get(
+                    f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
+                    params={"ref": sha},
+                )
+                if content_response.status_code != 200:
+                    skipped += 1
+                    continue
+                content_payload = content_response.json()
+                if content_payload.get("encoding") != "base64" or not isinstance(content_payload.get("content"), str):
+                    skipped += 1
+                    continue
+                raw = base64.b64decode(content_payload["content"], validate=False)
+                if len(raw) > 256_000 or total_bytes + len(raw) > 4_000_000:
+                    skipped += 1
+                    continue
+                total_bytes += len(raw)
+                try:
+                    source = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    skipped += 1
+                    continue
+                inspected.append(path)
+                findings.extend(scan_source_text(path, source))
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=502, detail="Could not complete the pinned source static scan")
+
+    high = sum(1 for item in findings if item["severity"] == "high")
+    medium = sum(1 for item in findings if item["severity"] == "medium")
+    risk = "high" if high else "medium" if medium else "low" if inspected else "not_assessed"
+    return {
+        "repository": repo,
+        "commit_sha": sha,
+        "scan_status": "partial" if skipped else "completed",
+        "risk_level": risk,
+        "source_files_inspected": len(inspected),
+        "source_bytes_inspected": total_bytes,
+        "skipped_files": skipped,
+        "finding_count": len(findings),
+        "severity_counts": {"high": high, "medium": medium},
+        "findings": findings[:500],
+        "code_executed": False,
+        "disclaimer": "Escaneo heurístico y limitado por patrones; puede producir falsos positivos y falsos negativos. No es Semgrep, CodeQL, auditoría manual ni certificación de seguridad. No autoriza instalación.",
     }
