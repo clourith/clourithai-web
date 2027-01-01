@@ -15,7 +15,7 @@
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
 | Conversaciones y memorias | Ownership por usuario y CRUD de memoria; RAG/vectorización, exportación y borrado completo pendientes |
 | Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
-| Model Hub | Búsqueda de catálogo, inventario Ollama, descarga, progreso, cancelación y protección del modelo de respaldo |
+| Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
