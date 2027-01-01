@@ -28,7 +28,7 @@ def test_notifications_are_private_and_can_be_marked_read(monkeypatch, tmp_path)
             ])
             await db.flush()
             db.add(UserNotification(
-                id="notification-a", user_id="user-a", event_type="automation_succeeded",
+                id="00000000-0000-0000-0000-0000000000a1", user_id="user-a", event_type="automation_succeeded",
                 title="Automatización completada", body="Finalizada", resource_id="run-a",
             ))
             await db.commit()
@@ -53,14 +53,14 @@ def test_notifications_are_private_and_can_be_marked_read(monkeypatch, tmp_path)
         listed = client.get("/api/v1/notifications")
         assert listed.status_code == 200
         assert listed.json()["unread_count"] == 1
-        assert [item["id"] for item in listed.json()["notifications"]] == ["notification-a"]
+        assert [item["id"] for item in listed.json()["notifications"]] == ["00000000-0000-0000-0000-0000000000a1"]
 
         current["id"] = "user-b"
-        forbidden = client.post("/api/v1/notifications/notification-a/read")
-        assert forbidden.status_code == 422 or forbidden.status_code == 404
+        forbidden = client.post("/api/v1/notifications/00000000-0000-0000-0000-0000000000a1/read")
+        assert forbidden.status_code == 404
 
         current["id"] = "user-a"
-        marked = client.post("/api/v1/notifications/notification-a/read")
+        marked = client.post("/api/v1/notifications/00000000-0000-0000-0000-0000000000a1/read")
         assert marked.status_code == 200
         assert marked.json()["read"] is True
         assert client.get("/api/v1/notifications").json()["unread_count"] == 0
