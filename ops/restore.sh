@@ -45,4 +45,5 @@ fi
 
 docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$WORK_DIR/database.dump"
 tar -xzf "$WORK_DIR/files.tar.gz" -C "$FILES_PATH"
+chown -R "${FILES_UID:-10001}:${FILES_GID:-10001}" "$FILES_PATH"
 echo "Restore completed. Verify DB, file ownership, health checks and user access before restarting traffic."
