@@ -88,7 +88,9 @@ def test_model_concurrency_limit_uses_wildcard_local_grant_and_admin_bypass(tmp_
                 await acquire_model_execution_lease(db, user, "qwen2.5:3b")
             assert denied_other_model.value.status_code == 429
             await release_model_execution_lease(db, lease)
-            assert await acquire_model_execution_lease(db, admin, "llama3:8b") is None
+            admin_lease = await acquire_model_execution_lease(db, admin, "llama3:8b")
+            assert admin_lease and len(admin_lease) == 1
+            await release_model_execution_lease(db, admin_lease)
 
         await engine.dispose()
 
