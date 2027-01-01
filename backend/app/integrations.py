@@ -585,8 +585,12 @@ async def create_github_branch(
     # The reservation commit releases the initial row locks. Reacquire the
     # credential→connection locks before the external write so revocation
     # cannot race the remote operation.
-    connection, credential = await owned_connection(db, user, str(connection_id))
-    token = decrypt_user_credential(credential, user.id)
+    try:
+        connection, credential = await owned_connection(db, user, str(connection_id))
+        token = decrypt_user_credential(credential, user.id)
+    except HTTPException as error:
+        await _finish_github_operation(db, operation, "failed", error_detail=str(error.detail))
+        raise
     try:
         result = await github_create_branch(token, payload.repository, payload.branch, payload.base)
     except HTTPException as error:
@@ -627,8 +631,12 @@ async def commit_github_file(
     # The reservation commit releases the initial row locks. Reacquire the
     # credential→connection locks before the external write so revocation
     # cannot race the remote operation.
-    connection, credential = await owned_connection(db, user, str(connection_id))
-    token = decrypt_user_credential(credential, user.id)
+    try:
+        connection, credential = await owned_connection(db, user, str(connection_id))
+        token = decrypt_user_credential(credential, user.id)
+    except HTTPException as error:
+        await _finish_github_operation(db, operation, "failed", error_detail=str(error.detail))
+        raise
     try:
         result = await github_commit_file(token, payload.repository, payload)
     except HTTPException as error:
@@ -671,8 +679,12 @@ async def create_github_pull_request(
     # The reservation commit releases the initial row locks. Reacquire the
     # credential→connection locks before the external write so revocation
     # cannot race the remote operation.
-    connection, credential = await owned_connection(db, user, str(connection_id))
-    token = decrypt_user_credential(credential, user.id)
+    try:
+        connection, credential = await owned_connection(db, user, str(connection_id))
+        token = decrypt_user_credential(credential, user.id)
+    except HTTPException as error:
+        await _finish_github_operation(db, operation, "failed", error_detail=str(error.detail))
+        raise
     try:
         result = await github_create_pull_request(token, payload.repository, payload)
     except HTTPException as error:
