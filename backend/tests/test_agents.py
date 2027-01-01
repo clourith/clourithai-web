@@ -58,6 +58,19 @@ def test_agent_preliminary_review_never_approves_installation():
     assert len(report["manual_checks"]) >= 5
 
 
+def test_agent_review_uses_license_endpoint_when_repository_field_is_empty():
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    report = assess_agent_metadata(
+        {"full_name": "example/agent", "archived": False, "disabled": False,
+         "pushed_at": "2026-12-20T12:00:00Z", "license": None},
+        {"license": {"spdx_id": "Apache-2.0"}},
+        None,
+        now=now,
+    )
+    assert report["license"] == "Apache-2.0"
+    assert {item["id"]: item["status"] for item in report["checks"]}["license"] == "declared"
+
+
 def test_agent_preliminary_review_blocks_archived_and_flags_missing_license():
     now = datetime(2027, 1, 1, tzinfo=timezone.utc)
     report = assess_agent_metadata(
