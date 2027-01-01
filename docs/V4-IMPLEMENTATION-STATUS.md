@@ -640,6 +640,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### API principal — límite global de cuerpos HTTP
 
-- Añadido middleware ASGI puro con presupuesto global de 32 MiB para cuerpos HTTP. Rechaza `Content-Length` declarado excesivo antes de ejecutar la ruta y aplica un segundo límite contando los fragmentos recibidos, también para cuerpos sin longitud declarada; devuelve 413 al excederlo.
+- Añadido middleware ASGI puro con presupuesto general de 32 MiB para cuerpos HTTP y una excepción de 105 MiB únicamente para `POST /api/v1/files`, que conserva el máximo de carga de archivo de 100 MiB más el encapsulado multipart. Rechaza `Content-Length` declarado excesivo antes de ejecutar la ruta y aplica un segundo límite contando los fragmentos recibidos, también para cuerpos sin longitud declarada; devuelve 413 al excederlo.
 - Las conexiones no HTTP pasan sin cambios. Añadidas pruebas para longitud declarada excesiva, cuerpo transmitido por encima del límite, cuerpo válido y scope WebSocket.
 - La suite completa de pytest, las comprobaciones PostgreSQL de concurrencia, rutas privadas, migraciones y validaciones de frontend/backup han pasado en CI `53175043790`; los builds de contenedores seguían en curso al registrar este estado.
