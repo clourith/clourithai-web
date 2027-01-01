@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 from fastapi import HTTPException
@@ -151,6 +152,6 @@ async def execute_tool_calls(tool_calls: list[Any], user: User) -> list[dict[str
         messages.append({
             "role": "tool",
             "tool_name": name,
-            "content": __import__("json").dumps(result, ensure_ascii=False),
+            "content": json.dumps(result, ensure_ascii=False),
         })
     return messages
