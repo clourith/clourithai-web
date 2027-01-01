@@ -126,3 +126,47 @@ def test_expired_model_execution_lease_does_not_consume_capacity(tmp_path):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_exact_model_grant_inherits_wildcard_concurrency_cap(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-inherited.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(
+                id="inherited-user", username="inherited", username_normalized="inherited",
+                password_hash="unused", role="user", is_active=True,
+            )
+            db.add_all([
+                user,
+                ModelAccessGrant(
+                    user_id=user.id, resource_type="local_models", resource_id="*",
+                    allowed=True, max_concurrent=1,
+                ),
+                ModelAccessGrant(
+                    user_id=user.id, resource_type="model", resource_id="qwen2.5:3b",
+                    allowed=True, max_concurrent=None,
+                ),
+            ])
+            await db.commit()
+
+            first = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert first
+            with pytest.raises(HTTPException) as denied_other_model:
+                await acquire_model_execution_lease(db, user, "llama3:8b")
+            assert denied_other_model.value.status_code == 429
+            await release_model_execution_lease(db, first)
+
+            second = await acquire_model_execution_lease(db, user, "llama3:8b")
+            assert second
+            with pytest.raises(HTTPException) as denied_exact_model:
+                await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert denied_exact_model.value.status_code == 429
+            await release_model_execution_lease(db, second)
+
+        await engine.dispose()
+
+    asyncio.run(scenario())
