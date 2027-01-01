@@ -1166,9 +1166,10 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', files: 'Archivos' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', files: 'Archivos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
+    if (view === 'calendar') loadCalendar();
     if (view === 'automations') loadAutomations();
     if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
@@ -1380,6 +1381,72 @@ createTaskForm.addEventListener('submit', async event => {
         loadTasks();
     } catch (error) { alert(error.message); }
 });
+
+// ---------- Private task calendar ----------
+async function loadCalendar() {
+    const startInput = document.getElementById('calendarStart');
+    const endInput = document.getElementById('calendarEnd');
+    const container = document.getElementById('calendarEvents');
+    if (!startInput || !endInput || !container) return;
+    if (!startInput.value) startInput.value = new Date().toISOString().slice(0, 10);
+    if (!endInput.value) {
+        const end = new Date();
+        end.setDate(end.getDate() + 30);
+        endInput.value = end.toISOString().slice(0, 10);
+    }
+    if (endInput.value < startInput.value) {
+        addEmptyState(container, 'La fecha final debe ser posterior a la inicial.');
+        return;
+    }
+    addEmptyState(container, 'Consultando vencimientos…');
+    try {
+        const query = '?start=' + encodeURIComponent(startInput.value + 'T00:00:00Z') +
+            '&end=' + encodeURIComponent(endInput.value + 'T23:59:59Z');
+        const data = await apiRequest('/api/v1/tasks/calendar' + query);
+        container.replaceChildren();
+        if (!data.events?.length) {
+            addEmptyState(container, 'No hay tareas con vencimiento en este intervalo.');
+            return;
+        }
+        data.events.forEach(event => {
+            const row = document.createElement('article');
+            row.className = 'calendar-event';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = event.title;
+            const meta = document.createElement('small');
+            meta.textContent = [
+                event.project_name,
+                new Date(event.due_at).toLocaleString(),
+                'Prioridad ' + event.priority,
+                event.status
+            ].join(' · ');
+            info.append(title, meta);
+            const open = document.createElement('button');
+            open.type = 'button';
+            open.className = 'small-action';
+            open.textContent = 'Abrir proyecto';
+            open.addEventListener('click', () => {
+                showWorkspaceView('projects');
+                openProject({ id: event.project_id, name: event.project_name, description: '' });
+            });
+            row.append(info, open);
+            container.appendChild(row);
+        });
+        if (data.truncated) {
+            const note = document.createElement('p');
+            note.className = 'module-note';
+            note.textContent = 'Se muestran los primeros 500 vencimientos. Acota el intervalo para ver más detalle.';
+            container.appendChild(note);
+        }
+    } catch (error) {
+        addEmptyState(container, 'No se pudo cargar el calendario: ' + error.message);
+    }
+}
+
+document.getElementById('refreshCalendar')?.addEventListener('click', loadCalendar);
+document.getElementById('calendarStart')?.addEventListener('change', loadCalendar);
+document.getElementById('calendarEnd')?.addEventListener('change', loadCalendar);
 
 // ---------- Automation Center ----------
 async function loadAutomations() {
