@@ -18,7 +18,7 @@
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager | Subida, listado, descarga y borrado privados; creación de artefactos de texto/código; indexación textual por chunks con búsqueda privada; SHA-256 y almacenamiento fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews, extracción/indexación y generación de archivos pendientes |
+| File Manager | Subida, listado, descarga y borrado privados; creación de artefactos de texto/código; indexación textual por chunks con búsqueda privada; SHA-256 y almacenamiento fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews y generación de documentos Office/PDF pendientes |
 | Knowledge Base | Búsqueda textual privada sobre archivos de texto/código indexados por chunks; aislamiento por propietario y borrado asociado al archivo | Extracción PDF/DOCX, OCR, embeddings, búsqueda semántica, RAG, citas y evaluación de relevancia pendientes |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
@@ -66,7 +66,7 @@
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
 - La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.
 - La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.
-- La ejecución `53089880482` volvió a pasar 30 pruebas, migraciones, validación JavaScript, build Docker y Nginx tras añadir creación de artefactos de texto/código.
+- La ejecución `53089880482` pasó 30 pruebas, migraciones, validación JavaScript, build Docker y Nginx tras añadir creación de artefactos de texto/código.\n- La ejecución `53090082437` pasó 30 pruebas, migraciones hasta `0012_file_text_chunks`, validación JavaScript, build Docker y Nginx para la búsqueda privada de documentos.
 - Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
