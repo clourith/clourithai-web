@@ -464,3 +464,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - This caps local inventory and candidate-selection work on unusually large repositories; truncated GitHub trees remain explicitly rejected for scans that would otherwise claim completeness.
 - Added tests for malformed tree payloads, over-limit trees and filtering non-object entries.
 - CI must complete successfully before this hardening is considered verified.
+
+
+### Recurring automation schedule guardrails
+- Recurring schedules are capped at 20 active schedules per account.
+- Creation and reactivation both enforce the cap; the account row is locked before counting active schedules so concurrent PostgreSQL requests cannot exceed the limit.
+- Accounts are re-checked for active status, and non-admin users must retain an explicit automation grant.
+- CI coverage includes the account cap and reactivation-above-cap rejection. The latest callback-ordering race test is tracked separately until its workflow completes.
