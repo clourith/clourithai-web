@@ -70,6 +70,22 @@ async def healthz():
 async def transcribe(request: Request):
     if len(SHARED_SECRET) < 32:
         raise HTTPException(status_code=503, detail="Voice worker authentication is not configured")
+    # Reject malformed or stale requests before accepting any audio bytes.
+    timestamp = request.headers.get("X-ClourithAI-Timestamp", "")
+    signature = request.headers.get("X-ClourithAI-Signature", "")
+    try:
+        timestamp_value = int(timestamp)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid voice request signature")
+    if abs(int(time.time()) - timestamp_value) > 300:
+        raise HTTPException(status_code=401, detail="Expired voice request signature")
+    extension = request.headers.get("X-Audio-Extension", "webm").lower().strip(".")
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Unsupported audio format")
+    language = request.headers.get("X-Audio-Language", "es").lower()
+    if language != "auto" and not LANGUAGE_RE.fullmatch(language):
+        raise HTTPException(status_code=422, detail="Invalid language code")
+
     # Read incrementally so an oversized request cannot be fully buffered in RAM
     # before the configured audio limit is enforced.
     chunks: list[bytes] = []
@@ -83,25 +99,10 @@ async def transcribe(request: Request):
     raw = b"".join(chunks)
     if not raw:
         raise HTTPException(status_code=413, detail="Audio is empty or exceeds the configured limit")
-    timestamp = request.headers.get("X-ClourithAI-Timestamp", "")
-    signature = request.headers.get("X-ClourithAI-Signature", "")
-    try:
-        timestamp_value = int(timestamp)
-    except ValueError:
-        raise HTTPException(status_code=401, detail="Invalid voice request signature")
-    if abs(int(time.time()) - timestamp_value) > 300:
-        raise HTTPException(status_code=401, detail="Expired voice request signature")
     digest = hashlib.sha256(raw).hexdigest()
     expected = hmac.new(SHARED_SECRET.encode("utf-8"), f"{timestamp}.{digest}".encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
         raise HTTPException(status_code=401, detail="Invalid voice request signature")
-
-    extension = request.headers.get("X-Audio-Extension", "webm").lower().strip(".")
-    if extension not in ALLOWED_EXTENSIONS:
-        raise HTTPException(status_code=415, detail="Unsupported audio format")
-    language = request.headers.get("X-Audio-Language", "es").lower()
-    if language != "auto" and not LANGUAGE_RE.fullmatch(language):
-        raise HTTPException(status_code=422, detail="Invalid language code")
 
     temp_path = None
     try:
