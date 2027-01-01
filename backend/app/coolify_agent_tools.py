@@ -129,3 +129,28 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
         }
 
     raise HTTPException(status_code=400, detail="Coolify tool is not available")
+
+async def execute_tool_calls(tool_calls: list[Any], user: User) -> list[dict[str, str]]:
+    """Convert Ollama tool calls into bounded, protocol-compatible tool messages."""
+    if not isinstance(tool_calls, list) or len(tool_calls) > 4:
+        raise HTTPException(status_code=502, detail="Unsupported Coolify tool-call batch")
+
+    messages: list[dict[str, str]] = []
+    for call in tool_calls:
+        function = call.get("function") if isinstance(call, dict) else None
+        name = function.get("name") if isinstance(function, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            name = "unknown"
+            arguments: Any = {}
+        else:
+            arguments = function.get("arguments", {})
+        try:
+            result = await execute_tool(name, arguments, user)
+        except HTTPException as exc:
+            result = {"error": exc.detail}
+        messages.append({
+            "role": "tool",
+            "tool_name": name,
+            "content": __import__("json").dumps(result, ensure_ascii=False),
+        })
+    return messages
