@@ -369,4 +369,10 @@ def test_agent_osv_batch_mismatch_is_reported_as_partial_not_clean():
     assert complete is False
     assert len(findings) == 1
     assert findings[0]["package"] == "alpha"
+    too_many = [{"id": f"GHSA-{index}"} for index in range(51)]
+    bounded, complete = normalize_osv_batch_results(packages[:1], {
+        "results": [{"vulns": too_many}],
+    })
+    assert complete is False
+    assert len(bounded[0]["vulnerabilities"]) == 50
     assert normalize_osv_batch_results(packages, {"results": "invalid"}) == ([], False)
