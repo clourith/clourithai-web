@@ -32,6 +32,15 @@ class GitHubConnectRequest(BaseModel):
     label: str = Field(min_length=1, max_length=120)
 
 
+class GitHubBranchCreate(BaseModel):
+    repository: str = Field(min_length=3, max_length=200)
+    branch: str = Field(min_length=1, max_length=200)
+    base: str = Field(min_length=1, max_length=200)
+    confirm: bool = False
+
+    model_config = {"extra": "forbid"}
+
+
 class GitHubPullRequestCreate(BaseModel):
     repository: str = Field(min_length=3, max_length=200)
     title: str = Field(min_length=1, max_length=256)
@@ -129,6 +138,70 @@ async def owned_connection(db: AsyncSession, user: User, connection_id: str) -> 
     if credential is None:
         raise HTTPException(status_code=409, detail="The integration credential is unavailable or revoked")
     return row, credential
+
+
+def validate_github_repository(repository: str) -> tuple[str, str]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, repo_name = repository.split("/", 1)
+    if owner in {".", ".."} or repo_name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    return owner, repo_name
+
+
+def validate_git_branch_name(branch: str) -> str:
+    value = branch.strip()
+    if (not value or len(value) > 200 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", value)
+            or ".." in value or "//" in value or "@{" in value or value.endswith(("/", ".", ".lock"))
+            or any(part.startswith(".") or part.endswith(".lock") for part in value.split("/"))):
+        raise HTTPException(status_code=422, detail="Invalid Git branch name")
+    return value
+
+
+async def github_create_branch(token: str, repository: str, branch: str, base: str) -> dict[str, Any]:
+    validate_github_repository(repository)
+    branch_name = validate_git_branch_name(branch)
+    base_name = validate_git_branch_name(base)
+    headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            base_response = await client.get(
+                f"{GITHUB_API}/repos/{repository}/git/ref/heads/{base_name}", headers=headers
+            )
+            if base_response.status_code == 401:
+                raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+            if base_response.status_code == 403:
+                raise HTTPException(status_code=403, detail="GitHub denied branch access; check repository permissions")
+            if base_response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Base branch was not found")
+            if base_response.status_code >= 400:
+                raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
+            base_data = base_response.json()
+            sha = (base_data.get("object") or {}).get("sha")
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
+            response = await client.post(
+                f"{GITHUB_API}/repos/{repository}/git/refs",
+                headers=headers,
+                json={"ref": f"refs/heads/{branch_name}", "sha": sha},
+            )
+    except HTTPException:
+        raise
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
+    if response.status_code == 401:
+        raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+    if response.status_code == 403:
+        raise HTTPException(status_code=403, detail="GitHub denied branch creation; check contents write permission")
+    if response.status_code == 422:
+        raise HTTPException(status_code=409, detail="Branch may already exist or GitHub rejected the reference")
+    if response.status_code != 201:
+        raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
+    try:
+        data = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+    return {"branch": branch_name, "base": base_name, "sha": sha, "url": data.get("url")}
 
 
 async def github_create_pull_request(token: str, repository: str, payload: GitHubPullRequestCreate) -> dict[str, Any]:
@@ -290,6 +363,32 @@ async def list_github_repositories(
             "page": page, "per_page": per_page, "repositories": repositories,
             "write_enabled": "requires_token_permission_and_confirmation"}
 
+
+
+@router.post("/{connection_id}/github/branches", status_code=201)
+async def create_github_branch(
+    connection_id: UUID,
+    payload: GitHubBranchCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    if not payload.confirm:
+        raise HTTPException(status_code=409, detail="Explicit confirmation is required before creating a branch")
+    connection, credential = await owned_connection(db, user, str(connection_id))
+    token = decrypt_user_credential(credential, user.id)
+    result = await github_create_branch(token, payload.repository, payload.branch, payload.base)
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="github.branch.created",
+        resource_type="github_repository",
+        resource_id=payload.repository,
+        details_json=json.dumps({"branch": result["branch"], "base": result["base"], "sha": result["sha"]}),
+    ))
+    connection.last_verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"connection_id": connection.id, "repository": payload.repository, **result}
 
 
 @router.post("/{connection_id}/github/pull-requests", status_code=201)
