@@ -153,6 +153,14 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         )
         assert callback.status_code == 200
         assert callback.json()["status"] == "succeeded"
+        # A replay of the same valid callback is idempotent and must not
+        # create a second user notification or rewrite the terminal result.
+        callback_replay = client.post(
+            f"/api/v1/automation-callback/{run_id}", json=callback_payload,
+            headers={"X-ClourithAI-Timestamp": timestamp, "X-ClourithAI-Signature": signature},
+        )
+        assert callback_replay.status_code == 200
+        assert callback_replay.json()["status"] == "succeeded"
 
         async def verify_completion_notification():
             from app.db import UserNotification
