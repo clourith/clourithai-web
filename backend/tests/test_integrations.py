@@ -655,3 +655,9 @@ def test_github_json_reader_enforces_response_budget():
         assert exc.value.status_code == 502
 
     asyncio.run(run_checks())
+
+
+def test_github_json_structure_enforces_depth_and_node_budgets():
+    assert integrations._github_json_within_limits({"login": "alice", "repos": []})
+    assert not integrations._github_json_within_limits([[[1]]], max_depth=2)
+    assert not integrations._github_json_within_limits([1, 2, 3], max_nodes=3)
