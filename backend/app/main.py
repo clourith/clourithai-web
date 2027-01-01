@@ -254,6 +254,10 @@ class LearningRunCreate(BaseModel):
     scope_id: str | None = Field(default=None, max_length=200)
 
 
+class LearningRunUpdate(BaseModel):
+    status: Literal["completed", "archived"]
+
+
 class LearningObservationCreate(BaseModel):
     source_type: str = Field(min_length=1, max_length=40)
     source_ref: str = Field(min_length=1, max_length=500)
@@ -283,7 +287,7 @@ class LearningCandidateCreate(BaseModel):
     category: str = Field(default="learned_knowledge", min_length=1, max_length=80)
     importance: int = Field(default=3, ge=1, le=5)
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
-    observation_ids: list[UUID] = Field(min_length=1, max_length=20)
+    observation_ids: list[UUID] = Field(min_length=1, max_length=10)
 
 
 class LearningObservationResponse(BaseModel):
@@ -349,7 +353,7 @@ async def learning_run_summary(db: AsyncSession, run: LearningRun) -> dict[str, 
     observations = list((await db.execute(
         select(LearningObservation).where(LearningObservation.run_id == run.id)
     )).scalars().all())
-    sources = {item.source_ref for item in observations}
+    sources = {(item.source_type, item.model or item.source_ref) for item in observations}
     return {
         "id": run.id,
         "objective": run.objective,
@@ -488,6 +492,27 @@ async def get_learning_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
         .order_by(LearningObservation.created_at, LearningObservation.id)
     )).scalars().all())
     return {**summary, "observations": [observation_to_response(item) for item in observations]}
+
+
+@app.patch("/api/v1/learning/runs/{run_id}", response_model=LearningRunResponse,
+           dependencies=[Depends(require_api_token)])
+async def update_learning_run(
+    run_id: UUID, payload: LearningRunUpdate, db: AsyncSession = Depends(get_db)
+):
+    run = await db.get(LearningRun, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Learning run not found")
+    observations = list((await db.execute(
+        select(LearningObservation).where(LearningObservation.run_id == run.id)
+    )).scalars().all())
+    if not observations:
+        raise HTTPException(status_code=409, detail="A learning run without observations cannot be closed")
+    if any(item.review_status == "pending" for item in observations):
+        raise HTTPException(status_code=409, detail="Review or reject every observation before closing this run")
+    run.status = payload.status
+    await db.commit()
+    await db.refresh(run)
+    return await learning_run_summary(db, run)
 
 
 @app.post("/api/v1/learning/runs/{run_id}/observations",
