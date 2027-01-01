@@ -18,7 +18,7 @@
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager | Subida, listado, descarga y borrado de archivos privados por usuario; metadatos con SHA-256; rutas fuera del web root y límite de tamaño | Montaje de volumen persistente, backups/restore, antivirus, previews, extracción/indexación y generación de archivos pendientes |
+| File Manager | Subida, listado, descarga y borrado privados por usuario; creación de artefactos de texto/código con allowlist; SHA-256 y rutas fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews, extracción/indexación y generación de archivos pendientes |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
@@ -64,7 +64,7 @@
 - La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
 - La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.
-- La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.
+- La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.\n- La ejecución `53089880482` volvió a pasar 30 pruebas, migraciones, validación JavaScript, build Docker y Nginx tras añadir creación de artefactos de texto/código.
 - Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
