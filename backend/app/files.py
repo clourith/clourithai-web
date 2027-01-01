@@ -367,6 +367,7 @@ SCAFFOLD_TEMPLATES = {
 def _scaffold_files(template_id: str, project_name: str, description: str) -> dict[str, str]:
     title = project_name.strip()
     html_title = html_escape(title, quote=True)
+    godot_title = '"' + title.replace("\\\\", "\\\\\\\\").replace('"', '\\\\"') + '"'
     safe_description = description.strip()
     if template_id == "static-web":
         return {
