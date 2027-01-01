@@ -730,3 +730,36 @@ async def revoke_my_credential(credential_id: str, request: Request,
             details_json=json.dumps({"provider": row.provider, "label": row.label}),
         ))
     await db.commit()
+
+
+@admin_router.get("/audit-events")
+async def list_admin_audit_events(
+    limit: int = Query(default=100, ge=1, le=500),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_auth_db),
+):
+    """Return a bounded, newest-first audit trail for administrators."""
+    rows = (await db.execute(
+        select(AuditEvent).order_by(
+            AuditEvent.created_at.desc(), AuditEvent.id.desc()
+        ).limit(limit)
+    )).scalars().all()
+    events = []
+    for row in rows:
+        try:
+            details = json.loads(row.details_json or "{}")
+        except (TypeError, ValueError):
+            details = {}
+        if not isinstance(details, dict):
+            details = {}
+        events.append({
+            "id": row.id,
+            "actor_user_id": row.actor_user_id,
+            "target_user_id": row.target_user_id,
+            "action": row.action,
+            "resource_type": row.resource_type,
+            "resource_id": row.resource_id,
+            "details": details,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        })
+    return {"events": events}
