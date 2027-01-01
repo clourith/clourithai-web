@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0011; unión de ramas y tabla de archivos privados validadas por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0012; unión de ramas, archivos privados e índice de texto validados por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -18,8 +18,8 @@
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager | Subida, listado, descarga y borrado privados por usuario; creación de artefactos de texto/código con allowlist; SHA-256 y rutas fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews, extracción/indexación y generación de archivos pendientes |
-| Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
+| File Manager | Subida, listado, descarga y borrado privados; creación de artefactos de texto/código; indexación textual por chunks con búsqueda privada; SHA-256 y almacenamiento fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews, extracción/indexación y generación de archivos pendientes |
+| Knowledge Base | Búsqueda textual privada sobre archivos de texto/código indexados por chunks; aislamiento por propietario y borrado asociado al archivo | Extracción PDF/DOCX, OCR, embeddings, búsqueda semántica, RAG, citas y evaluación de relevancia pendientes |\n| Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
 | TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
