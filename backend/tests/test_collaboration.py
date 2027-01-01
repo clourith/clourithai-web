@@ -190,3 +190,78 @@ def test_collaboration_plan_parser_rejects_unbounded_or_invalid_plans():
         parse_collaboration_plan('{"tasks":["only one"]}')
     with pytest.raises(HTTPException):
         parse_collaboration_plan('{"tasks":["A", "B", "C", "D", "E"]}')
+
+
+def test_collaboration_rechecks_model_grant_between_model_calls(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'collaboration-revoke.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="user-revoke", username="revoker", username_normalized="revoker",
+                password_hash="unused", role="user", is_active=True,
+            ))
+            db.add_all([
+                ModelAccessGrant(user_id="user-revoke", resource_type="model",
+                                 resource_id="primary:3b", allowed=True),
+                ModelAccessGrant(user_id="user-revoke", resource_type="model",
+                                 resource_id="reviewer:7b", allowed=True),
+            ])
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def override_user():
+        return SimpleNamespace(id="user-revoke", role="user")
+
+    calls = []
+
+    async def fake_installed():
+        return {"primary:3b", "reviewer:7b"}
+
+    async def fake_retrieve(client, db, owner_user_id, query, limit=5):
+        return [], "not_indexed"
+
+    async def fake_ask(client, model, system, prompt, max_output_tokens):
+        calls.append(model)
+        if model == "primary:3b":
+            async with sessions() as db:
+                grant = (await db.execute(
+                    select(ModelAccessGrant).where(
+                        ModelAccessGrant.user_id == "user-revoke",
+                        ModelAccessGrant.resource_type == "model",
+                        ModelAccessGrant.resource_id == "reviewer:7b",
+                    )
+                )).scalar_one()
+                grant.allowed = False
+                await db.commit()
+            return "Borrador", {"eval_count": 1}
+        return "Revisión", {"eval_count": 1}
+
+    core.app.dependency_overrides[collaboration.get_db] = override_db
+    core.app.dependency_overrides[collaboration.get_current_user] = override_user
+    monkeypatch.setattr(collaboration, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(collaboration, "_installed_models", fake_installed)
+    monkeypatch.setattr(collaboration, "retrieve_context_for_prompt", fake_retrieve)
+    monkeypatch.setattr(collaboration, "_ask_model", fake_ask)
+
+    try:
+        response = TestClient(core.app).post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000321",
+            "prompt": "Revisa este contenido",
+            "mode": "peer_review",
+            "primary_model": "primary:3b",
+            "reviewer_model": "reviewer:7b",
+        })
+        assert response.status_code == 403, response.text
+        assert calls == ["primary:3b"]
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
