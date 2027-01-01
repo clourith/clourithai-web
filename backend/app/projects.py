@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -251,7 +251,7 @@ async def task_calendar(
 ):
     now = datetime.now(timezone.utc)
     start_at = start or now
-    end_at = end or (now + __import__("datetime").timedelta(days=30))
+    end_at = end or (now + timedelta(days=30))
     if start_at.tzinfo is None or end_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Calendar range must include timezone information")
     if end_at <= start_at or (end_at - start_at).days > 366:
