@@ -76,7 +76,10 @@ Desde el directorio `backend`, configurar `DATABASE_URL` y ejecutar:
 alembic upgrade head
 ```
 
-Para revisar el estado: `alembic current`. Para generar futuras migraciones: `alembic revision --autogenerate -m "descripcion"\`, revisar el archivo generado y probar upgrade/downgrade antes de integrarlo.
+Para revisar el estado: `alembic current`. Para generar futuras migraciones: `alembic revision --autogenerate -m "descripcion"
+```
+
+Revisar el archivo generado y probar upgrade/downgrade antes de integrarlo.
 
 ## Seguridad y despliegue
 - En desarrollo local, `metadata.create_all` crea las tablas automáticamente. En staging/producción no se crean tablas al arrancar: ejecutar primero `alembic upgrade head` desde el directorio `backend`. La migración inicial está en `migrations/versions/0001_initial.py`.
