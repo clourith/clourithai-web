@@ -839,3 +839,5 @@ app.include_router(projects_router)
 # Automation Center: only administrator-approved fixed n8n webhook paths can run.
 from app.automation import router as automation_router
 app.include_router(automation_router)
+from app.notifications import router as notifications_router
+app.include_router(notifications_router)
