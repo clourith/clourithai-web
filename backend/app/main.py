@@ -820,6 +820,11 @@ from app.integrations import router as integrations_router
 app.include_router(integrations_router)
 
 
+# Private File Manager: per-user uploads and downloads, stored outside the public web root.
+from app.files import router as files_router
+app.include_router(files_router)
+
+
 # Model Hub: local Ollama inventory, guarded pulls, progress and protected backup.
 from app.model_manager import router as model_hub_router
 app.include_router(model_hub_router, dependencies=[Depends(require_api_token)])
