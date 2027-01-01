@@ -47,6 +47,52 @@ class DeleteRequest(BaseModel):
     confirm: bool = False
 
 
+QWEN4_MIN_OLLAMA_VERSION = (0, 40, 21)
+VERSION_PATTERN = re.compile(r"^(?:v)?(\\d+)\\.(\\d+)\\.(\\d+)")
+
+
+async def ensure_runtime_compatibility(name: str) -> dict[str, Any]:
+    """Fail closed for Qwen4 runtimes older than the model's documented minimum."""
+    normalized = name.lower()
+    if "qwen4" not in normalized and "qwen4exp" not in normalized:
+        return {"required": False, "compatible": True, "runtime_version": None}
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(ollama_url("/api/version"))
+            response.raise_for_status()
+            payload = response.json()
+        version_text = str(payload.get("version") or "")
+        match = VERSION_PATTERN.match(version_text)
+        if not match:
+            raise ValueError("Unrecognized Ollama version")
+        version = tuple(int(part) for part in match.groups())
+    except (httpx.HTTPError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": "No se pudo verificar la versión de Ollama necesaria para Qwen 4.",
+                "required_ollama_version": ".".join(map(str, QWEN4_MIN_OLLAMA_VERSION)),
+                "download_started": False,
+            },
+        )
+    if version < QWEN4_MIN_OLLAMA_VERSION:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Esta variante de Qwen 4 requiere una versión de Ollama más reciente.",
+                "runtime_version": version_text,
+                "required_ollama_version": ".".join(map(str, QWEN4_MIN_OLLAMA_VERSION)),
+                "download_started": False,
+            },
+        )
+    return {
+        "required": True,
+        "compatible": True,
+        "runtime_version": version_text,
+        "minimum_version": ".".join(map(str, QWEN4_MIN_OLLAMA_VERSION)),
+    }
+
+
 def validate_model_ref(name: str) -> str:
     name = name.strip()
     if (
@@ -330,9 +376,11 @@ def assess_model_pull(payload: PullRequest, model_size_bytes: int | None = None)
 @router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
 async def start_pull(payload: PullRequest) -> dict[str, Any]:
     name = validate_model_ref(payload.name)
+    runtime_compatibility = await ensure_runtime_compatibility(name)
     resolved_size, size_source = await resolve_model_size(payload)
     assessment = assess_model_pull(payload, model_size_bytes=resolved_size)
     assessment["size_source"] = size_source
+    assessment["runtime_compatibility"] = runtime_compatibility
     async with jobs_lock:
         async with SessionLocal() as db:
             result = await db.execute(
