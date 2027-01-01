@@ -59,6 +59,16 @@ jobs:
       - name: Validate backup and restore scripts
         run: bash -n ops/backup.sh ops/restore.sh && python3 -c "compile(open('ops/validate_archive.py', encoding='utf-8').read(), 'ops/validate_archive.py', 'exec')"
         working-directory: .
+      - name: Validate ClourithAI v4 staging Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet
+        env:
+          POSTGRES_PASSWORD: ci-only-postgres-password
+          API_TOKEN: ci-only-api-token
+          ADMIN_PASSWORD_HASH: ci-only-admin-hash
+          AUTH_PEPPER: ci-only-auth-pepper
+          CREDENTIALS_ENCRYPTION_KEY: ci-only-encryption-key
+          VOICE_WORKER_SECRET: ci-only-voice-secret
+        working-directory: .
       - name: Validate private SearXNG Compose configuration
         run: docker compose -f ops/searxng/docker-compose.yml config --quiet
         env:
