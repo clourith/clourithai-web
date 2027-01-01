@@ -1482,6 +1482,8 @@ async function openWorkspaceFile(fileId) {
         document.getElementById('workspaceFilePath').value = file.relative_path;
         document.getElementById('workspaceFileContent').value = file.content;
         document.getElementById('deleteWorkspaceFile').disabled = false;
+        document.getElementById('previewWorkspaceHtml').disabled = !file.relative_path.toLowerCase().endsWith('.html');
+        document.getElementById('workspaceHtmlPreview').srcdoc = '';
         setWorkspaceFeedback('Archivo abierto · SHA-256 ' + file.sha256.slice(0, 12) + '…');
     } catch (error) {
         setWorkspaceFeedback('No se pudo abrir el archivo: ' + error.message, true);
@@ -1551,9 +1553,27 @@ document.getElementById('newWorkspaceFile')?.addEventListener('click', () => {
     document.getElementById('workspaceFilePath').value = '';
     document.getElementById('workspaceFileContent').value = '';
     document.getElementById('deleteWorkspaceFile').disabled = true;
+    document.getElementById('previewWorkspaceHtml').disabled = true;
+    document.getElementById('workspaceHtmlPreview').srcdoc = '';
     setWorkspaceFeedback('Nuevo archivo: indica la ruta y el contenido.');
 });
 document.getElementById('deleteWorkspaceFile')?.addEventListener('click', deleteWorkspaceFile);
+
+document.getElementById('previewWorkspaceHtml')?.addEventListener('click', () => {
+    const path = document.getElementById('workspaceFilePath')?.value.trim().toLowerCase() || '';
+    const source = document.getElementById('workspaceFileContent')?.value || '';
+    if (!path.endsWith('.html')) {
+        setWorkspaceFeedback('La vista previa estática solo admite archivos HTML.', true);
+        return;
+    }
+    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+    const wrapper = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+        policy + '"><meta name="referrer" content="no-referrer"></head><body>' + source + '</body></html>';
+    const preview = document.getElementById('workspaceHtmlPreview');
+    preview.setAttribute('sandbox', '');
+    preview.srcdoc = wrapper;
+    setWorkspaceFeedback('Vista previa aislada: scripts, formularios y conexiones externas están desactivados.');
+});
 
 document.getElementById('importWorkspace')?.addEventListener('click', () => {
     document.getElementById('workspaceZipInput')?.click();
