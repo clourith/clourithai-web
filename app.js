@@ -46,6 +46,10 @@ function stopVoiceInput() {
 }
 
 async function startVoiceInput() {
+    if (voiceIsListening) {
+        stopVoiceInput();
+        return;
+    }
     if (!window.isSecureContext) {
         setVoiceStatus('El dictado local requiere una conexión HTTPS.', 'error');
         return;
@@ -62,10 +66,6 @@ async function startVoiceInput() {
     }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
         setVoiceStatus('Este navegador no permite grabar audio para transcripción local.', 'error');
-        return;
-    }
-    if (voiceIsListening) {
-        stopVoiceInput();
         return;
     }
     try {
