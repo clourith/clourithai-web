@@ -611,6 +611,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Integration Hub — respuestas de escritura GitHub acotadas
 
-- La creación de ramas, los commits de archivos y la apertura de pull requests usan streaming para las respuestas exitosas, con límite de 256 KB descomprimidos, 50 niveles y 20.000 nodos JSON.
+- La creación de ramas, los commits de archivos y la apertura de pull requests usan streaming para las respuestas exitosas, con límite de 256 KB descomprimidos, 50 niveles y 20.000 nodos JSON. Las consultas previas de rama base y SHA de archivo también se leen con el mismo límite.
 - Se mantiene el comportamiento de resultado remoto incierto: ante fallos de red después de iniciar la escritura no se reintenta a ciegas; la operación queda marcada para reconciliación.
 - Añadida prueba con transporte HTTP simulado para respuesta válida y cuerpo excesivo. CI pendiente.
