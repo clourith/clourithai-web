@@ -489,6 +489,7 @@ async def update_workspace_file(
     project = await owned_project(db, str(project_id), user.id)
     if project.status == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit an archived project")
+    await db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     item = (await db.execute(select(ProjectWorkspaceFile).where(
         ProjectWorkspaceFile.id == str(file_id),
         ProjectWorkspaceFile.project_id == project.id,
