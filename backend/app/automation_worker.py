@@ -6,8 +6,6 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
 from app.automation import _dispatch_run
 from app.config import settings
 from app.db import AutomationRun, AutomationTemplate, SessionLocal, TaskRun
