@@ -1829,6 +1829,7 @@ async function loadTasks() {
                         body: JSON.stringify({ status: status.value })
                     });
                     await loadTasks();
+                    await loadProjectEvents();
                 } catch (error) {
                     status.value = task.status;
                     alert(error.message);
