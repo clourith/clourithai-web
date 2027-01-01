@@ -180,7 +180,7 @@ blind duplicate replays but does not claim distributed exactly-once execution.
 
 ## 12. Integration Hub external response budgets
 
-- GitHub account and repository reads use streamed response handling with a 2,000,000-byte decompressed body ceiling before JSON parsing. Invalid or oversized responses fail closed with a gateway error; credentials are never included in the error detail.
+- GitHub account and repository reads use streamed response handling with a 2,000,000-byte decompressed body ceiling before JSON parsing, then cap decoded JSON at 100 nesting levels and 100,000 nodes. Invalid or oversized responses fail closed with a gateway error; credentials are never included in the error detail.
 - The cap is an availability safeguard for the currently supported profile and paginated repository-list endpoints. It is not a general-purpose GitHub API proxy; endpoints and origins remain fixed in code, redirects are disabled, and repository writes retain their explicit confirmation and idempotency controls.
 - Regression coverage checks a valid response, an oversized declared body and malformed JSON. A live GitHub token test remains a staging task.
 
