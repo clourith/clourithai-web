@@ -214,7 +214,7 @@ async def read_bounded_huggingface_models(response: httpx.Response, max_bytes: i
                 raise ValueError("Hugging Face response exceeds size limit")
             chunks.append(chunk)
         payload = json.loads(b"".join(chunks))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ValueError("Invalid Hugging Face catalogue JSON") from exc
     if not isinstance(payload, list) or not registry_manifest_within_limits(payload):
         raise ValueError("Invalid or overly complex Hugging Face catalogue")
@@ -414,7 +414,7 @@ async def read_bounded_registry_manifest(response: httpx.Response, max_bytes: in
                 raise ValueError("Registry manifest exceeds size limit")
             chunks.append(chunk)
         payload = json.loads(b"".join(chunks))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ValueError("Invalid registry manifest JSON") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("layers", []), list) or not registry_manifest_within_limits(payload):
         raise ValueError("Invalid or overly complex registry manifest structure")
