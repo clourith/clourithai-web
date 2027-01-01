@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,8 @@ def notification_out(row: UserNotification) -> dict:
 
 @router.get("")
 async def list_notifications(
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -39,13 +41,21 @@ async def list_notifications(
         select(UserNotification)
         .where(UserNotification.user_id == user.id)
         .order_by(UserNotification.created_at.desc(), UserNotification.id.desc())
-        .limit(50)
+        .offset(offset)
+        .limit(limit + 1)
     )).scalars().all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     unread = await db.scalar(select(func.count(UserNotification.id)).where(
         UserNotification.user_id == user.id,
         UserNotification.read_at.is_(None),
     ))
-    return {"notifications": [notification_out(row) for row in rows], "unread_count": int(unread or 0)}
+    return {
+        "notifications": [notification_out(row) for row in rows],
+        "unread_count": int(unread or 0),
+        "has_more": has_more,
+        "next_offset": offset + len(rows) if has_more else None,
+    }
 
 
 @router.post("/{notification_id}/read")
