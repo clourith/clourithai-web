@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.files as files
+import app.main as core
+from app.db import Base, User, UserFile
+
+
+def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'files.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    storage = tmp_path / "private-files"
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                User(id="user-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="user-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+            ])
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    current = {"id": "user-a", "role": "user"}
+
+    async def override_user():
+        return SimpleNamespace(id=current["id"], role=current["role"])
+
+    core.app.dependency_overrides[files.get_db] = override_db
+    core.app.dependency_overrides[files.get_current_user] = override_user
+    monkeypatch.setattr(files, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(files.settings, "file_storage_path", str(storage))
+    monkeypatch.setattr(files.settings, "max_upload_bytes", 100)
+
+    try:
+        client = TestClient(core.app)
+        uploaded = client.post(
+            "/api/v1/files",
+            files={"file": ("../../secret.txt", b"private file contents", "text/plain")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        item = uploaded.json()
+        assert item["name"] == "secret.txt"
+        file_id = item["id"]
+
+        assert len(client.get("/api/v1/files").json()["files"]) == 1
+        current["id"] = "user-b"
+        assert client.get("/api/v1/files").json()["files"] == []
+        assert client.get(f"/api/v1/files/{file_id}/download").status_code == 404
+        assert client.delete(f"/api/v1/files/{file_id}").status_code == 404
+
+        current["id"] = "user-a"
+        downloaded = client.get(f"/api/v1/files/{file_id}/download")
+        assert downloaded.status_code == 200
+        assert downloaded.content == b"private file contents"
+        assert "attachment" in downloaded.headers.get("content-disposition", "")
+
+        too_large = client.post(
+            "/api/v1/files",
+            files={"file": ("large.txt", b"x" * 101, "text/plain")},
+        )
+        assert too_large.status_code == 413
+
+        deleted = client.delete(f"/api/v1/files/{file_id}")
+        assert deleted.status_code == 204
+        assert client.get(f"/api/v1/files/{file_id}/download").status_code == 404
+
+        async def verify_deleted():
+            async with sessions() as db:
+                row = await db.get(UserFile, file_id)
+                assert row is None
+
+        asyncio.run(verify_deleted())
+        assert not list(storage.rglob("*.blob"))
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
