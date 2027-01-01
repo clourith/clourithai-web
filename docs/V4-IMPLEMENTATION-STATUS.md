@@ -648,7 +648,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Las respuestas de `/api/embed` ahora se consumen mediante streaming con un máximo de 8 MB descomprimidos; la ruta de compatibilidad `/api/embeddings` y el inventario `/api/tags` usado por RAG quedan limitados a 1 MB.
 - El lector JSON permite presupuestos estructurales configurables. Para lotes RAG usa hasta 300.000 nodos, suficiente para 16 vectores de hasta 16.384 dimensiones, sin relajar el presupuesto predeterminado de otros metadatos Ollama.
-- Se añadieron pruebas de respuestas transmitidas excesivas y del lote de máxima dimensionalidad admitida. CI `53175553520` (implementación), `53175567377` (pruebas) y `53175590240` (documentación inicial) completadas con `success`. Las ejecuciones posteriores `53175645476`, `53175653348`, `53175660875`, `53175669925` y `53175706905` siguen en curso, con pytest ya satisfactorio en los trabajos que han alcanzado esa fase; faltan los builds/validaciones finales.
+- Se añadieron pruebas de respuestas transmitidas excesivas y del lote de máxima dimensionalidad admitida. CI `53175553520` (implementación), `53175567377` (pruebas), `53175590240` (documentación inicial), `53175645476`, `53175653348`, `53175660875` y `53175669925` (ajustes y dimensionalidad máxima) completadas con `success`. La ejecución de registro final `53175706905` ya pasó pytest y continúa en la fase de build de contenedores.
 
 ### Projects & Tasks — endurecimiento de importación ZIP
 
