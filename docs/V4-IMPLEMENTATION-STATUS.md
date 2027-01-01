@@ -497,3 +497,8 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - The collaboration endpoint caps serialized recent conversation history at 16,000 characters before adding the current request and retrieved private knowledge context. When the history exceeds the cap, the oldest portion is omitted and the most recent content is retained.
 - Invalid or non-user/assistant history entries are ignored when building the prompt. Automated tests cover the size cap, preservation of recent messages and role filtering.
 - This bounds one source of prompt growth; the current request, retrieved RAG excerpts and model outputs retain their own independent limits.
+
+
+### Agent Hub — bounded static scan output
+- Static source scans now cap findings at 500 and mark the report as partial when that cap truncates results. The endpoint avoids accumulating an unbounded findings list from highly repetitive or adversarial source files; no source snippets are returned.
+- A regression test verifies the helper stops at the configured finding limit.
