@@ -207,18 +207,22 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
     try:
         timeout = max(3.0, min(float(settings.automation_timeout_seconds), 30.0))
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            response = await client.post(f"{base}/{template.webhook_path}", content=raw, headers=headers)
+            async with client.stream(
+                "POST", f"{base}/{template.webhook_path}", content=raw, headers=headers
+            ) as response:
+                response_status = response.status_code
+        # The response body is intentionally ignored: only acceptance status is needed.
         # n8n may finish quickly and call back before its initial webhook
         # response reaches us. Refresh the row so the late HTTP 2xx handler
         # cannot overwrite the callback's already-committed terminal result.
         await db.refresh(row)
         if row.status in {"succeeded", "failed", "cancelled"}:
             return
-        if 200 <= response.status_code < 300:
+        if 200 <= response_status < 300:
             # HTTP 2xx means n8n accepted the webhook, not that the workflow finished.
             # The workflow must POST its final status to the signed callback endpoint.
             row.status = "running"
-            row.response_summary = f"n8n accepted the request (HTTP {response.status_code}); awaiting workflow callback"
+            row.response_summary = f"n8n accepted the request (HTTP {response_status}); awaiting workflow callback"
             row.finished_at = None
             if task_run is not None:
                 task_run.status = "running"
