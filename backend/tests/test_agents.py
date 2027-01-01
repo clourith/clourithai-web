@@ -221,6 +221,7 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
     from fastapi.testclient import TestClient
     import app.auth as auth
     import app.main as core
+    import app.agents as agents
 
     async def normal_user():
         return SimpleNamespace(id="user-no-agent-admin", role="user")
@@ -232,7 +233,7 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
             raise HTTPException(status_code=403, detail="Administrator access required")
         return user
 
-    core.app.dependency_overrides[auth.require_admin] = require_admin_for_test
+    core.app.dependency_overrides[agents.require_admin] = require_admin_for_test
     monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
     try:
         client = TestClient(core.app)
