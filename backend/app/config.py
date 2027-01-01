@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "ClourithAI Core API"
     environment: str = "development"
     api_token: str = ""
+    bootstrap_admin_username: str = "admin"
     admin_password_hash: str = ""
     auth_pepper: str = ""
     auth_session_hours: int = 12
