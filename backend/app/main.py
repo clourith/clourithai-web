@@ -47,7 +47,7 @@ app.add_middleware(
 )
 
 
-from app.auth import router as auth_router, admin_router, require_admin
+from app.auth import router as auth_router, admin_router, require_admin, validate_csrf
 app.include_router(auth_router)
 app.include_router(admin_router)
 
@@ -229,6 +229,7 @@ async def list_models(current_user: User = Depends(require_api_token), db: Async
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
 async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depends(get_db),
               current_user: User = Depends(require_api_token)) -> ChatResponse:
+    validate_csrf(request)
     session_id = str(payload.session_id) if payload.session_id else None
     if session_id is None:
         raise HTTPException(status_code=422, detail="sessionId or session_id is required")
