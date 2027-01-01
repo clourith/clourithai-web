@@ -642,4 +642,4 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Añadido middleware ASGI puro con presupuesto global de 32 MiB para cuerpos HTTP. Rechaza `Content-Length` declarado excesivo antes de ejecutar la ruta y aplica un segundo límite contando los fragmentos recibidos, también para cuerpos sin longitud declarada; devuelve 413 al excederlo.
 - Las conexiones no HTTP pasan sin cambios. Añadidas pruebas para longitud declarada excesiva, cuerpo transmitido por encima del límite, cuerpo válido y scope WebSocket.
-- CI pendiente de completar para este cambio.
+- La suite completa de pytest, las comprobaciones PostgreSQL de concurrencia, rutas privadas, migraciones y validaciones de frontend/backup han pasado en CI `53175043790`; los builds de contenedores seguían en curso al registrar este estado.
