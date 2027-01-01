@@ -16,7 +16,7 @@ from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal, AuthSession
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
@@ -43,6 +43,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
+
+
+from app.auth import router as auth_router
+app.include_router(auth_router)
 
 
 class ChatRequest(BaseModel):
@@ -113,13 +117,55 @@ class MemoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-async def require_api_token(authorization: str | None = Header(default=None)) -> None:
-    if settings.environment.lower() == "production" and not settings.api_token:
-        raise HTTPException(status_code=503, detail="API authentication is not configured")
-    if settings.api_token:
+async def require_api_token(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    # Service credentials remain server-to-server only. Browser requests use an
+    # opaque HttpOnly session cookie; the API token is never exposed to the SPA.
+    if settings.api_token and authorization:
         expected = f"Bearer {settings.api_token}"
-        if authorization is None or not hmac.compare_digest(authorization, expected):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing bearer token")
+        if hmac.compare_digest(authorization, expected):
+            return
+    elif not settings.api_token and settings.environment.lower() != "production":
+        return
+
+    if settings.environment.lower() == "production" and (not settings.api_token or not settings.auth_pepper):
+        raise HTTPException(status_code=503, detail="Service authentication is not configured")
+
+    from hashlib import sha256
+    from datetime import timedelta
+    raw_session = request.cookies.get("clourithai_session")
+    if not raw_session:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    session_hash = sha256(raw_session.encode("utf-8")).hexdigest()
+    auth_session = (await db.execute(
+        select(AuthSession).where(
+            AuthSession.token_hash == session_hash,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.expires_at > datetime.now(timezone.utc),
+        )
+    )).scalar_one_or_none()
+    if auth_session is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or invalid")
+
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        csrf_cookie = request.cookies.get("clourithai_csrf", "")
+        csrf_header = request.headers.get("x-csrf-token", "")
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        try:
+            nonce, signature = csrf_cookie.split(".", 1)
+        except ValueError:
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        expected_signature = hmac.new(
+            settings.auth_pepper.encode("utf-8"),
+            f"{raw_session}:{nonce}".encode("utf-8"),
+            "sha256",
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
 async def get_db():
