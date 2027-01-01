@@ -927,3 +927,74 @@ def test_ambiguous_n8n_transport_failure_remains_callback_eligible(monkeypatch, 
         asyncio.run(dispatch_and_verify())
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_n8n_server_error_is_not_treated_as_definite_rejection(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'automation-5xx.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    class ServerErrorResponse:
+        status_code = 502
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class ServerErrorClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, *args, **kwargs):
+            return ServerErrorResponse()
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="server-error-user", username="servererror",
+                username_normalized="servererror", password_hash="unused",
+                role="admin", is_active=True,
+            ))
+            await db.flush()
+            template = AutomationTemplate(
+                id="server-error-template", workflow_key="server-error-workflow",
+                name="Server error", webhook_path="webhook/server-error-workflow",
+                enabled=True, requires_confirmation=False,
+                created_by_user_id="server-error-user",
+            )
+            row = AutomationRun(
+                id="server-error-run", template_id=template.id,
+                user_id="server-error-user", idempotency_key="server-error-0001",
+                input_json="{}", status="dispatching",
+            )
+            db.add_all([template, row])
+            await db.commit()
+
+    asyncio.run(setup())
+    monkeypatch.setattr(automation.httpx, "AsyncClient", ServerErrorClient)
+    monkeypatch.setattr(automation.settings, "n8n_webhook_base_url", "https://n8n.example.test")
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", "s" * 48)
+    monkeypatch.setattr(automation.settings, "automation_timeout_seconds", 10.0)
+
+    try:
+        async def dispatch_and_verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "server-error-run")
+                template = await db.get(AutomationTemplate, "server-error-template")
+                await automation._dispatch_run(db, row, template)
+                assert row.status == "running"
+                assert row.error_code == "n8n_delivery_uncertain"
+                assert "HTTP 502" in row.response_summary
+                assert row.finished_at is None
+        asyncio.run(dispatch_and_verify())
+    finally:
+        asyncio.run(engine.dispose())
