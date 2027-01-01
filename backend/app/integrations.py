@@ -549,7 +549,12 @@ async def list_supported_providers():
          "status": "available_with_scoped_write",
          "credential_setup": "Use a personal access token with repository metadata read permission and pull requests write permission only if you intend to create PRs."},
         {"id": "gitlab", "name": "GitLab", "connection_type": "planned", "status": "planned"},
-        {"id": "n8n", "name": "n8n", "connection_type": "server_managed", "status": "planned"},
+        {"id": "n8n", "name": "n8n", "connection_type": "server_managed", "status": "available"},
+        {"id": "telegram", "name": "Telegram", "connection_type": "n8n_managed",
+         "capabilities": ["private_messages", "local_model_chat"],
+         "write_enabled": False, "status": "configuration_required",
+         "security_requirements": ["private_chat_allowlist", "owner_user_id_allowlist", "n8n_credential_store"],
+         "setup_guide": "/docs/integrations/telegram-via-n8n.md"},
         {"id": "mcp", "name": "MCP servers", "connection_type": "isolated_server", "status": "planned"},
     ]}
 

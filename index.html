@@ -391,6 +391,16 @@
           <div><div class="eyebrow">INTEGRATION HUB · CONEXIONES PERSONALES</div><h2>Conexiones externas</h2><p>Vincula servicios con tus propias credenciales. Cada cuenta mantiene sus conexiones aisladas.</p></div>
           <button class="secondary-action" id="refreshIntegrations" type="button">↻ Actualizar</button>
         </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Telegram · conectar mediante n8n</h3></div>
+          <p>Usa Telegram como canal adicional para hablar con el modelo local. La web sigue siendo el panel principal; esta primera conexión no permite administrar Coolify ni ejecutar acciones privilegiadas.</p>
+          <ol>
+            <li>Crea un bot con <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">BotFather</a>.</li>
+            <li>Guarda el token como credencial de Telegram dentro de <a href="https://n8n.clourithai.es" target="_blank" rel="noopener noreferrer">n8n</a>.</li>
+            <li>Configura el workflow con lista permitida de tu usuario y chat privado.</li>
+          </ol>
+          <p class="module-note">Estado: requiere configurar el bot y el workflow. No pegues el token aquí ni en ClourithAI. <a href="https://github.com/clourith/clourithai-web/blob/v4-architecture/docs/integrations/telegram-via-n8n.md" target="_blank" rel="noopener noreferrer">Guía de configuración y seguridad</a>.</p>
+        </div>
         <div class="module-columns">
           <div class="panel-card module-panel">
             <div class="panel-title"><h3>Conectar GitHub · lectura y PR</h3></div>
