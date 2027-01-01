@@ -115,3 +115,30 @@ def test_coolify_status_sanitizes_upstream_failure(monkeypatch):
     assert result["configured"] is True
     assert result["reason"] == "coolify_api_rejected_or_unavailable"
     assert "never-return-this" not in str(result)
+
+
+def test_coolify_rejects_malformed_or_oversized_resource_envelopes():
+    with pytest.raises(HTTPException) as malformed:
+        coolify._safe_items({"unexpected": []}, "applications")
+    assert malformed.value.status_code == 502
+
+    with pytest.raises(HTTPException) as oversized:
+        coolify._safe_items([{"uuid": f"app-{i}"} for i in range(5001)], "applications")
+    assert oversized.value.status_code == 502
+
+
+def test_coolify_bounds_string_fields_and_ignores_nested_objects():
+    payload = [{
+        "uuid": "app-1",
+        "name": "n" * 5000,
+        "description": {"unexpected": "nested"},
+        "status": "running",
+    }]
+
+    result = coolify._safe_items(payload, "applications")
+
+    assert result == [{
+        "uuid": "app-1",
+        "name": "n" * 4096,
+        "status": "running",
+    }]
