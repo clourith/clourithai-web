@@ -24,7 +24,7 @@ def test_login_session_csrf_and_logout(monkeypatch):
     monkeypatch.setattr(core.settings, "api_token", "service-secret")
     monkeypatch.setattr(core.settings, "admin_password_hash", PasswordHasher().hash("test-password"))
     monkeypatch.setattr(core.settings, "auth_pepper", "test-pepper")
-    monkeypatch.setattr(core.settings, "environment", "production")
+    monkeypatch.setattr(core.settings, "environment", "development")
 
     async def override_get_db():
         async with test_sessions() as session:
