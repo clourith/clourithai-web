@@ -1037,6 +1037,7 @@ def test_unexpected_dispatch_exception_preserves_callback_eligibility(monkeypatc
         assert asyncio.run(automation_worker.process_one_run(sessions)) is True
 
         async def verify():
+            from app.db import UserNotification
             async with sessions() as db:
                 row = await db.get(AutomationRun, "unexpected-run")
                 assert row.status == "running"
