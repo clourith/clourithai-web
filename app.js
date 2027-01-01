@@ -709,6 +709,7 @@ async function reviewAgentRepository(repository) {
         const pin = report.pinned_commit_sha || 'No verificado';
         let supply = null;
         let securityScan = null;
+        let staticScan = null;
         if (report.commit_pin_verified) {
             supply = await apiRequest(
                 '/api/v1/agents/catalog/supply-chain?repo=' + encodeURIComponent(repository) +
@@ -718,7 +719,24 @@ async function reviewAgentRepository(repository) {
                 '/api/v1/agents/catalog/security-scan?repo=' + encodeURIComponent(repository) +
                 '&commit_sha=' + encodeURIComponent(pin)
             );
+            try {
+                staticScan = await apiRequest(
+                    '/api/v1/agents/catalog/static-scan?repo=' + encodeURIComponent(repository) +
+                    '&commit_sha=' + encodeURIComponent(pin)
+                );
+            } catch (scanError) {
+                staticScan = { scan_status: 'unavailable', risk_level: 'not_assessed', error: scanError.message };
+            }
         }
+        const staticSummary = staticScan?.scan_status === 'unavailable'
+            ? 'Análisis estático no disponible: ' + (staticScan.error || 'sin detalles')
+            : staticScan
+                ? 'Análisis estático: ' + staticScan.risk_level + ' · ' + staticScan.finding_count +
+                    ' hallazgos · ' + staticScan.source_files_inspected + ' archivos inspeccionados' +
+                    (staticScan.findings?.length ? '\\n' + staticScan.findings.slice(0, 20).map(item =>
+                        item.path + (item.line ? ':' + item.line : '') + ' · ' + item.rule + ' (' + item.severity + ')'
+                    ).join('\\n') : '')
+                : 'Análisis estático no ejecutado.';
         const vulnerabilitySummary = securityScan?.scan_status !== 'completed'
             ? 'La consulta de vulnerabilidades no está disponible; no se puede interpretar como resultado limpio.'
             : securityScan?.vulnerable_packages?.length
@@ -742,6 +760,7 @@ async function reviewAgentRepository(repository) {
                 '\\nConsulta OSV: ' + securityScan.scan_status +
                 '\\nPaquetes con vulnerabilidades: ' + securityScan.vulnerable_package_count +
                 '\\n' + vulnerabilitySummary : '') +
+            '\\n' + staticSummary +
             '\\n\\n' + checks +
             '\\n\\nEl análisis solo cubre versiones exactas detectadas en lockfiles compatibles. No es una auditoría completa ni autoriza instalación.'
         );
