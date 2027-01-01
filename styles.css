@@ -260,6 +260,19 @@ body::after {
   cursor: pointer;
 }
 
+.history-item.active {
+  background: rgba(91,119,205,.18);
+  color: #eef2ff;
+}
+
+.history-empty {
+  margin: 0;
+  padding: 9px 10px;
+  color: #7785a8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .history-item:hover,
 .nav-item:hover {
   background: rgba(111,132,205,.12);
