@@ -114,3 +114,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Límite configurable mediante `MAX_USER_STORAGE_BYTES` (por defecto 1 GiB por usuario), aplicado en backend a subidas y artefactos generados.
 - `GET /api/v1/files/quota` devuelve bytes usados, disponibles, límite y porcentaje. File Manager muestra el consumo.
 - Las comprobaciones de cuota bloquean la operación antes de escribir el archivo y usan bloqueo de fila de usuario en bases de datos que lo soportan para reducir carreras entre subidas simultáneas.
+
+- Validación CI de cuotas por usuario: ejecución `53092015674` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, JavaScript, build Docker y Nginx. Incluye bloqueo por exceso de cuota tanto en subidas como en artefactos generados.
