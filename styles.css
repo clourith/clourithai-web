@@ -1882,3 +1882,64 @@ footer span {
   .task-actions button { flex: 1; }
   .project-detail { padding: 13px; }
 }
+
+
+/* Model Hub */
+.model-hardware-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.model-columns { align-items: start; margin-bottom: 16px; }
+.catalog-panel { margin-top: 16px; }
+.hardware-stat, .model-advice-row, .model-inventory-row, .model-job-row, .catalog-result {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 11px 12px;
+  background: rgba(8,14,30,.55);
+}
+.hardware-stat { display: flex; justify-content: space-between; gap: 10px; }
+.hardware-stat span { color: #9aa6c5; font-size: 11px; }
+.hardware-stat b { color: #e6ecff; font-size: 12px; text-align: right; }
+.model-advice-row, .model-inventory-row, .model-job-row, .catalog-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.model-advice-row b, .model-inventory-row b, .model-job-row b, .catalog-result b {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.model-advice-row small, .model-inventory-row small, .model-job-row small, .catalog-result small {
+  display: block;
+  margin-top: 4px;
+  color: #9aa6c5;
+  font-size: 10px;
+}
+.advice-status { font-size: 10px; white-space: nowrap; color: #a8c9ff; }
+.advice-status.recommended { color: #82dfbf; }
+.advice-status.limited { color: #f0c77b; }
+.advice-status.not_recommended, .advice-status.incompatible { color: #ff9aab; }
+.model-job-row { flex-wrap: wrap; }
+.job-progress {
+  height: 6px;
+  width: 100%;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(143,159,211,.14);
+}
+.job-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg,#4b8cff,#9b6bff);
+}
+.model-row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.catalog-result { align-items: flex-start; }
+.catalog-result .catalog-meta { min-width: 0; }
+.catalog-result a { color: #91adff; font-size: 10px; }
+@media (max-width: 1050px) {
+  .model-hardware-grid, .model-columns { grid-template-columns: 1fr; }
+}
