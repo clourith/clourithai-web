@@ -340,14 +340,14 @@ The frontend includes authenticated login/session restoration, private conversat
 
 ## Estado vigente de los servicios v4
 
-- **Automation Center:** worker separado, despacho duradero, permisos revalidados, callback HMAC, programación puntual y notificaciones de resultado/fallo. Cron recurrente y reintentos seguros quedan pendientes.
+- **Automation Center:** worker separado, cola duradera, permisos revalidados, callback HMAC, progreso, notificaciones, timeout de callback y programaciones recurrentes por intervalos. Los efectos externos inciertos no se reintentan a ciegas.
 - **Voice:** worker local faster-whisper CPU/int8 en contenedor separado; requiere despliegue y volumen `/models` en Coolify. El audio temporal se elimina.
-- **Collaboration:** modos directo, doble revisión/equipo de dos modelos y consejo secuencial de tres modelos.
-- **Integration Hub:** credenciales personales cifradas, GitHub lectura de repositorios y creación de pull requests con confirmación y permisos de token.
+- **Collaboration:** modos directo, peer review, team, council y planner de tres modelos con subtareas secuenciales; historial privado recuperable desde la barra lateral.
+- **Integration Hub:** credenciales personales cifradas, GitHub lectura de repositorios y operaciones de escritura (ramas, archivos y pull requests) con confirmación explícita, grants y permisos del token.
 - **File Studio:** archivos privados, generación desde chat a PDF/DOCX y exportación XLSX de tablas Markdown.
 - **Notifications y Audit:** notificaciones privadas por usuario y registro administrativo de cambios.
 - **Agent Hub:** búsqueda de agentes públicos; la instalación/ejecución arbitraria sigue desactivada hasta completar revisión y sandbox.
-- **Staging:** existe un runbook en `docs/V4-STAGING-DEPLOYMENT-RUNBOOK.md`. No se ha desplegado v4 en el VPS de producción.
+- **Staging:** existe un runbook en `docs/V4-STAGING-DEPLOYMENT-RUNBOOK.md`. El servicio de voz, Ollama, SearXNG, n8n y callbacks reales aún requieren validación en staging. No se ha desplegado v4 en el VPS de producción.
 - El estado detallado y los límites conocidos se mantienen en `docs/V4-IMPLEMENTATION-STATUS.md`.
 
 
