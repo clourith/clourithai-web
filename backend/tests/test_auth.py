@@ -76,6 +76,37 @@ def test_login_session_csrf_and_logout(monkeypatch):
             )
             assert accepted.status_code == 201
 
+            # Admin can create a separate account; normal accounts cannot use admin routes.
+            created = client.post(
+                "/api/v1/admin/users",
+                headers={"X-CSRF-Token": csrf},
+                json={"username": "friend1", "password": "a-very-long-test-password"},
+            )
+            assert created.status_code == 201
+            friend_id = created.json()["id"]
+
+            with TestClient(core.app, base_url="https://testserver") as friend_client:
+                friend_login = friend_client.post(
+                    "/api/v1/auth/login",
+                    json={"username": "friend1", "password": "a-very-long-test-password"},
+                )
+                assert friend_login.status_code == 200
+                friend_csrf = friend_login.json()["csrf_token"]
+                forbidden_admin = friend_client.get("/api/v1/admin/users")
+                assert forbidden_admin.status_code == 403
+                blocked = client.patch(
+                    f"/api/v1/admin/users/{friend_id}/status",
+                    headers={"X-CSRF-Token": csrf},
+                    json={"is_active": False},
+                )
+                assert blocked.status_code == 200
+                assert friend_client.get("/api/v1/auth/session").json()["authenticated"] is False
+                relogin_blocked = friend_client.post(
+                    "/api/v1/auth/login",
+                    json={"username": "friend1", "password": "a-very-long-test-password"},
+                )
+                assert relogin_blocked.status_code == 401
+
             logout = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
             assert logout.status_code == 200
             after_logout = client.get("/api/v1/models")
