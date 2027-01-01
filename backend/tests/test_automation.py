@@ -300,6 +300,54 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         asyncio.run(engine.dispose())
 
 
+def test_worker_expires_run_without_n8n_callback(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.db import AutomationRun, UserNotification
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'callback-timeout.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(id="user-timeout", username="timeout", username_normalized="timeout",
+                        password_hash="unused", role="admin", is_active=True))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-timeout", workflow_key="timeout-workflow",
+                name="Timeout", webhook_path="webhook/timeout-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="user-timeout",
+            ))
+            await db.flush()
+            db.add(AutomationRun(
+                id="run-timeout", template_id="template-timeout", user_id="user-timeout",
+                idempotency_key="timeout-run-0001", input_json="{}", status="running",
+                started_at=datetime.now(timezone.utc) - timedelta(hours=2),
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+    monkeypatch.setattr(automation_worker.settings, "automation_callback_timeout_seconds", 3600)
+    try:
+        assert asyncio.run(automation_worker.expire_stale_runs(sessions)) == 1
+        assert asyncio.run(automation_worker.expire_stale_runs(sessions)) == 0
+
+        async def verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "run-timeout")
+                assert row.status == "failed"
+                assert row.error_code == "callback_timeout"
+                notifications = list((await db.execute(
+                    select(UserNotification).where(UserNotification.resource_id == "run-timeout")
+                )).scalars().all())
+                assert len(notifications) == 1
+                assert notifications[0].event_type == "automation_failed"
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_worker_blocks_queued_run_after_grant_revocation(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'revoked.db'}")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
