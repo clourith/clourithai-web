@@ -110,7 +110,7 @@ async def read_bounded_search_json(response: httpx.Response, max_bytes: int = 2_
         payload = json.loads(b"".join(chunks))
     except HTTPException:
         raise
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió JSON inválido")
     if not isinstance(payload, dict) or not search_json_within_limits(payload):
         raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió un formato inválido o excesivamente complejo")
