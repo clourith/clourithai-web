@@ -138,3 +138,51 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_github_pull_request_helper_validates_repo_and_returns_safe_fields(monkeypatch):
+    from fastapi import HTTPException
+    import pytest
+
+    class FakeResponse:
+        status_code = 201
+
+        def json(self):
+            return {"number": 42, "title": "Feature", "html_url": "https://github.com/acme/demo/pull/42",
+                    "state": "open", "draft": False, "body": "private body"}
+
+    class FakeClient:
+        last_call = None
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers, json):
+            type(self).last_call = (url, headers, json)
+            return FakeResponse()
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", FakeClient)
+    payload = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Feature", head="feature", base="main", confirm=True,
+    )
+    result = asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", payload))
+    assert result == {
+        "number": 42, "title": "Feature", "url": "https://github.com/acme/demo/pull/42",
+        "state": "open", "draft": False,
+    }
+    assert FakeClient.last_call[0] == "https://api.github.com/repos/acme/demo/pulls"
+    assert FakeClient.last_call[1]["Authorization"] == "Bearer ghp-secret"
+
+    with pytest.raises(HTTPException):
+        asyncio.run(integrations.github_create_pull_request("ghp-secret", "https://evil.example/acme", payload))
+    bad_branch = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Feature", head="feature\\nInjected", base="main", confirm=True,
+    )
+    with pytest.raises(HTTPException):
+        asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", bad_branch))
