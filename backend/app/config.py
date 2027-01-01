@@ -1,0 +1,18 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "ClourithAI Core API"
+    environment: str = "development"
+    api_token: str = ""
+    ollama_base_url: str = "http://ollama-api:11434"
+    ollama_model: str = "qwen2.5:3b"
+    allowed_origins: str = "https://app.clourithai.es"
+    request_timeout_seconds: float = 120.0
+    database_url: str = "sqlite+aiosqlite:///./clourithai.db"
+    conversation_context_messages: int = 20
+
+
+settings = Settings()
