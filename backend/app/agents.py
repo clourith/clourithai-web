@@ -431,7 +431,7 @@ async def fetch_bounded_osv_batch(
             chunks.append(chunk)
         try:
             return response.status_code, json.loads(b"".join(chunks))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return response.status_code, None
 
 
@@ -453,7 +453,7 @@ async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -
         chunks.append(chunk)
     try:
         return json.loads(b"".join(chunks))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         return None
 
 
