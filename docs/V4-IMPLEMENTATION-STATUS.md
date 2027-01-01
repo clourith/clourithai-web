@@ -502,3 +502,8 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 ### Agent Hub — bounded static scan output
 - Static source scans now cap findings at 500 and mark the report as partial when that cap truncates results. The endpoint avoids accumulating an unbounded findings list from highly repetitive or adversarial source files; no source snippets are returned.
 - A regression test verifies the helper stops at the configured finding limit.
+
+
+### Automation — missing callback deadline
+- The worker periodically expires runs still marked `running` after the configurable `AUTOMATION_CALLBACK_TIMEOUT_SECONDS` window (default 3600 seconds, bounded to 60–86400 seconds). This prevents workflows that never call back from remaining active forever.
+- Expiry records `callback_timeout`, updates the linked task run, and emits one failure notification. Row locking and terminal-state filtering make repeated sweeps idempotent and avoid racing a completion callback.
