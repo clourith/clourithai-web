@@ -190,6 +190,7 @@ async function loadConversationHistory() {
             button.type = 'button';
             button.className = 'history-item' + (conversation.id === sessionId ? ' active' : '');
             button.dataset.conversationId = conversation.id;
+            button.classList.toggle('active', conversation.id === sessionId);
             button.textContent = conversation.title || 'Nueva conversación';
             button.title = conversation.preview || button.textContent;
             button.addEventListener('click', () => loadConversation(conversation.id));
