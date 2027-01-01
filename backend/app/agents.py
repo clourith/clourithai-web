@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import re
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.auth import require_admin
+from app.db import User
 
 router = APIRouter(prefix="/api/v1/agents", tags=["agent-hub"])
 
@@ -75,6 +79,93 @@ async def search_agent_catalog(
         "results": repos,
         "disclaimer": "El ranking por estrellas no es una auditoría de calidad ni seguridad. No se permite instalar automáticamente resultados del buscador.",
     }
+
+
+def assess_agent_metadata(repository: dict[str, Any], license_payload: dict[str, Any] | None,
+                         release_payload: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    license_info = repository.get("license") or {}
+    license_spdx = license_info.get("spdx_id") or license_info.get("name")
+    pushed_at = repository.get("pushed_at")
+    try:
+        pushed = datetime.fromisoformat(str(pushed_at).replace("Z", "+00:00")) if pushed_at else None
+        if pushed and pushed.tzinfo is None:
+            pushed = pushed.replace(tzinfo=timezone.utc)
+    except ValueError:
+        pushed = None
+    archived = bool(repository.get("archived"))
+    stale = pushed is None or (now - pushed).days > 365
+    checks = [
+        {"id": "repository", "status": "blocked" if archived or repository.get("disabled") else "metadata_ok",
+         "detail": "Repositorio archivado o deshabilitado" if archived or repository.get("disabled") else "Repositorio accesible"},
+        {"id": "license", "status": "review_required" if not license_spdx else "declared",
+         "detail": "No hay licencia declarada; no instalar ni redistribuir sin aclaración" if not license_spdx
+                   else f"Licencia declarada: {license_spdx}; compatibilidad legal pendiente de revisión"},
+        {"id": "maintenance", "status": "stale" if stale else "recent",
+         "detail": "Sin actividad reciente verificable (>365 días o fecha ausente)" if stale
+                   else "Actividad reciente detectada"},
+        {"id": "release", "status": "not_found" if not release_payload else "available",
+         "detail": "No se encontró una release latest" if not release_payload else "Existe una release; verificar notas y artefactos"},
+    ]
+    blocked = archived or bool(repository.get("disabled"))
+    return {
+        "repository": repository.get("full_name"),
+        "url": repository.get("html_url"),
+        "default_branch": repository.get("default_branch"),
+        "stars": repository.get("stargazers_count", 0),
+        "license": license_spdx or "NO_DECLARED_LICENSE",
+        "last_push": pushed_at,
+        "latest_release": (release_payload or {}).get("tag_name"),
+        "review_status": "blocked_archived" if blocked else "review_required",
+        "installation_enabled": False,
+        "checks": checks,
+        "manual_checks": [
+            "Revisar el código fuente y los scripts de instalación antes de ejecutar nada.",
+            "Inspeccionar dependencias, vulnerabilidades, SBOM y procedencia de artefactos.",
+            "Verificar permisos de filesystem, red, terminal, Docker y acceso a secretos.",
+            "Fijar un commit/tag inmutable y definir rollback.",
+            "Probar en sandbox sin credenciales ni acceso al socket Docker.",
+        ],
+        "disclaimer": "Este informe es una clasificación preliminar de metadatos públicos, no una auditoría de seguridad ni aprobación de instalación.",
+    }
+
+
+@router.get("/catalog/review")
+async def review_agent_repository(
+    repo: str = Query(min_length=3, max_length=200),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ClourithAI-AgentHub/0.1",
+    }
+    base = f"{GITHUB_API}/repos/{owner}/{name}"
+    try:
+        async with httpx.AsyncClient(timeout=12.0, headers=headers, follow_redirects=False) as client:
+            response = await client.get(base)
+            if response.status_code == 404:
+                raise HTTPException(status_code=404, detail="GitHub repository not found")
+            if response.status_code == 403:
+                raise HTTPException(status_code=429, detail="GitHub rate limit or permission denied")
+            if response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not retrieve GitHub repository metadata")
+            repository = response.json()
+            license_response, release_response = await asyncio.gather(
+                client.get(f"{base}/license"), client.get(f"{base}/releases/latest")
+            )
+            license_payload = license_response.json() if license_response.status_code == 200 else None
+            release_payload = release_response.json() if release_response.status_code == 200 else None
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not complete the preliminary repository review")
+    return assess_agent_metadata(repository, license_payload, release_payload)
 
 
 @router.get("/catalog/shortlist")
