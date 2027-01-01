@@ -43,6 +43,7 @@ def test_hardware_endpoints_require_admin():
 
     protected = {
         "/api/v1/system/hardware",
+        "/api/v1/system/services",
         "/api/v1/models/advisor",
         "/api/v1/models/advisor/evaluate",
         "/api/v1/models/advisor/simulate",
@@ -53,3 +54,26 @@ def test_hardware_endpoints_require_admin():
                 getattr(dependency.dependency, "__name__", "") == "require_admin"
                 for dependency in route.dependencies
             )
+
+
+def test_system_service_probe_reports_unconfigured_and_unavailable(monkeypatch):
+    import asyncio
+    import httpx
+    from app.hardware import _probe_service
+
+    not_configured = asyncio.run(_probe_service("n8n", ""))
+    assert not_configured["status"] == "not_configured"
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url):
+            raise httpx.ConnectError("unavailable")
+
+    monkeypatch.setattr("app.hardware.httpx.AsyncClient", FakeClient)
+    unavailable = asyncio.run(_probe_service("ollama", "http://ollama:11434", "/api/tags"))
+    assert unavailable["status"] == "unavailable"
