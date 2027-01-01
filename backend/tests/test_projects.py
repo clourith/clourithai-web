@@ -108,3 +108,69 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_project_workspace_files_are_private_versioned_and_never_executed(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'workspace.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                User(id="workspace-a", username="workspace-a", username_normalized="workspace-a",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="workspace-b", username="workspace-b", username_normalized="workspace-b",
+                     password_hash="unused", role="user", is_active=True),
+            ])
+            await db.commit()
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+    current = {"id": "workspace-a"}
+    async def override_user():
+        return SimpleNamespace(id=current["id"], role="user")
+
+    core.app.dependency_overrides[projects.get_db] = override_db
+    core.app.dependency_overrides[projects.get_current_user] = override_user
+    monkeypatch.setattr(projects, "validate_csrf", lambda request: None)
+    try:
+        client = TestClient(core.app)
+        project_response = client.post("/api/v1/projects", json={"name": "Workspace privado"})
+        assert project_response.status_code == 201
+        project_id = project_response.json()["id"]
+        base = f"/api/v1/projects/{project_id}/workspace/files"
+
+        assert client.post(base, json={"relative_path": "../outside.py", "content": "x"}).status_code == 422
+        assert client.post(base, json={"relative_path": ".env", "content": "SECRET=x"}).status_code == 422
+        assert client.post(base, json={"relative_path": "src/main.py", "content": "print('safe')"}).status_code == 201
+        file_meta = client.get(base).json()
+        assert file_meta["file_count"] == 1
+        assert file_meta["execution_enabled"] is False
+        file_id = file_meta["files"][0]["id"]
+        loaded = client.get(f"{base}/{file_id}")
+        assert loaded.status_code == 200
+        assert loaded.json()["content"] == "print('safe')"
+        digest = loaded.json()["sha256"]
+
+        updated = client.put(f"{base}/{file_id}", json={
+            "content": "print('updated')", "expected_sha256": digest,
+        })
+        assert updated.status_code == 200
+        stale = client.put(f"{base}/{file_id}", json={
+            "content": "overwrite", "expected_sha256": digest,
+        })
+        assert stale.status_code == 409
+
+        current["id"] = "workspace-b"
+        assert client.get(f"/api/v1/projects/{project_id}/workspace/files").status_code == 404
+        assert client.get(f"{base}/{file_id}").status_code == 404
+        assert client.put(f"{base}/{file_id}", json={
+            "content": "intrusion", "expected_sha256": updated.json()["sha256"],
+        }).status_code == 404
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
