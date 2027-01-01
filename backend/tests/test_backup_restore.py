@@ -150,3 +150,35 @@ def test_backup_publishes_only_after_checksums_are_written():
     assert checksums < publish
     assert 'BACKUP_QUIESCED:-' in source
     assert 'mktemp -d "$BACKUP_DIR/.${STAMP}.partial.XXXXXX"' in source
+
+
+def test_backup_archive_rejects_duplicate_paths(tmp_path):
+    path = tmp_path / "duplicate.tar.gz"
+    with tarfile.open(path, "w:gz") as archive:
+        for _ in range(2):
+            entry = tarfile.TarInfo("same.txt")
+            entry.size = 1
+            archive.addfile(entry, io.BytesIO(b"x"))
+    try:
+        MODULE.validate_archive(str(path))
+    except ValueError as exc:
+        assert "duplicate archive path" in str(exc)
+    else:
+        raise AssertionError("duplicate archive path was accepted")
+
+
+def test_backup_archive_rejects_file_as_parent(tmp_path):
+    path = tmp_path / "file-parent.tar.gz"
+    with tarfile.open(path, "w:gz") as archive:
+        parent = tarfile.TarInfo("parent")
+        parent.size = 1
+        archive.addfile(parent, io.BytesIO(b"x"))
+        child = tarfile.TarInfo("parent/child.txt")
+        child.size = 1
+        archive.addfile(child, io.BytesIO(b"x"))
+    try:
+        MODULE.validate_archive(str(path))
+    except ValueError as exc:
+        assert "file used as directory" in str(exc)
+    else:
+        raise AssertionError("file-as-parent archive was accepted")
