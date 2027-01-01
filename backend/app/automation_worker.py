@@ -28,7 +28,7 @@ async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
     recovered = 0
     async with session_factory() as db:
         rows = (await db.execute(select(AutomationRun).where(
-            AutomationRun.status.in_({"dispatching", "running"})
+            AutomationRun.status == "dispatching"
         ).with_for_update(skip_locked=True))).scalars().all()
         now = datetime.now(timezone.utc)
         for row in rows:
