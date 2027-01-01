@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
-import re
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -45,8 +45,11 @@ class StructuredArtifactRequest(BaseModel):
         if self.format == "xlsx":
             if not self.rows or any(len(row) > 100 for row in self.rows):
                 raise ValueError("XLSX requires rows and supports at most 100 columns per row")
-        if self.format == "zip" and not self.files:
-            raise ValueError("ZIP requires at least one file")
+        if self.format == "zip":
+            if not self.files:
+                raise ValueError("ZIP requires at least one file")
+            if sum(len(item.content.encode("utf-8")) for item in self.files) > 25 * 1024 * 1024:
+                raise ValueError("ZIP content exceeds the 25 MiB generation limit")
         return self
 
 
@@ -186,8 +189,8 @@ async def create_structured_artifact(
     file_id = str(uuid4())
     storage_key = f"{user.id}/{file_id}.blob"
     target = _storage_target(storage_key)
-    await __import__("asyncio").to_thread(target.parent.mkdir, parents=True, exist_ok=True)
-    await __import__("asyncio").to_thread(target.write_bytes, data)
+    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(target.write_bytes, data)
     row = UserFile(
         id=file_id,
         owner_user_id=user.id,
@@ -204,7 +207,7 @@ async def create_structured_artifact(
         await db.commit()
         await db.refresh(row)
     except Exception:
-        await __import__("asyncio").to_thread(target.unlink, missing_ok=True)
+        await asyncio.to_thread(target.unlink, missing_ok=True)
         raise
     return {
         "id": row.id,
