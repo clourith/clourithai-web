@@ -99,3 +99,11 @@ def test_cosine_similarity_rejects_non_finite_vectors():
     assert rag._cosine([1.0, float("nan")], [1.0, 0.0]) == -1.0
     assert rag._cosine([1.0, 0.0], [1.0, float("inf")]) == -1.0
     assert rag._cosine([1.0, 0.0], [1.0]) == -1.0
+
+
+def test_embedding_validation_rejects_extreme_magnitudes():
+    import pytest
+
+    with pytest.raises(ValueError):
+        rag._validated_vector([1e308, 1.0])
+    assert rag._cosine([1e308, 1.0], [1e308, 1.0]) == -1.0
