@@ -692,6 +692,35 @@ async def create_github_pull_request(
     return response
 
 
+@router.get("/connections/{connection_id}/operations/{operation}/{idempotency_key}")
+async def get_github_operation(
+    connection_id: UUID,
+    operation: str,
+    idempotency_key: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if operation not in {"branch.create", "file.commit", "pull_request.create"}:
+        raise HTTPException(status_code=404, detail="Integration operation not found")
+    row = (await db.execute(select(IntegrationOperation).where(
+        IntegrationOperation.owner_user_id == user.id,
+        IntegrationOperation.connection_id == str(connection_id),
+        IntegrationOperation.operation == operation,
+        IntegrationOperation.idempotency_key == idempotency_key,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Integration operation not found")
+    return {
+        "operation_id": row.id,
+        "operation": row.operation,
+        "status": row.status,
+        "response": json.loads(row.response_json) if row.response_json else None,
+        "error_detail": row.error_detail,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
 @router.delete("/connections/{connection_id}", status_code=204)
 async def disconnect_integration(connection_id: UUID, request: Request,
                                  user: User = Depends(get_current_user),
