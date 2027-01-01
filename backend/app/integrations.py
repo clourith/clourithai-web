@@ -333,7 +333,7 @@ async def github_create_pull_request(token: str, repository: str, payload: GitHu
 async def list_supported_providers():
     return {"providers": [
         {"id": "github", "name": "GitHub", "connection_type": "personal_token",
-         "capabilities": ["account.read", "repositories.list", "pull_requests.create"],
+         "capabilities": ["account.read", "repositories.list", "branches.create", "contents.write", "pull_requests.create"],
          "write_enabled": "requires_explicit_confirmation_and_token_permission",
          "status": "available_with_scoped_write",
          "credential_setup": "Use a personal access token with repository metadata read permission and pull requests write permission only if you intend to create PRs."},
