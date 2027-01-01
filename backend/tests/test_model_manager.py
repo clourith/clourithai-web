@@ -209,3 +209,63 @@ def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatc
         assert [response.status_code for response in responses] == [403] * len(responses)
     finally:
         core.app.dependency_overrides.clear()
+
+
+def test_qwen4_requires_minimum_ollama_runtime(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class Response:
+        def __init__(self, version):
+            self.version = version
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"version": self.version}
+
+    class Client:
+        version = "0.40.16"
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url):
+            assert url.endswith("/api/version")
+            return Response(self.version)
+
+    monkeypatch.setattr(manager.httpx, "AsyncClient", Client)
+
+    with pytest.raises(HTTPException) as outdated:
+        asyncio.run(manager.ensure_runtime_compatibility(
+            "huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M"
+        ))
+    assert outdated.value.status_code == 409
+    assert outdated.value.detail["required_ollama_version"] == "0.40.21"
+    assert outdated.value.detail["download_started"] is False
+
+    Client.version = "0.40.21"
+    compatible = asyncio.run(manager.ensure_runtime_compatibility(
+        "Duggles/qwen4-35b-uncensored"
+    ))
+    assert compatible["compatible"] is True
+
+    # Other model families are not blocked by a Qwen4-specific requirement.
+    Client.version = "0.40.16"
+    other = asyncio.run(manager.ensure_runtime_compatibility("huihui_ai/Llama-abliterated:8b"))
+    assert other["required"] is False
+
+
+def test_qwen4_model_references_are_supported_by_ollama_validator():
+    from app.model_manager import validate_model_ref
+
+    assert validate_model_ref("huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M")
+    assert validate_model_ref("Duggles/qwen4-35b-uncensored")
+    assert validate_model_ref("eriktonon/qwen4-uncensored:35b-a3b")
