@@ -471,3 +471,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Creation and reactivation both enforce the cap; the account row is locked before counting active schedules so concurrent PostgreSQL requests cannot exceed the limit.
 - Accounts are re-checked for active status, and non-admin users must retain an explicit automation grant.
 - CI coverage includes the account cap and reactivation-above-cap rejection. Worker recovery uses PostgreSQL `FOR UPDATE SKIP LOCKED` so it does not overwrite a run currently locked by a completion callback. Callback-before-webhook-response ordering has a dedicated regression test.
+
+- Automation idempotency keys are now bound to the original request shape: workflow, input, scheduled time, and (for task runs) owning task. Reusing a key for a different request returns HTTP 409 instead of silently returning an unrelated run. UTC normalization handles SQLite's naive datetime round-trip in tests and PostgreSQL's timezone-aware values.
