@@ -331,3 +331,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Es un generador de esqueletos iniciales, no todavía un IDE completo con edición de archivos, terminal o preview.
 
 - Se añade plantilla `ops/searxng/` con SearXNG y Redis sin puertos publicados, conectados a una red Docker privada compartida `clourithai-private`. El Core debe unirse a esa red y usar `SEARXNG_BASE_URL=http://searxng:8080`. La búsqueda usa Safe Search nivel 1.
+
+
+## Automation Center — programaciones recurrentes
+
+- Añadida tabla `automation_schedules` y migración `0018_automation_schedules` para programaciones duraderas por usuario.
+- Un usuario puede crear una repetición con intervalo entre 15 minutos y 30 días, solo para workflows habilitados que no requieran confirmación en cada ejecución. La creación exige confirmación explícita, grant vigente y bridge n8n configurado.
+- El worker materializa ejecuciones en la cola duradera, vuelve a comprobar usuario activo, workflow y permisos antes del despacho, y pausa la programación si la autorización deja de existir.
+- Tras una interrupción larga, se crea una sola ejecución y se saltan intervalos perdidos para evitar ráfagas. Las programaciones pueden pausarse y reanudarse; cada cambio queda auditado.
+- La UI permite crear repeticiones, consultar próxima ejecución y pausar/reanudar. Las ejecuciones siguen pasando por callback firmado para confirmar el resultado real de n8n.
