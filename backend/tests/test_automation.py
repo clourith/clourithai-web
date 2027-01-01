@@ -866,3 +866,62 @@ def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeyp
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_ambiguous_n8n_transport_failure_remains_callback_eligible(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'automation-uncertain.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="uncertain-user", username="uncertain", username_normalized="uncertain",
+                password_hash="unused", role="admin", is_active=True,
+            ))
+            await db.flush()
+            template = AutomationTemplate(
+                id="uncertain-template", workflow_key="uncertain-workflow",
+                name="Uncertain", webhook_path="webhook/uncertain-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="uncertain-user",
+            )
+            row = AutomationRun(
+                id="uncertain-run", template_id=template.id, user_id="uncertain-user",
+                idempotency_key="uncertain-run-0001", input_json="{}", status="dispatching",
+            )
+            db.add_all([template, row])
+            await db.commit()
+
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, *args, **kwargs):
+            raise automation.httpx.ReadTimeout("response lost after dispatch")
+
+    asyncio.run(setup())
+    monkeypatch.setattr(automation.httpx, "AsyncClient", FailingClient)
+    monkeypatch.setattr(automation.settings, "n8n_webhook_base_url", "https://n8n.example.test")
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", "s" * 48)
+    monkeypatch.setattr(automation.settings, "automation_timeout_seconds", 10.0)
+
+    try:
+        async def dispatch_and_verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "uncertain-run")
+                template = await db.get(AutomationTemplate, "uncertain-template")
+                await automation._dispatch_run(db, row, template)
+                assert row.status == "running"
+                assert row.error_code == "n8n_delivery_uncertain"
+                assert row.finished_at is None
+                assert "callback firmado" in row.response_summary
+        asyncio.run(dispatch_and_verify())
+    finally:
+        asyncio.run(engine.dispose())
