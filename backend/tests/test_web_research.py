@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+import app.main as core
+import app.web_research as research
+
+
+def test_search_result_normalization_strips_html_and_rejects_unsafe_urls():
+    results = research.normalize_search_results({
+        "results": [
+            {"title": "<b>Fuente fiable</b>", "url": "https://example.org/article",
+             "content": "<p>Texto <script>alert(1)</script> limpio</p>"},
+            {"title": "Local", "url": "http://127.0.0.1/admin", "content": "private"},
+            {"title": "Javascript", "url": "javascript:alert(1)", "content": "bad"},
+            {"title": "Credentials", "url": "https://user:pass@example.org/", "content": "bad"},
+        ]
+    })
+    assert len(results) == 1
+    assert results[0]["title"] == "Fuente fiable"
+    assert "script" not in results[0]["content"]
+    assert results[0]["url"] == "https://example.org/article"
+
+
+def test_invalid_searxng_endpoint_is_rejected():
+    with pytest.raises(HTTPException) as error:
+        research.validate_search_endpoint("file:///etc/passwd")
+    assert error.value.status_code == 503
+    with pytest.raises(HTTPException):
+        research.validate_search_endpoint("https://user:password@example.org")
+
+
+def test_web_research_search_requires_configured_engine_and_returns_normalized_results(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"results": [
+                {"title": "<b>Clourith docs</b>", "url": "https://docs.example.org/",
+                 "content": "<p>Documentación <em>técnica</em>.</p>", "engine": "test"}
+            ]}
+
+    class FakeClient:
+        call = None
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, params):
+            type(self).call = (url, params)
+            return FakeResponse()
+
+    current = SimpleNamespace(id="user-1", role="user")
+    async def override_user():
+        return current
+
+    core.app.dependency_overrides[research.get_current_user] = override_user
+    monkeypatch.setattr(research.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(research.settings, "searxng_base_url", "http://searxng:8080")
+    try:
+        client = TestClient(core.app)
+        response = client.get("/api/v1/research/search?q=clourith&language=es-ES")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["engine"] == "SearXNG"
+        assert payload["result_count"] == 1
+        assert payload["results"][0]["title"] == "Clourith docs"
+        assert FakeClient.call[0] == "http://searxng:8080/search"
+        assert FakeClient.call[1]["format"] == "json"
+    finally:
+        core.app.dependency_overrides.clear()
+
+
+def test_web_research_returns_service_unavailable_when_not_configured(monkeypatch):
+    current = SimpleNamespace(id="user-1", role="user")
+    async def override_user():
+        return current
+    core.app.dependency_overrides[research.get_current_user] = override_user
+    monkeypatch.setattr(research.settings, "searxng_base_url", "")
+    try:
+        response = TestClient(core.app).get("/api/v1/research/search?q=hello")
+        assert response.status_code == 503
+    finally:
+        core.app.dependency_overrides.clear()
