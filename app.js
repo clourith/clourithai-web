@@ -1366,9 +1366,15 @@ createTaskForm.addEventListener('submit', async event => {
     if (!selectedProjectId) return;
     const formData = new FormData(createTaskForm);
     try {
+        const dueDate = String(formData.get('due_at') || '').trim();
         await apiRequest(`/api/v1/projects/${selectedProjectId}/tasks`, {
             method: 'POST',
-            body: JSON.stringify({ title: formData.get('title'), description: formData.get('description') || '' })
+            body: JSON.stringify({
+                title: formData.get('title'),
+                description: formData.get('description') || '',
+                priority: formData.get('priority') || 'normal',
+                due_at: dueDate ? new Date(dueDate + 'T12:00:00').toISOString() : null
+            })
         });
         createTaskForm.reset();
         loadTasks();
