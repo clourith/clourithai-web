@@ -377,7 +377,8 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
                 raise HTTPException(status_code=404, detail="Base branch was not found")
             if base_status >= 400:
                 raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
-            sha = (base_data.get("object") or {}).get("sha")
+            base_object = base_data.get("object")
+            sha = base_object.get("sha") if isinstance(base_object, dict) else None
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
             write_started = True
@@ -467,16 +468,26 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
         raise HTTPException(status_code=409, detail="GitHub detected a repository conflict; refresh and retry")
     if response_status not in {200, 201}:
         raise HTTPException(status_code=502, detail="GitHub rejected the file commit")
-    commit = result.get("commit") or {}
-    content = result.get("content") or {}
+    commit = result.get("commit")
+    content = result.get("content")
     if not isinstance(commit, dict) or not isinstance(content, dict):
         raise HTTPException(status_code=502, detail="GitHub returned an invalid commit response")
+    commit_sha = commit.get("sha")
+    content_sha = content.get("sha")
+    if (not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", commit_sha)
+            or not isinstance(content_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", content_sha)):
+        raise HTTPException(status_code=502, detail="GitHub returned invalid commit identifiers")
+    commit_url = commit.get("html_url")
+    if commit_url is not None and (
+        not isinstance(commit_url, str) or not commit_url.startswith("https://github.com/")
+    ):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid commit URL")
     return {
         "path": path,
         "branch": branch,
-        "commit_sha": commit.get("sha"),
-        "commit_url": commit.get("html_url"),
-        "content_sha": content.get("sha"),
+        "commit_sha": commit_sha,
+        "commit_url": commit_url,
+        "content_sha": content_sha,
     }
 
 
@@ -516,13 +527,17 @@ async def github_create_pull_request(token: str, repository: str, payload: GitHu
         raise HTTPException(status_code=422, detail="GitHub rejected the pull request data")
     if response_status != 201:
         raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
-    return {
-        "number": result.get("number"),
-        "title": result.get("title"),
-        "url": result.get("html_url"),
-        "state": result.get("state"),
-        "draft": result.get("draft"),
-    }
+    number = result.get("number")
+    title = result.get("title")
+    url = result.get("html_url")
+    state = result.get("state")
+    draft = result.get("draft")
+    if (not isinstance(number, int) or isinstance(number, bool) or number < 1
+            or not isinstance(title, str) or not isinstance(url, str)
+            or not url.startswith("https://github.com/") or state not in {"open", "closed"}
+            or not isinstance(draft, bool)):
+        raise HTTPException(status_code=502, detail="GitHub returned invalid pull request metadata")
+    return {"number": number, "title": title, "url": url, "state": state, "draft": draft}
 
 
 @router.get("/providers")
