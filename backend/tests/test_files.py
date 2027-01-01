@@ -165,3 +165,54 @@ def test_code_studio_scaffolds_are_allowlisted_and_escape_html_names():
     assert "src/main.py" in cli_files
     with pytest.raises(HTTPException):
         files._scaffold_files("unknown", "Proyecto", "")
+
+
+def test_code_studio_scaffold_is_saved_as_private_downloadable_zip(monkeypatch, tmp_path):
+    import zipfile
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'scaffold.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    storage = tmp_path / "scaffold-files"
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="scaffold-user", username="scaffold-user",
+                username_normalized="scaffold-user", password_hash="unused",
+                role="user", is_active=True,
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+    async def override_user():
+        return SimpleNamespace(id="scaffold-user", role="user")
+
+    core.app.dependency_overrides[files.get_db] = override_db
+    core.app.dependency_overrides[files.get_current_user] = override_user
+    monkeypatch.setattr(files, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(files.settings, "file_storage_path", str(storage))
+    monkeypatch.setattr(files.settings, "max_upload_bytes", 1024 * 1024)
+    monkeypatch.setattr(files.settings, "max_user_storage_bytes", 1024 * 1024)
+    try:
+        client = TestClient(core.app)
+        created = client.post("/api/v1/files/scaffolds", json={
+            "template_id": "fastapi-api", "project_name": "Mi API",
+            "description": "Proyecto de prueba",
+        })
+        assert created.status_code == 201, created.text
+        result = created.json()
+        assert result["execution_enabled"] is False
+        assert result["file_count"] >= 4
+        downloaded = client.get(result["download_url"])
+        assert downloaded.status_code == 200
+        with zipfile.ZipFile(BytesIO(downloaded.content)) as archive:
+            assert "app/main.py" in archive.namelist()
+            assert "Dockerfile" in archive.namelist()
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
