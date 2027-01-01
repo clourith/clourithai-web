@@ -24,6 +24,8 @@
 
 ## Especificado, pero todavía no implementado
 
+| Multi-Agent Collaboration Engine | Especificación de arquitectura, modos de colaboración, debate, verificación, límites de recursos, privacidad y fases de implementación | Orquestador multi-modelo, workers, UI y pruebas aún pendientes |
+
 - Interfaz de login, administración de usuarios y permisos.
 - UI de Projects/Tasks, Kanban, calendario y panel de actividad.
 - Automation Center avanzado: cola duradera, workers, scheduling, notificaciones, reintentos con backoff, progreso en tiempo real y puente TaskRun. La primera integración síncrona con n8n ya existe, aún requiere configurar/verificar el receptor HMAC en n8n.
