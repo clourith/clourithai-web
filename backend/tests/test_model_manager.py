@@ -234,6 +234,7 @@ def test_qwen4_35b_is_blocked_by_current_cpu_vps_memory(monkeypatch):
 
 def test_qwen4_requires_minimum_ollama_runtime(monkeypatch):
     import asyncio
+    import json
     import app.model_manager as manager
 
     class Response:
