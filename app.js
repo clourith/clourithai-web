@@ -1,6 +1,21 @@
-const WEBHOOK_URL = 'https://n8n.clourithai.es/webhook/clourithai-chat-v3';
+const SESSION_STORAGE_PREFIX = 'clourithai_session_id_';
 
-const SESSION_STORAGE_KEY = 'clourithai_session_id';
+let currentUser = null;
+let csrfToken = '';
+let sessionId = '';
+let sending = false;
+
+const appShell = document.getElementById('appShell');
+const loginScreen = document.getElementById('loginScreen');
+const loginForm = document.getElementById('loginForm');
+const loginError = document.getElementById('loginError');
+const loginButton = document.getElementById('loginButton');
+const loginUsername = document.getElementById('loginUsername');
+const loginPassword = document.getElementById('loginPassword');
+const logoutButton = document.getElementById('logoutButton');
+const chatForm = document.getElementById('chatForm');
+const chatInput = document.getElementById('chatInput');
+const chatBody = document.getElementById('chatBody');
 
 function createSessionId() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -9,33 +24,134 @@ function createSessionId() {
     return 'session-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 }
 
-function getSessionId() {
-    let id = localStorage.getItem(SESSION_STORAGE_KEY);
+function getSessionId(userId) {
+    const key = SESSION_STORAGE_PREFIX + userId;
+    let id = sessionStorage.getItem(key);
     if (!id) {
         id = createSessionId();
-        localStorage.setItem(SESSION_STORAGE_KEY, id);
+        sessionStorage.setItem(key, id);
     }
     return id;
 }
 
-let sessionId = getSessionId();
+function showLogin(message = '') {
+    currentUser = null;
+    csrfToken = '';
+    appShell.classList.add('hidden');
+    loginScreen.classList.remove('hidden');
+    loginError.textContent = message;
+    loginPassword.value = '';
+}
 
-const form = document.getElementById('chatForm');
-const input = document.getElementById('chatInput');
-const body = document.getElementById('chatBody');
+function showApp(user, token) {
+    currentUser = user;
+    csrfToken = token || '';
+    sessionId = getSessionId(user.id);
+    loginScreen.classList.add('hidden');
+    appShell.classList.remove('hidden');
 
-let sending = false;
+    const username = user.username || 'Usuario';
+    const initial = username.trim().charAt(0).toUpperCase() || 'U';
+    const roleLabel = user.role === 'admin' ? 'Administrador' : 'Cuenta privada';
+
+    document.getElementById('userName').textContent = username;
+    document.getElementById('userRole').textContent = roleLabel;
+    document.getElementById('userAvatar').textContent = initial;
+    document.getElementById('topAvatar').textContent = initial;
+    chatInput.focus();
+}
+
+async function parseResponse(response) {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const message = data.detail || data.message || `Error HTTP ${response.status}`;
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
+async function restoreSession() {
+    try {
+        const response = await fetch('/api/v1/auth/session', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json' }
+        });
+        const data = await parseResponse(response);
+        if (!data.authenticated || !data.user) {
+            showLogin();
+            return;
+        }
+        showApp(data.user, data.csrf_token);
+    } catch (error) {
+        showLogin('No se puede conectar con el servidor de ClourithAI.');
+        console.error('Error restaurando sesión:', error);
+    }
+}
+
+loginForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    loginError.textContent = '';
+    loginButton.disabled = true;
+    loginButton.textContent = 'Comprobando acceso…';
+
+    try {
+        const response = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({
+                username: loginUsername.value.trim(),
+                password: loginPassword.value
+            })
+        });
+        const data = await parseResponse(response);
+        showApp(data.user, data.csrf_token);
+        loginPassword.value = '';
+    } catch (error) {
+        loginError.textContent = error.status === 401
+            ? 'Usuario o contraseña incorrectos, o cuenta desactivada.'
+            : error.message;
+    } finally {
+        loginButton.disabled = false;
+        loginButton.innerHTML = 'Entrar en ClourithAI <span>→</span>';
+    }
+});
+
+async function logout() {
+    logoutButton.disabled = true;
+    try {
+        await fetch('/api/v1/auth/logout', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-CSRF-Token': csrfToken }
+        });
+    } catch (error) {
+        console.error('Error cerrando sesión:', error);
+    } finally {
+        if (currentUser) {
+            sessionStorage.removeItem(SESSION_STORAGE_PREFIX + currentUser.id);
+        }
+        logoutButton.disabled = false;
+        showLogin('Has cerrado la sesión.');
+    }
+}
+
+logoutButton.addEventListener('click', logout);
 
 function addMessage(text, who = 'user') {
     const row = document.createElement('div');
     row.className = 'assistant-message';
     row.style.marginTop = '16px';
-
     if (who === 'user') row.style.marginLeft = 'auto';
 
     const avatar = document.createElement('div');
     avatar.className = 'message-avatar';
-    avatar.textContent = who === 'user' ? 'T' : '✧';
+    avatar.textContent = who === 'user'
+        ? (currentUser?.username?.charAt(0).toUpperCase() || 'U')
+        : '✧';
 
     const content = document.createElement('div');
     content.className = 'message-content';
@@ -45,108 +161,74 @@ function addMessage(text, who = 'user') {
         ? 'rgba(63,104,210,.2)'
         : 'rgba(34,49,86,.5)';
 
-    const p = document.createElement('p');
-    p.style.margin = '0';
-    p.textContent = text;
+    const paragraph = document.createElement('p');
+    paragraph.style.margin = '0';
+    paragraph.textContent = text;
+    content.appendChild(paragraph);
 
-    content.appendChild(p);
+    if (who === 'user') row.append(content, avatar);
+    else row.append(avatar, content);
 
-    if (who === 'user') {
-        row.append(content, avatar);
-    } else {
-        row.append(avatar, content);
-    }
-
-    body.appendChild(row);
-    body.scrollTop = body.scrollHeight;
-
+    chatBody.appendChild(row);
+    chatBody.scrollTop = chatBody.scrollHeight;
     return row;
 }
 
 async function sendMessage(message) {
-    if (sending || !message.trim()) return;
+    if (sending || !message.trim() || !currentUser) return;
 
     sending = true;
     addMessage(message, 'user');
-
-    input.value = '';
-    input.disabled = true;
-
-    const loading = addMessage('ClourithAI está pensando...', 'assistant');
+    chatInput.value = '';
+    chatInput.disabled = true;
+    const loading = addMessage('ClourithAI está pensando…', 'assistant');
 
     try {
-        const response = await fetch(WEBHOOK_URL, {
+        const response = await fetch('/api/v1/chat', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken,
+                'X-Request-ID': createSessionId()
             },
-            body: JSON.stringify({
-                sessionId: sessionId,
-                message: message
-            })
+            body: JSON.stringify({ sessionId, message })
         });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.message || `Error HTTP ${response.status}`);
-        }
-
-        loading.querySelector('p').textContent =
-            data.reply || 'No se recibió ninguna respuesta del modelo.';
-
+        const data = await parseResponse(response);
+        loading.querySelector('p').textContent = data.reply || 'El modelo no devolvió una respuesta.';
     } catch (error) {
-        loading.querySelector('p').textContent =
-            'No he podido conectar con ClourithAI: ' + error.message;
-
+        loading.querySelector('p').textContent = error.status === 401
+            ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.'
+            : 'No he podido completar la petición: ' + error.message;
+        if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
         console.error('Error ClourithAI:', error);
-
     } finally {
         sending = false;
-        input.disabled = false;
-        input.focus();
+        chatInput.disabled = false;
+        if (currentUser) chatInput.focus();
     }
 }
 
-form.addEventListener('submit', (e) => {
-    e.preventDefault();
-
-    const message = input.value.trim();
-
+chatForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
     if (message) sendMessage(message);
 });
 
 document.querySelectorAll('.suggestion').forEach(button => {
     button.addEventListener('click', () => {
-        input.value = button.dataset.prompt || '';
-        input.focus();
+        chatInput.value = button.dataset.prompt || '';
+        chatInput.focus();
     });
 });
 
 document.getElementById('newChat').addEventListener('click', () => {
+    if (!currentUser) return;
     sessionId = createSessionId();
-    localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
-    body.innerHTML = '';
-
-    const intro = document.createElement('div');
-    intro.className = 'assistant-message';
-
-    const avatar = document.createElement('div');
-    avatar.className = 'message-avatar';
-    avatar.textContent = '✧';
-
-    const content = document.createElement('div');
-    content.className = 'message-content';
-
-    const title = document.createElement('b');
-    title.textContent = 'Conversación nueva';
-
-    const paragraph = document.createElement('p');
-    paragraph.textContent = '¿En qué puedo ayudarte?';
-
-    content.append(title, paragraph);
-    intro.append(avatar, content);
-    body.appendChild(intro);
-
-    input.focus();
+    sessionStorage.setItem(SESSION_STORAGE_PREFIX + currentUser.id, sessionId);
+    chatBody.innerHTML = '';
+    addMessage('Conversación nueva. ¿En qué puedo ayudarte?', 'assistant');
+    chatInput.focus();
 });
+
+restoreSession();
