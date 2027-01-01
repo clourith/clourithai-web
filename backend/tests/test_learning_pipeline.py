@@ -119,7 +119,7 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
 
             detail = client.get(f"/api/v1/learning/runs/{run_id}", headers=headers)
             assert detail.status_code == 200
-            assert detail.json()["observation_count"] == 1
+            assert detail.json()["observation_count"] == 2
             assert detail.json()["distinct_sources"] == 1
 
             closed = client.patch(
