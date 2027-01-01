@@ -130,6 +130,12 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     json={"resource_type": "provider", "resource_id": "openai", "allowed": True},
                 )
                 assert provider_grant.status_code == 200, provider_grant.text
+                blank_credential_label = friend_client.post(
+                    "/api/v1/auth/credentials",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"provider": "openai", "label": "   ", "api_key": "sk-test-personal-secret"},
+                )
+                assert blank_credential_label.status_code == 422
                 added_credential = friend_client.post(
                     "/api/v1/auth/credentials",
                     headers={"X-CSRF-Token": friend_csrf},
