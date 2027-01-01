@@ -148,26 +148,27 @@ La búsqueda utiliza la API pública de GitHub y puede estar sujeta a sus límit
 
 ## Model Hub / Model Manager (primera fase)
 
-Rutas protegidas por el token de servicio:
+Rutas protegidas por sesión autenticada y rol de administrador:
 
-- \`GET /api/v1/model-hub/installed\`: inventario local de Ollama.
-- \`GET /api/v1/model-hub/installed/{name}/details\`: detalles de un modelo instalado (\`/api/show\`).
-- \`GET /api/v1/model-hub/catalog/search?q=...\`: búsqueda de metadatos públicos en Hugging Face. La licencia se muestra solo si el repositorio la declara; la compatibilidad Ollama queda como no verificada.
-- \`POST /api/v1/model-hub/pull\` con \`{"name":"qwen2.5:7b"}\`: inicia una descarga asíncrona.
-- \`GET /api/v1/model-hub/jobs/{job_id}\`: consulta fase, bytes y porcentaje cuando Ollama los informa.
-- \`POST /api/v1/model-hub/jobs/{job_id}/cancel\`: solicita cancelar la tarea de descarga.
-- \`DELETE /api/v1/model-hub/installed/{name}\` con \`{"confirm":true}\`: elimina un modelo instalado, salvo el modelo de recuperación protegido.
+- `GET /api/v1/model-hub/installed`: inventario local de Ollama.
+- `GET /api/v1/model-hub/installed/{name}/details`: detalles de un modelo instalado (`/api/show`).
+- `GET /api/v1/model-hub/catalog/search?q=...`: búsqueda de metadatos públicos en Hugging Face. La licencia se muestra solo si el repositorio la declara; la compatibilidad Ollama queda como no verificada.
+- `POST /api/v1/model-hub/pull`: inicia una descarga asíncrona solo después de una evaluación de hardware en el servidor. El cuerpo exige `name`, `estimated_size_bytes` y acepta contexto, cuantización, reserva RAM y `confirm_limited`.
+- `GET /api/v1/model-hub/jobs` y `GET /api/v1/model-hub/jobs/{job_id}`: consultan fase, bytes y porcentaje cuando Ollama los informa.
+- `POST /api/v1/model-hub/jobs/{job_id}/cancel`: solicita cancelar la tarea de descarga.
+- `DELETE /api/v1/model-hub/installed/{name}` con `{"confirm":true}`: elimina un modelo instalado, salvo el modelo de recuperación protegido.
 
 Límites y garantías de esta fase:
 
 - Una descarga activa por proceso para reducir presión sobre RAM, CPU y disco.
-- Los trabajos viven en memoria del proceso; un reinicio del backend pierde su historial y cancela las tareas en curso. La persistencia y coordinación multiworker quedan pendientes.
-- La cancelación interrumpe la petición de descarga al daemon Ollama; el comportamiento exacto de limpieza de capas parciales depende de Ollama.
-- \`qwen2.5:3b\` no se puede borrar desde esta API.
-- No se ejecutan instalaciones automáticamente desde resultados de Hugging Face. El usuario debe elegir una referencia Ollama válida.
-- El catálogo no calcula todavía requisitos reales ni valida licencias legalmente. El Hardware Advisor existente debe ampliarse para puntuar modelos candidatos antes de habilitar una descarga desde la interfaz.
-- No exponer la API directamente al navegador: mantener el token en el backend y añadir autenticación/BFF antes de integrar la UI.
+- Los trabajos y su progreso se persisten en base de datos. Tras un reinicio, los trabajos que estaban en curso pasan a `interrupted`; no se afirma que se reanuden automáticamente.
+- La cancelación interrumpe la petición de descarga al daemon Ollama; la limpieza de capas parciales depende de Ollama.
+- `qwen2.5:3b` no se puede borrar desde esta API.
+- No se ejecutan instalaciones automáticamente desde resultados de Hugging Face. El administrador debe elegir una referencia Ollama válida.
+- El preflight se ejecuta en backend: bloquea candidatos `not_recommended` o `incompatible`; un candidato `limited` requiere confirmación explícita. El tamaño del archivo es una estimación introducida por el administrador, no una medición autenticada del catálogo; una cifra incorrecta puede falsear el resultado.
+- El catálogo no valida licencias legalmente ni garantiza compatibilidad Ollama.
 
+La interfaz Model Hub es solo para administradores. Los usuarios normales no pueden buscar, instalar, cancelar, actualizar ni eliminar modelos.
 
 ## Hardware Advisor: evaluación previa de modelos
 
