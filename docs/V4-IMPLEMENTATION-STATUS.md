@@ -310,3 +310,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Nuevas rutas de administrador para guardar y consultar revisiones. Antes de guardar, el backend verifica que el SHA existe en el repositorio GitHub indicado. Las decisiones permitidas son pendiente, bloqueado y aprobado para sandbox.
 - Cada decisión genera un evento de auditoría. La UI permite guardar notas y consultar el registro, con enlaces al commit fijado.
 - **Aprobado para sandbox no significa aprobado para instalación**: no se clona ni ejecuta código, no se conceden permisos y `installation_enabled` permanece en `false`. El análisis SBOM/CVE, escaneo de código y worker aislado siguen pendientes.
+
+- Añadido inventario preliminar de cadena de suministro para el árbol Git fijado por SHA: detecta manifiestos de dependencias, workflows CI y scripts de instalación/ejecución; avisa si el árbol GitHub está truncado. No clona ni ejecuta código y no afirma generar SBOM ni escanear CVE. El informe se muestra durante la revisión administrativa.
