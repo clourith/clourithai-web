@@ -1,4 +1,4 @@
-const WEBHOOK_URL = 'https://n8n.clourithai.es/webhook/clourithai-chat-v2';
+const WEBHOOK_URL = 'https://n8n.clourithai.es/webhook/clourithai-chat-v3';
 
 const SESSION_STORAGE_KEY = 'clourithai_session_id';
 
