@@ -90,6 +90,11 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             )
             assert created.status_code == 201
             friend_id = created.json()["id"]
+            duplicate_user = client.post(
+                "/api/v1/admin/users", headers={"X-CSRF-Token": csrf},
+                json={"username": "FRIEND1", "password": "another-long-test-password"},
+            )
+            assert duplicate_user.status_code == 409
             audit = client.get("/api/v1/admin/audit-events")
             assert audit.status_code == 200
             assert any(event["action"] == "user.created" and event["target_user_id"] == friend_id
@@ -146,6 +151,12 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 assert credential_data["masked_suffix"] == "cret"
                 assert "api_key" not in credential_data
                 credential_id = credential_data["id"]
+                duplicate_credential = friend_client.post(
+                    "/api/v1/auth/credentials",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"provider": "openai", "label": "Personal key", "api_key": "sk-test-second-secret"},
+                )
+                assert duplicate_credential.status_code == 409
                 friend_credentials = friend_client.get("/api/v1/auth/credentials")
                 assert len(friend_credentials.json()["credentials"]) == 1
                 assert friend_credentials.json()["credentials"][0]["masked_suffix"] == "cret"
