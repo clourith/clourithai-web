@@ -186,3 +186,14 @@ Límites y garantías de esta fase:
 \`\`\`
 
 La evaluación devuelve una categoría \`recommended\`, \`limited\`, \`not_recommended\` o \`incompatible\`; nunca inicia la descarga. El cálculo reserva memoria para otros servicios y aumenta la estimación al subir el contexto. El tamaño del archivo, la cuantización y el contexto no permiten conocer con exactitud el uso real: la VRAM no se detecta todavía de forma fiable, y los límites de Docker pueden hacer que las cifras del contenedor difieran de las del host. Antes de automatizar descargas, se deben contrastar las estimaciones con pruebas reales en el VPS.
+
+
+## Autenticación de v4 (implementación inicial en rama aislada)
+
+- El login web usa `POST /api/v1/auth/login`, `GET /api/v1/auth/session` y `POST /api/v1/auth/logout`.
+- Configuración requerida antes de staging: `ADMIN_PASSWORD_HASH` (hash Argon2id generado fuera de la aplicación), `AUTH_PEPPER` (secreto aleatorio largo) y `API_TOKEN` (secreto interno servicio-a-servicio).
+- El login crea una cookie opaca `HttpOnly; Secure; SameSite=Strict`; el valor de sesión se almacena como SHA-256 en la base de datos. El token CSRF se vincula mediante HMAC al secreto de sesión y debe enviarse también en `X-CSRF-Token` para peticiones mutables.
+- El backend aplica un límite persistente de 10 intentos por IP durante 15 minutos. El Core debe permanecer accesible solo desde el proxy de confianza; `X-Real-IP` solo es fiable bajo esa condición.
+- Las rutas Core aceptan el token de servicio o una sesión web válida. Las rutas mutables con sesión requieren CSRF; el token de servicio no requiere CSRF.
+- Esto todavía no completa el despliegue seguro: falta configurar el proxy Nginx de mismo origen, aislar el puerto del Core en la red privada, verificar cabeceras proxy y probar integración extremo a extremo. No publicar el Core hasta completar esa fase.
+- En la SPA se usarán rutas relativas y nunca se copiará `API_TOKEN` al navegador. No hay registro público ni contraseña predeterminada.
