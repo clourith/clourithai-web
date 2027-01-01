@@ -628,14 +628,14 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Un timeout, error de transporte, respuesta HTTP 5xx o excepción inesperada durante el despacho ya no se registra como fallo terminal: no demuestra que n8n no haya aceptado la ejecución. Los rechazos HTTP no-5xx y los errores de validación/configuración previos al envío sí se consideran fallos explícitos.
 - La ejecución conserva estado `running`, registra `n8n_delivery_uncertain` y sigue admitiendo el callback HMAC de finalización. Si no llega, el vencimiento normal aplica `callback_timeout`. Los workers reiniciados recuperan también los despachos interrumpidos como inciertos y callback-elegibles, iniciando el plazo de callback al recuperarlos si aún no había hora de inicio. Las excepciones inesperadas durante el despacho también conservan ese estado incierto; no se emite notificación terminal hasta el callback o el vencimiento.
 - Los despachos interrumpidos que siguen en `dispatching` tras reiniciar el worker también se recuperan como `running` con `n8n_delivery_uncertain`, sin notificación de fallo prematura y conservando la posibilidad de callback tardío.
-- Añadidas pruebas de regresión para fallo de transporte ambiguo, respuesta HTTP 5xx, excepción inesperada y recuperación tras reinicio. CI `53174563645` completada con `success`, incluyendo pytest, concurrencia PostgreSQL, rutas privadas, migraciones y builds de Core API, worker, voz, frontend y Nginx.
+- Añadidas pruebas de regresión para fallo de transporte ambiguo, respuesta HTTP 5xx, excepción inesperada y recuperación tras reinicio. CI `53174563645` completada con `success`, incluyendo pytest, concurrencia PostgreSQL, rutas privadas, migraciones y builds de Core API, worker, voz, frontend y Nginx. La actualización documental y de estado quedó validada de nuevo en CI `53174851559` (`success`).
 
 
 ### API principal — inventario Ollama acotado
 
 - Las rutas /api/v1/models, /api/v1/chat y /readyz leen /api/tags con streaming y un límite de 2 MB descomprimidos, sin seguir redirecciones.
 - Se rechazan inventarios con más de 5.000 modelos o entradas sin nombre válido (cadena no vacía, máximo 200 caracteres). Las respuestas inválidas o excesivas producen un error controlado y no se parsean sin límite.
-- Las pruebas de autenticación/modelos se adaptaron al transporte streaming y se añadió cobertura para tamaño declarado excesivo, cuerpo transmitido excesivo y entradas malformadas. La suite completa de pytest y las comprobaciones PostgreSQL de concurrencia han pasado en CI `53174795198`; los builds de contenedores seguían en curso al registrar este estado.
+- Las pruebas de autenticación/modelos se adaptaron al transporte streaming y se añadió cobertura para tamaño declarado excesivo, cuerpo transmitido excesivo y entradas malformadas. La suite completa de pytest, las comprobaciones PostgreSQL de concurrencia y los builds de Core API, worker, voz y frontend han pasado en CI `53174795198` (`success`).
 
 
 ### API principal — límite global de cuerpos HTTP
