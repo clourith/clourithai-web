@@ -59,7 +59,12 @@ async function startVoiceInput() {
     try {
         const status = await apiRequest('/api/v1/transcription/status');
         if (!status.available) {
-            setVoiceStatus('El servicio de transcripción local del VPS no está disponible. Debe iniciarse voice-worker en Coolify.', 'error');
+            const message = status.reason === 'model_not_installed'
+                ? 'El dictado está pendiente: el administrador debe instalar el modelo local de voz y configurar VOICE_MODEL_PATH.'
+                : status.reason === 'worker_unavailable'
+                    ? 'El servicio de transcripción local no está disponible. Comprueba que voice-worker esté activo.'
+                    : 'El servicio de transcripción local todavía no está preparado.';
+            setVoiceStatus(message, 'error');
             return;
         }
     } catch (error) {
