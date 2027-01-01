@@ -42,12 +42,14 @@
       <button class="new-chat" id="newChat"><span>＋</span> Nueva conversación</button>
       <div class="nav-label">ESPACIO DE TRABAJO</div>
       <nav class="main-nav">
-        <a class="nav-item active" href="#"><span class="nav-icon">⌂</span> Inicio</a>
-        <a class="nav-item" href="#"><span class="nav-icon">◉</span> Chat IA</a>
+        <a class="nav-item active" href="#" data-view="home"><span class="nav-icon">⌂</span> Inicio</a>
+        <a class="nav-item" href="#" data-view="home"><span class="nav-icon">◉</span> Chat IA</a>
+        <a class="nav-item" href="#" data-view="projects"><span class="nav-icon">▣</span> Proyectos</a>
         <a class="nav-item" href="#"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#"><span class="nav-icon">✧</span> Agentes</a>
         <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
-        <a class="nav-item" href="#"><span class="nav-icon">⟳</span> Automatizaciones</a>
+        <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
+        <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
       </nav>
       <div class="nav-label history-label">RECIENTES</div>
       <div class="history">
@@ -124,7 +126,88 @@
           <div class="privacy-card"><div class="privacy-icon">◈</div><div><b>Tu espacio, tus reglas</b><p>ClourithAI prioriza el uso de modelos alojados en tu propio servidor.</p><span><i></i> Infraestructura privada</span></div></div>
         </aside>
       </div>
-      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
+
+      <section class="module-view hidden" id="projectsView">
+        <div class="module-header">
+          <div><div class="eyebrow">ORGANIZA TU TRABAJO</div><h2>Mis proyectos</h2><p>Proyectos, tareas y subtareas de tu espacio privado.</p></div>
+          <button class="primary-action" id="showProjectForm" type="button">＋ Nuevo proyecto</button>
+        </div>
+        <form class="inline-form hidden" id="createProjectForm">
+          <input name="name" required maxlength="160" placeholder="Nombre del proyecto">
+          <input name="description" maxlength="12000" placeholder="Descripción (opcional)">
+          <button class="primary-action" type="submit">Crear proyecto</button>
+        </form>
+        <div class="module-list" id="projectsList"><div class="empty-state">Cargando proyectos…</div></div>
+        <section class="project-detail hidden" id="projectDetail">
+          <div class="module-header compact">
+            <div><button class="text-action" id="backToProjects" type="button">← Todos los proyectos</button><h3 id="selectedProjectName"></h3><p id="selectedProjectDescription"></p></div>
+            <button class="danger-action" id="archiveProject" type="button">Archivar proyecto</button>
+          </div>
+          <form class="inline-form" id="createTaskForm">
+            <input name="title" required maxlength="200" placeholder="Nueva tarea…">
+            <input name="description" maxlength="12000" placeholder="Descripción (opcional)">
+            <button class="primary-action" type="submit">Añadir tarea</button>
+          </form>
+          <div class="task-list" id="taskList"></div>
+        </section>
+      </section>
+
+      <section class="module-view hidden" id="automationsView">
+        <div class="module-header">
+          <div><div class="eyebrow">AUTOMATION CENTER</div><h2>Automatizaciones</h2><p>Solo aparecen workflows autorizados para tu cuenta.</p></div>
+          <button class="secondary-action" id="refreshAutomations" type="button">↻ Actualizar</button>
+        </div>
+        <div class="module-columns">
+          <div class="panel-card module-panel"><div class="panel-title"><h3>Disponibles</h3></div><div id="automationTemplates" class="module-list"><div class="empty-state">Cargando workflows…</div></div></div>
+          <div class="panel-card module-panel"><div class="panel-title"><h3>Mis ejecuciones</h3></div><div id="automationRuns" class="module-list"><div class="empty-state">Cargando historial…</div></div></div>
+        </div>
+        <p class="module-note">Las ejecuciones que requieren confirmación no se envían a n8n hasta que las autorices. El estado «Correcto» indica que n8n aceptó la petición, no que todos los pasos posteriores hayan terminado.</p>
+      </section>
+
+      <section class="module-view hidden" id="adminView">
+        <div class="module-header">
+          <div><div class="eyebrow">CONTROL DE LA PLATAFORMA</div><h2>Administración</h2><p>Gestiona cuentas y autoriza automatizaciones.</p></div>
+          <button class="secondary-action" id="refreshAdmin" type="button">↻ Actualizar</button>
+        </div>
+        <div class="module-columns admin-columns">
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Crear usuario</h3></div>
+            <form class="stacked-form" id="createUserForm">
+              <label>Nombre de usuario<input name="username" required minlength="3" maxlength="80" pattern="[A-Za-z0-9_.-]+" placeholder="usuario"></label>
+              <label>Contraseña temporal<input name="password" type="password" required minlength="12" maxlength="1024" placeholder="Mínimo 12 caracteres"></label>
+              <button class="primary-action" type="submit">Crear cuenta</button>
+              <p class="form-feedback" id="createUserFeedback"></p>
+            </form>
+            <div class="panel-title spaced"><h3>Usuarios</h3></div>
+            <div id="adminUsers" class="module-list"><div class="empty-state">Cargando usuarios…</div></div>
+          </div>
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Registrar workflow n8n</h3></div>
+            <form class="stacked-form" id="createTemplateForm">
+              <label>Clave interna<input name="workflow_key" required minlength="2" maxlength="80" pattern="[a-z0-9][a-z0-9_-]+" placeholder="mi-workflow"></label>
+              <label>Nombre visible<input name="name" required maxlength="160" placeholder="Nombre de automatización"></label>
+              <label>Ruta del webhook<input name="webhook_path" required maxlength="180" pattern="(webhook|webhook-test)/[A-Za-z0-9_-]+" placeholder="webhook/mi-workflow"></label>
+              <label>Descripción<input name="description" maxlength="2000" placeholder="Qué hace este workflow"></label>
+              <label class="check-line"><input name="requires_confirmation" type="checkbox" checked> Requiere confirmación del usuario</label>
+              <label class="check-line"><input name="enabled" type="checkbox"> Publicar como disponible</label>
+              <button class="primary-action" type="submit">Guardar workflow</button>
+              <p class="form-feedback" id="createTemplateFeedback"></p>
+            </form>
+            <div class="panel-title spaced"><h3>Permisos por usuario</h3></div>
+            <form class="stacked-form" id="automationGrantForm">
+              <label>Usuario<select name="user_id" id="grantUserSelect" required></select></label>
+              <label>Workflow<select name="template_id" id="grantTemplateSelect" required></select></label>
+              <label class="check-line"><input name="allowed" type="checkbox"> Permitir ejecutar</label>
+              <button class="secondary-action" type="submit">Guardar permiso</button>
+              <p class="form-feedback" id="grantFeedback"></p>
+            </form>
+            <div class="panel-title spaced"><h3>Workflows registrados</h3></div>
+            <div id="adminTemplates" class="module-list"><div class="empty-state">Cargando workflows…</div></div>
+          </div>
+        </div>
+        <p class="module-note">No actives un workflow hasta que el receptor n8n valide la firma HMAC compartida y hayas revisado sus acciones. Crear una cuenta no comparte datos privados entre usuarios.</p>
+      </section>
+\n      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
     </main>
   </div>
   <script src="/app.js"></script>
