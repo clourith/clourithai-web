@@ -171,9 +171,10 @@ async def github_create_pull_request(token: str, repository: str, payload: GitHu
 async def list_supported_providers():
     return {"providers": [
         {"id": "github", "name": "GitHub", "connection_type": "personal_token",
-         "capabilities": ["account.read", "repositories.list"],
-         "write_enabled": False, "status": "available_read_only",
-         "credential_setup": "Create a personal access token with the minimum read-only repository metadata permissions needed."},
+         "capabilities": ["account.read", "repositories.list", "pull_requests.create"],
+         "write_enabled": "requires_explicit_confirmation_and_token_permission",
+         "status": "available_with_scoped_write",
+         "credential_setup": "Use a personal access token with repository metadata read permission and pull requests write permission only if you intend to create PRs."},
         {"id": "gitlab", "name": "GitLab", "connection_type": "planned", "status": "planned"},
         {"id": "n8n", "name": "n8n", "connection_type": "server_managed", "status": "planned"},
         {"id": "mcp", "name": "MCP servers", "connection_type": "isolated_server", "status": "planned"},
