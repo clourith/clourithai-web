@@ -220,6 +220,22 @@ async def _read_bounded_github_json(response: httpx.Response, max_bytes: int = 2
     return payload
 
 
+async def _github_write_request(
+    client: httpx.AsyncClient, method: str, url: str, **kwargs: Any
+) -> tuple[int, Any]:
+    """Send a GitHub write and cap its decompressed response before parsing."""
+    async with client.stream(method, url, **kwargs) as response:
+        status_code = response.status_code
+        if status_code not in {200, 201}:
+            return status_code, None
+        payload = await _read_bounded_github_json(response, max_bytes=256_000)
+        if not isinstance(payload, dict) or not _github_json_within_limits(
+            payload, max_depth=50, max_nodes=20_000
+        ):
+            raise HTTPException(status_code=502, detail="GitHub returned an invalid or overly complex write response")
+        return status_code, payload
+
+
 async def github_request(token: str, endpoint: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
     # The origin is a fixed constant and endpoints are fixed literals below: no user-controlled URL,
     # redirect target, hostname, or arbitrary path is accepted (SSRF protection).
@@ -319,23 +335,22 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
             base_response = await client.get(
                 f"{GITHUB_API}/repos/{repository}/git/ref/heads/{base_name}", headers=headers
             )
-            if base_response.status_code == 401:
+            if base_response_status == 401:
                 raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-            if base_response.status_code == 403:
+            if base_response_status == 403:
                 raise HTTPException(status_code=403, detail="GitHub denied branch access; check repository permissions")
-            if base_response.status_code == 404:
+            if base_response_status == 404:
                 raise HTTPException(status_code=404, detail="Base branch was not found")
-            if base_response.status_code >= 400:
+            if base_response_status >= 400:
                 raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
             base_data = base_response.json()
             sha = (base_data.get("object") or {}).get("sha")
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
             write_started = True
-            response = await client.post(
-                f"{GITHUB_API}/repos/{repository}/git/refs",
-                headers=headers,
-                json={"ref": f"refs/heads/{branch_name}", "sha": sha},
+            response_status, data = await _github_write_request(
+                client, "POST", f"{GITHUB_API}/repos/{repository}/git/refs",
+                headers=headers, json={"ref": f"refs/heads/{branch_name}", "sha": sha},
             )
     except HTTPException:
         raise
@@ -343,18 +358,14 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
         if write_started:
             raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect the repository before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
-    if response.status_code == 401:
+    if response_status == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-    if response.status_code == 403:
+    if response_status == 403:
         raise HTTPException(status_code=403, detail="GitHub denied branch creation; check contents write permission")
-    if response.status_code == 422:
+    if response_status == 422:
         raise HTTPException(status_code=409, detail="Branch may already exist or GitHub rejected the reference")
-    if response.status_code != 201:
+    if response_status != 201:
         raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
-    try:
-        data = response.json()
-    except ValueError:
-        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
     return {"branch": branch_name, "base": base_name, "sha": sha, "url": data.get("url")}
 
 
@@ -405,28 +416,28 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
                     raise HTTPException(status_code=403, detail="GitHub denied repository file access")
                 raise HTTPException(status_code=502, detail="GitHub could not inspect the target file")
             write_started = True
-            response = await client.put(contents_url, headers=headers, json=body)
+            response_status, result = await _github_write_request(
+                client, "PUT", contents_url, headers=headers, json=body
+            )
     except HTTPException:
         raise
     except httpx.HTTPError:
         if write_started:
             raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect the file and commit history before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
-    if response.status_code == 401:
+    if response_status == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-    if response.status_code == 403:
+    if response_status == 403:
         raise HTTPException(status_code=403, detail="GitHub denied the commit; check contents write permission")
-    if response.status_code == 404:
+    if response_status == 404:
         raise HTTPException(status_code=404, detail="Repository or target branch was not found")
-    if response.status_code == 409:
+    if response_status == 409:
         raise HTTPException(status_code=409, detail="GitHub detected a repository conflict; refresh and retry")
-    if response.status_code not in {200, 201}:
+    if response_status not in {200, 201}:
         raise HTTPException(status_code=502, detail="GitHub rejected the file commit")
-    try:
-        result = response.json()
-        commit = result.get("commit") or {}
-        content = result.get("content") or {}
-    except (ValueError, AttributeError):
+    commit = result.get("commit") or {}
+    content = result.get("content") or {}
+    if not isinstance(commit, dict) or not isinstance(content, dict):
         raise HTTPException(status_code=502, detail="GitHub returned an invalid commit response")
     return {
         "path": path,
@@ -457,23 +468,22 @@ async def github_create_pull_request(token: str, repository: str, payload: GitHu
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             write_started = True
-            response = await client.post(f"{GITHUB_API}/repos/{repository}/pulls", headers=headers, json=body)
+            response_status, result = await _github_write_request(
+                client, "POST", f"{GITHUB_API}/repos/{repository}/pulls",
+                headers=headers, json=body
+            )
     except httpx.HTTPError:
         if write_started:
             raise HTTPException(status_code=409, detail="GitHub write outcome is unknown; inspect open pull requests before retrying")
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
-    if response.status_code == 401:
+    if response_status == 401:
         raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-    if response.status_code == 403:
+    if response_status == 403:
         raise HTTPException(status_code=403, detail="GitHub denied the operation; check pull request write permissions")
-    if response.status_code == 422:
+    if response_status == 422:
         raise HTTPException(status_code=422, detail="GitHub rejected the pull request data")
-    if response.status_code != 201:
+    if response_status != 201:
         raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
-    try:
-        result = response.json()
-    except ValueError:
-        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
     return {
         "number": result.get("number"),
         "title": result.get("title"),
