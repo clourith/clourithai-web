@@ -22,6 +22,7 @@ MAX_AUDIO_BYTES = min(max(int(os.getenv("VOICE_MAX_AUDIO_BYTES", str(20 * 1024 *
 ALLOWED_EXTENSIONS = {"webm", "wav", "mp3", "m4a", "ogg", "mp4"}
 _model = None
 _model_lock = threading.Lock()
+_transcribe_semaphore = None
 LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
 
 
@@ -41,6 +42,13 @@ def _get_model():
                     num_workers=1,
                 )
     return _model
+
+
+def _get_transcribe_semaphore():
+    global _transcribe_semaphore
+    if _transcribe_semaphore is None:
+        _transcribe_semaphore = asyncio.Semaphore(1)
+    return _transcribe_semaphore
 
 
 @app.get("/healthz")
@@ -94,7 +102,8 @@ async def transcribe(request: Request):
             ).strip()
             return transcript, getattr(info, "language", None), getattr(info, "duration", None)
 
-        text, detected_language, duration = await asyncio.to_thread(run_transcription)
+        async with _get_transcribe_semaphore():
+            text, detected_language, duration = await asyncio.to_thread(run_transcription)
         return {
             "text": text,
             "language": detected_language,
