@@ -249,7 +249,7 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - Project events store minimal redacted metadata, not user-entered task/project titles.
 - Migration: `migrations/versions/0006_project_tasks.py`.
 
-Not yet implemented: project sharing, hard deletion/export, task-run endpoints/workers, n8n workflow bridge, calendar, notifications, scheduled automation, and the Projects/Tasks frontend. The `TaskRun` table is a schema placeholder only; no task execution is advertised until an isolated executor and permission/confirmation flow exist. Admins do not get silent access to private project content.
+Not yet implemented: project sharing, hard deletion/export, calendar, notifications, scheduled automation, and the Projects/Tasks frontend. TaskRun is now linked to approved Automation Center runs; arbitrary shell/agent execution is not provided. Admins do not get silent access to private project content.
 
 
 ## Automation Center (initial n8n bridge)
@@ -263,7 +263,7 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - `Idempotency-Key` prevents duplicate dispatches per user.
 - The bridge sends a timestamped HMAC-SHA256 signature and stable run ID to n8n. Redirects are disabled; raw upstream response bodies and secrets are not stored.
 - Payload size is limited to 32 KB; bridge timeout is capped at 30 seconds.
-- Migrations: `migrations/versions/0007_automation_center.py` and `0008_automation_access.py`.
+- Migrations: `migrations/versions/0007_automation_center.py`, `0008_automation_access.py`, and `0009_task_run_automation_link.py`.
 - Normal users see and run a template only after an explicit per-user grant from the administrator; access is denied by default. Admins can manage grants at `/api/v1/admin/users/{user_id}/automation-grants`.
 
 Required server-side settings (never put these in frontend code or Git):
@@ -271,4 +271,4 @@ Required server-side settings (never put these in frontend code or Git):
 - `AUTOMATION_WEBHOOK_SECRET`: random secret of at least 32 characters, shared with the n8n verification workflow.
 - `AUTOMATION_TIMEOUT_SECONDS`: optional timeout (default 20, hard cap 30 seconds).
 
-This is a synchronous first bridge, not yet a durable worker/queue. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Scheduled triggers, durable retries, live progress, per-action scopes, and a UI remain pending. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
+API requests now enqueue durable run records; a separate worker is started with `python -m app.automation_worker` using the same backend image and database. PostgreSQL supports parallel workers via row locking; use a single worker with SQLite. The worker marks in-flight jobs interrupted after restart instead of blindly replaying uncertain external side effects. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Scheduled triggers, bounded retry policies, live progress, per-action scopes, worker health/metrics, and a UI remain pending. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
