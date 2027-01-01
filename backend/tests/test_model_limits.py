@@ -170,3 +170,48 @@ def test_exact_model_grant_inherits_wildcard_concurrency_cap(tmp_path):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_exact_and_wildcard_caps_are_enforced_together(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-dual.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(
+                id="dual-limit-user", username="dual-limit", username_normalized="dual-limit",
+                password_hash="unused", role="user", is_active=True,
+            )
+            db.add_all([
+                user,
+                ModelAccessGrant(
+                    user_id=user.id, resource_type="local_models", resource_id="*",
+                    allowed=True, max_concurrent=2,
+                ),
+                ModelAccessGrant(
+                    user_id=user.id, resource_type="model", resource_id="qwen2.5:3b",
+                    allowed=True, max_concurrent=1,
+                ),
+            ])
+            await db.commit()
+
+            exact_lease = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert exact_lease and len(exact_lease) == 2
+            with pytest.raises(HTTPException) as denied_exact:
+                await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert denied_exact.value.status_code == 429
+
+            other_model_lease = await acquire_model_execution_lease(db, user, "llama3:8b")
+            assert other_model_lease and len(other_model_lease) == 1
+            with pytest.raises(HTTPException) as denied_wildcard:
+                await acquire_model_execution_lease(db, user, "mistral:7b")
+            assert denied_wildcard.value.status_code == 429
+
+            await release_model_execution_lease(db, exact_lease)
+            await release_model_execution_lease(db, other_model_lease)
+
+        await engine.dispose()
+
+    asyncio.run(scenario())
