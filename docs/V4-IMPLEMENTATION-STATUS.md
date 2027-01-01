@@ -218,7 +218,7 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - GitHub permite listar repositorios privados y públicos mediante credenciales personales cifradas y aisladas por usuario.
 - Añadida creación de ramas desde una rama base existente y creación de pull requests, ambas con confirmación explícita, validación de repositorio/ramas, credencial personal del usuario y permisos de escritura concedidos por GitHub. La creación de ramas resuelve primero el SHA de la base y registra auditoría.
-- La creación de ramas está disponible por API; la acción todavía no está conectada a la interfaz de usuario.
+- La creación de ramas está conectada a la interfaz de usuario del Integration Hub y solicita confirmación explícita antes de actuar.
 - La interfaz muestra la acción en cada repositorio y solicita ramas, título, descripción y confirmación antes de enviar.
 - La operación queda registrada en el audit trail sin registrar secretos.
 - No se crean ramas ni commits automáticamente. La API puede rechazar la operación si el token no tiene permiso `pull_requests: write`.
