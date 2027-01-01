@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.main as core
+import app.knowledge_rag as rag
+from app.db import Base, FileTextChunk, User, UserFile
+
+
+def test_semantic_retrieval_is_scoped_to_current_user(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'rag.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("""
+                CREATE TABLE file_chunk_embeddings (
+                    id VARCHAR(36) PRIMARY KEY,
+                    chunk_id VARCHAR(36) NOT NULL,
+                    owner_user_id VARCHAR(36) NOT NULL,
+                    embedding_model VARCHAR(120) NOT NULL,
+                    embedding_json TEXT NOT NULL,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(chunk_id, embedding_model)
+                )
+            """))
+        async with sessions() as db:
+            db.add_all([
+                User(id="user-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="user-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+                UserFile(id="file-a", owner_user_id="user-a", original_name="notes-a.txt",
+                         storage_key="user-a/a.blob", media_type="text/plain", size_bytes=10, sha256="a" * 64),
+                UserFile(id="file-b", owner_user_id="user-b", original_name="notes-b.txt",
+                         storage_key="user-b/b.blob", media_type="text/plain", size_bytes=10, sha256="b" * 64),
+                FileTextChunk(id="chunk-a", file_id="file-a", owner_user_id="user-a",
+                              chunk_index=0, content="The private project uses a blue database."),
+                FileTextChunk(id="chunk-b", file_id="file-b", owner_user_id="user-b",
+                              chunk_index=0, content="The other user's secret project uses red storage."),
+            ])
+            await db.flush()
+            await db.execute(text("""
+                INSERT INTO file_chunk_embeddings
+                    (id, chunk_id, owner_user_id, embedding_model, embedding_json)
+                VALUES
+                    ('embed-a', 'chunk-a', 'user-a', :model, :vector),
+                    ('embed-b', 'chunk-b', 'user-b', :model, :vector)
+            """), {"model": rag.EMBEDDING_MODEL, "vector": json.dumps([1.0, 0.0])})
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def override_user():
+        return SimpleNamespace(id="user-a", role="user")
+
+    async def fake_embed(client, inputs):
+        return [[1.0, 0.0] for _ in inputs]
+
+    async def fake_model_check(client):
+        return None
+
+    core.app.dependency_overrides[rag.get_db] = override_db
+    core.app.dependency_overrides[rag.get_current_user] = override_user
+    monkeypatch.setattr(rag, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(rag, "_ollama_embed", fake_embed)
+    monkeypatch.setattr(rag, "_require_embedding_model", fake_model_check)
+
+    try:
+        response = TestClient(core.app).post(
+            "/api/v1/knowledge/retrieve",
+            json={"query": "Which database does the project use?", "limit": 5},
+        )
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["count"] == 1
+        assert payload["results"][0]["filename"] == "notes-a.txt"
+        assert "blue database" in payload["results"][0]["excerpt"]
+        assert "notes-b.txt" not in response.text
+        assert "other user's secret" not in response.text
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
