@@ -122,6 +122,21 @@ async def session_status(request: Request, db: AsyncSession = Depends(get_auth_d
 async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_auth_db)):
     raw_session = request.cookies.get(SESSION_COOKIE)
     if raw_session:
+        csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
+        csrf_header = request.headers.get("x-csrf-token", "")
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        try:
+            nonce, signature = csrf_cookie.split(".", 1)
+        except ValueError:
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        expected_signature = hmac.new(
+            settings.auth_pepper.encode("utf-8"),
+            f"{raw_session}:{nonce}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
         token_hash = hashlib.sha256(raw_session.encode("utf-8")).hexdigest()
         record = (await db.execute(select(AuthSession).where(AuthSession.token_hash == token_hash))).scalar_one_or_none()
         if record is not None and record.revoked_at is None:
