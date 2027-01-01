@@ -706,12 +706,23 @@ async function reviewAgentRepository(repository) {
         const checks = (report.checks || []).map(item => item.id + ': ' + item.status + ' — ' + item.detail).join('\\n');
         const pin = report.pinned_commit_sha || 'No verificado';
         let supply = null;
+        let securityScan = null;
         if (report.commit_pin_verified) {
             supply = await apiRequest(
                 '/api/v1/agents/catalog/supply-chain?repo=' + encodeURIComponent(repository) +
                 '&commit_sha=' + encodeURIComponent(pin)
             );
+            securityScan = await apiRequest(
+                '/api/v1/agents/catalog/security-scan?repo=' + encodeURIComponent(repository) +
+                '&commit_sha=' + encodeURIComponent(pin)
+            );
         }
+        const vulnerabilitySummary = securityScan?.vulnerable_packages?.length
+            ? securityScan.vulnerable_packages.map(item =>
+                item.name + '@' + item.version + ': ' +
+                item.vulnerabilities.map(vulnerability => vulnerability.id).join(', ')
+            ).join('\\n')
+            : 'No se han devuelto paquetes vulnerables en las versiones consultadas.';
         window.alert(
             'Revisión preliminar de ' + repository +
             '\\nEstado: ' + report.review_status +
@@ -721,8 +732,12 @@ async function reviewAgentRepository(repository) {
                 '\\nScripts ejecutables: ' + supply.executable_script_count +
                 '\\nWorkflows CI: ' + supply.workflow_count +
                 '\\nAvisos de cadena de suministro: ' + (supply.warnings.join(', ') || 'ninguno') : '') +
+            (securityScan ? '\\nSBOM CycloneDX: ' + securityScan.dependency_count + ' dependencias exactas' +
+                '\\nConsulta OSV: ' + securityScan.scan_status +
+                '\\nPaquetes con vulnerabilidades: ' + securityScan.vulnerable_package_count +
+                '\\n' + vulnerabilitySummary : '') +
             '\\n\\n' + checks +
-            '\\n\\nInventario preliminar solamente: no genera SBOM ni escanea CVE. Revisión manual obligatoria.'
+            '\\n\\nEl análisis solo cubre versiones exactas detectadas en lockfiles compatibles. No es una auditoría completa ni autoriza instalación.'
         );
         if (currentUser?.role !== 'admin' || !report.commit_pin_verified) return;
         const decision = window.prompt(
