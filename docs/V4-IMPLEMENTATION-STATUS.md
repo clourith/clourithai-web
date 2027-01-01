@@ -173,3 +173,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Si la respuesta contiene una tabla Markdown, se ofrece también exportación XLSX con celdas tratadas como texto para evitar inyección de fórmulas.
 - Los archivos se crean en el espacio privado del usuario y se descargan mediante el endpoint autenticado de File Manager.
 - El endpoint estructurado ya existía; esta fase conecta el chat a esa capacidad. La prueba real de navegador y el montaje de almacenamiento persistente en Coolify siguen pendientes.
+
+
+## Centro de notificaciones privado
+
+- Añadida tabla `user_notifications` y migración Alembic `0015_user_notifications`.
+- API para consultar las últimas 50 notificaciones, marcar una como leída y marcar todas como leídas.
+- Todas las consultas y actualizaciones se limitan al usuario autenticado; no se aceptan identificadores de usuario enviados por el cliente.
+- El callback autenticado de n8n crea una notificación privada al terminar una automatización correctamente o con error.
+- La campana de la interfaz abre el buzón y muestra el contador de pendientes.
+- Las notificaciones no incluyen credenciales ni el contenido completo de las conversaciones. Aún faltan notificaciones de fallos anteriores al callback, preferencias por evento, retención y entrega push/email.
