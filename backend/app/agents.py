@@ -430,9 +430,39 @@ async def fetch_bounded_osv_batch(
                 return response.status_code, None
             chunks.append(chunk)
         try:
-            return response.status_code, json.loads(b"".join(chunks))
+            payload = json.loads(b"".join(chunks))
+            if not json_structure_within_limits(payload):
+                return response.status_code, None
+            return response.status_code, payload
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return response.status_code, None
+
+
+def json_structure_within_limits(
+    value: Any, max_depth: int = 100, max_nodes: int = 500_000,
+) -> bool:
+    """Validate decoded JSON iteratively without recursive Python traversal."""
+    stack: list[tuple[Any, int]] = [(iter([value]), 0)]
+    visited = 0
+    while stack:
+        iterator, depth = stack[-1]
+        try:
+            current = next(iterator)
+        except StopIteration:
+            stack.pop()
+            continue
+        visited += 1
+        if visited > max_nodes:
+            return False
+        if isinstance(current, dict):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current.values()), depth + 1))
+        elif isinstance(current, list):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current), depth + 1))
+    return True
 
 
 async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -> Any | None:
@@ -452,7 +482,8 @@ async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -
             return None
         chunks.append(chunk)
     try:
-        return json.loads(b"".join(chunks))
+        payload = json.loads(b"".join(chunks))
+        return payload if json_structure_within_limits(payload) else None
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         return None
 
