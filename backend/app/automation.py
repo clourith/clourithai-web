@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -51,6 +51,7 @@ class TemplateUpdate(BaseModel):
 
 class RunCreate(BaseModel):
     input: dict = Field(default_factory=dict)
+    scheduled_for: datetime | None = None
     model_config = ConfigDict(extra="forbid")
 
 
@@ -62,6 +63,7 @@ class AutomationGrantUpdate(BaseModel):
 class TaskRunCreate(BaseModel):
     workflow_key: str = Field(min_length=2, max_length=80)
     input: dict = Field(default_factory=dict)
+    scheduled_for: datetime | None = None
     model_config = ConfigDict(extra="forbid")
 
 
@@ -83,7 +85,22 @@ def run_out(row: AutomationRun) -> dict:
         "started_at": row.started_at.isoformat() if row.started_at else None,
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
         "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
+        "scheduled_for": row.scheduled_for.isoformat() if row.scheduled_for else None,
     }
+
+
+def _validate_schedule(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="scheduled_for must include a timezone offset")
+    scheduled = value.astimezone(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if scheduled < now - timedelta(seconds=5):
+        raise HTTPException(status_code=422, detail="scheduled_for cannot be in the past")
+    if scheduled > now + timedelta(days=90):
+        raise HTTPException(status_code=422, detail="scheduled_for cannot be more than 90 days ahead")
+    return scheduled
 
 
 def _validate_bridge_config() -> str:
@@ -264,6 +281,7 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
     encoded = json.dumps(payload.input, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="Automation input exceeds 32 KB")
+    scheduled_for = _validate_schedule(payload.scheduled_for)
 
     template = (await db.execute(select(AutomationTemplate).where(
         AutomationTemplate.workflow_key == workflow_key,
@@ -293,6 +311,7 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
         template_id=template.id, user_id=user.id, idempotency_key=idempotency_key,
         input_json=encoded,
         status="pending_confirmation" if template.requires_confirmation else "queued",
+        scheduled_for=scheduled_for,
     )
     db.add(row)
     try:
@@ -372,6 +391,7 @@ async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Reque
     encoded = json.dumps(payload.input, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="Automation input exceeds 32 KB")
+    scheduled_for = _validate_schedule(payload.scheduled_for)
 
     task = (await db.execute(
         select(Task).join(Project, Project.id == Task.project_id).where(
@@ -416,6 +436,7 @@ async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Reque
     row = AutomationRun(
         template_id=template.id, user_id=user.id, task_run_id=task_run.id,
         idempotency_key=idempotency_key, input_json=encoded, status=initial_status,
+        scheduled_for=scheduled_for,
     )
     db.add(row)
     try:
