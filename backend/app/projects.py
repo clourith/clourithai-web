@@ -667,3 +667,35 @@ async def import_project_workspace_zip(
     })
     await db.commit()
     return {"imported": len(incoming), "total_bytes": total_bytes, "execution_enabled": False}
+
+
+@router.get("/projects/{project_id}/events")
+async def list_project_events(
+    project_id: UUID,
+    limit: int = 50,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Event limit must be between 1 and 100")
+    project = await owned_project(db, str(project_id), user.id)
+    rows = (await db.execute(
+        select(ProjectEvent).where(ProjectEvent.project_id == project.id)
+        .order_by(ProjectEvent.created_at.desc(), ProjectEvent.id.desc())
+        .limit(limit)
+    )).scalars().all()
+    events = []
+    for item in rows:
+        try:
+            details = json.loads(item.payload_redacted or "{}")
+            if not isinstance(details, dict):
+                details = {}
+        except (ValueError, TypeError):
+            details = {}
+        events.append({
+            "id": item.id,
+            "event_type": item.event_type,
+            "created_at": item.created_at.isoformat() if item.created_at else None,
+            "details": details,
+        })
+    return {"events": events, "project_id": project.id}
