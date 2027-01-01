@@ -66,7 +66,25 @@ def _safe_items(payload: Any, resource: str) -> list[dict[str, Any]]:
     for item in payload:
         if not isinstance(item, dict):
             continue
-        result.append({key: value for key, value in item.items() if key in allowed and isinstance(value, (str, int, float, bool, type(None), list))})
+        safe_item: dict[str, Any] = {}
+        for key, value in item.items():
+            if key not in allowed:
+                continue
+            if isinstance(value, list):
+                # Coolify's domains field can contain arbitrary nested payloads.
+                # Keep only a small, bounded set of short strings.
+                if key == "domains":
+                    safe_domains = [
+                        entry[:2048] for entry in value[:50]
+                        if isinstance(entry, str) and len(entry) <= 2048
+                    ]
+                    safe_item[key] = safe_domains
+                continue
+            if isinstance(value, str):
+                safe_item[key] = value[:4096]
+            elif isinstance(value, (int, float, bool, type(None))):
+                safe_item[key] = value
+        result.append(safe_item)
     return result
 
 

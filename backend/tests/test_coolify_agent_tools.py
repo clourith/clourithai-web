@@ -51,9 +51,34 @@ def test_application_diagnostic_is_metadata_only(monkeypatch):
     ))
     assert result["application"]["name"] == "staging"
     assert result["deployment_count"] == 1
+    assert result["deployment_history_available"] is True
+    assert result["application"]["status"] == "running"
+    assert result["application"]["status_known"] is True
+    assert result["application"]["status_source"] == "application_status"
     assert result["recent_deployments"][0]["deployment_uuid"] == "dep-1"
     assert result["diagnostic_scope"] == "metadata_and_deployment_history_only"
     assert "logs" not in result
+
+
+def test_application_diagnostic_marks_missing_status_and_empty_history(monkeypatch):
+    async def fake_get(resource):
+        if resource == "applications":
+            return [{"uuid": "app-unknown", "name": "unknown-state"}]
+        return []
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_diagnose_application",
+        {"application_uuid": "app-unknown"},
+        SimpleNamespace(role="admin"),
+    ))
+
+    assert result["application"]["status"] == "unknown"
+    assert result["application"]["status_known"] is False
+    assert result["application"]["status_source"] == "unavailable"
+    assert result["deployment_count"] == 0
+    assert result["deployment_history_available"] is False
+    assert result["recent_deployments"] == []
 
 
 def test_application_diagnostic_rejects_unknown_application(monkeypatch):

@@ -108,15 +108,25 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
             if item.get("application_uuid") == app_uuid
         ]
         related.sort(key=lambda item: str(item.get("created_at") or item.get("updated_at") or ""), reverse=True)
+        app_status = app.get("application_status") or app.get("status")
         return {
             "read_only": True,
             "application": {
-                key: app.get(key) for key in (
-                    "uuid", "name", "application_status", "status", "fqdn",
-                    "git_branch", "git_repository", "updated_at",
-                ) if app.get(key) is not None
+                **{
+                    key: app.get(key) for key in (
+                        "uuid", "name", "fqdn", "git_branch", "git_repository", "updated_at",
+                    ) if app.get(key) is not None
+                },
+                "status": app_status or "unknown",
+                "status_known": bool(app_status),
+                "status_source": (
+                    "application_status" if app.get("application_status")
+                    else "status" if app.get("status")
+                    else "unavailable"
+                ),
             },
             "deployment_count": len(related),
+            "deployment_history_available": bool(related),
             "recent_deployments": [
                 {
                     key: item.get(key) for key in (
