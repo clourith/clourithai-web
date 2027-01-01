@@ -607,3 +607,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La revisión de repositorios y la lista curada ahora consumen metadatos de GitHub mediante streaming, con redirecciones desactivadas y un presupuesto de 1 MB por respuesta. Se aplican los límites JSON comunes antes de normalizar.
 - Las respuestas inválidas, excesivas o malformadas se presentan como metadatos no disponibles y no pueden habilitar instalación ni ejecución. Se amplió la prueba del lector para rechazar `Content-Length` negativo.
 - CI pendiente para estos cambios.
+
+
+### Integration Hub — respuestas de escritura GitHub acotadas
+
+- La creación de ramas, los commits de archivos y la apertura de pull requests usan streaming para las respuestas exitosas, con límite de 256 KB descomprimidos, 50 niveles y 20.000 nodos JSON.
+- Se mantiene el comportamiento de resultado remoto incierto: ante fallos de red después de iniciar la escritura no se reintenta a ciegas; la operación queda marcada para reconciliación.
+- Añadida prueba con transporte HTTP simulado para respuesta válida y cuerpo excesivo. CI pendiente.
