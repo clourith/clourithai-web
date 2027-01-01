@@ -250,3 +250,15 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Restore requiere `--confirm`, verifica checksums, rechaza rutas inseguras del archivo y exige un directorio de archivos vacío.
 - Los scripts no detienen servicios ni hacen rollback automático. La restauración DB/archivos no es atómica; probar en staging desechable y mantener servicios parados.
 - Pendiente: ejecutar backup/restore real en staging y documentar retención, almacenamiento remoto y recuperación ante pérdida del VPS.
+
+
+## Integration Hub — commits de archivos GitHub
+
+- Añadido endpoint autenticado para crear o actualizar archivos de texto en repositorios GitHub del usuario conectado.
+- La operación valida owner/repo, rama y ruta; rechaza rutas absolutas, traversal, caracteres de control y nombres de directorio sensibles.
+- Antes de actualizar un archivo existente, consulta su SHA actual y lo incluye en la operación de escritura; para archivos nuevos no envía SHA.
+- El contenido se limita a 100.000 caracteres UTF-8 y se transmite codificado en Base64 mediante la API oficial de GitHub.
+- Exige CSRF, credencial personal activa del propietario, grant del proveedor y confirmación explícita. No acepta URL de destino arbitraria.
+- La auditoría registra repositorio, ruta, rama y SHA de commit, nunca el contenido completo ni el token.
+- La interfaz permite crear/actualizar un archivo de texto desde la tarjeta de repositorio, con confirmación antes de escribir.
+- Requiere que el token tenga permiso de escritura de contenidos. La CI debe validar la nueva ruta antes de considerar esta fase terminada; no se ha probado todavía contra un repositorio real de staging.
