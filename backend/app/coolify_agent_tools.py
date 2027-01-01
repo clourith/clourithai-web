@@ -66,6 +66,19 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "coolify_infrastructure_overview",
+            "description": "Resume el estado de aplicaciones, servicios y despliegues de Coolify. Solo lectura; no modifica recursos.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 _TOOL_RESOURCES = {
@@ -101,6 +114,40 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
             "returned": min(len(items), limit),
             "truncated": len(items) > limit,
             "read_only": True,
+        }
+
+    if name == "coolify_infrastructure_overview":
+        if not isinstance(arguments, dict) or arguments:
+            raise HTTPException(status_code=422, detail="Coolify overview does not accept arguments")
+        applications, services, deployments = await _coolify_get("applications"), await _coolify_get("services"), await _coolify_get("deployments")
+
+        def status_counts(items: list[dict[str, Any]], *fields: str) -> dict[str, int]:
+            counts: dict[str, int] = {}
+            for item in items:
+                value = next((item.get(field) for field in fields if item.get(field)), None)
+                status = str(value).strip().lower() if value is not None else "unknown"
+                status = status[:64] or "unknown"
+                counts[status] = counts.get(status, 0) + 1
+            return dict(sorted(counts.items()))
+
+        deployment_counts = status_counts(deployments, "status")
+        failed_deployments = sum(
+            count for status, count in deployment_counts.items()
+            if status in {"failed", "error", "cancelled", "canceled"}
+        )
+        return {
+            "read_only": True,
+            "resources": {
+                "applications": {"total": len(applications), "by_status": status_counts(applications, "application_status", "status")},
+                "services": {"total": len(services), "by_status": status_counts(services, "service_status", "status")},
+                "deployments": {"total": len(deployments), "by_status": deployment_counts},
+            },
+            "attention": {
+                "applications_with_unknown_status": sum(1 for item in applications if not (item.get("application_status") or item.get("status"))),
+                "services_with_unknown_status": sum(1 for item in services if not (item.get("service_status") or item.get("status"))),
+                "failed_deployments": failed_deployments,
+            },
+            "diagnostic_scope": "resource_metadata_and_deployment_status_only",
         }
 
     if name == "coolify_diagnose_service":

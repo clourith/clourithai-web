@@ -9,7 +9,7 @@ from app import coolify_agent_tools
 
 def test_only_admin_receives_coolify_tools():
     assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="user")) == []
-    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 5
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 6
 
 
 def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
@@ -273,5 +273,59 @@ def test_service_diagnostic_rejects_unknown_service_and_invalid_arguments(monkey
                 SimpleNamespace(role="admin"),
             )
         assert invalid.value.status_code == 422
+
+    asyncio.run(run())
+
+
+def test_coolify_infrastructure_overview_summarizes_statuses_without_mutation(monkeypatch):
+    async def fake_get(resource):
+        if resource == "applications":
+            return [
+                {"uuid": "app-1", "application_status": "running"},
+                {"uuid": "app-2"},
+            ]
+        if resource == "services":
+            return [
+                {"uuid": "svc-1", "service_status": "running"},
+                {"uuid": "svc-2", "status": "stopped"},
+                {"uuid": "svc-3"},
+            ]
+        assert resource == "deployments"
+        return [
+            {"deployment_uuid": "dep-1", "status": "finished"},
+            {"deployment_uuid": "dep-2", "status": "failed"},
+            {"deployment_uuid": "dep-3", "status": "cancelled"},
+        ]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_infrastructure_overview", {}, SimpleNamespace(role="admin")
+    ))
+    assert result["read_only"] is True
+    assert result["resources"]["applications"] == {
+        "total": 2, "by_status": {"running": 1, "unknown": 1}
+    }
+    assert result["resources"]["services"] == {
+        "total": 3, "by_status": {"running": 1, "stopped": 1, "unknown": 1}
+    }
+    assert result["resources"]["deployments"]["by_status"] == {
+        "cancelled": 1, "failed": 1, "finished": 1
+    }
+    assert result["attention"] == {
+        "applications_with_unknown_status": 1,
+        "services_with_unknown_status": 1,
+        "failed_deployments": 2,
+    }
+    assert result["diagnostic_scope"] == "resource_metadata_and_deployment_status_only"
+
+
+def test_coolify_infrastructure_overview_rejects_arguments(monkeypatch):
+    async def run():
+        with pytest.raises(HTTPException) as exc:
+            await coolify_agent_tools.execute_tool(
+                "coolify_infrastructure_overview", {"resource": "all"},
+                SimpleNamespace(role="admin"),
+            )
+        assert exc.value.status_code == 422
 
     asyncio.run(run())
