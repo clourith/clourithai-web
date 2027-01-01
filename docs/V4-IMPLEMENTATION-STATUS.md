@@ -193,3 +193,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Endpoint `GET /api/v1/admin/audit-events` limitado al administrador y devuelve los últimos 100 eventos.
 - La interfaz de Administración muestra el registro.
 - Es un registro de auditoría de aplicación, no un registro inmutable frente a un administrador de base de datos o un atacante con acceso al servidor. Para mayor garantía futura se necesita exportación remota/WORM y alertas de integridad.
+
+- El worker también notifica fallos por workflow desactivado, usuario bloqueado, permiso revocado, bridge no configurado, error de despacho y recuperación tras reinicio; las notificaciones se crean dentro de la transacción de estado correspondiente.
