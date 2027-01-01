@@ -52,3 +52,12 @@ The migration must be applied before enabling these routes in a deployed
 environment. Validate the reservation uniqueness and concurrent duplicate
 requests against PostgreSQL, as SQLite does not provide equivalent row-lock
 semantics. No automatic retry is performed for unknown outcomes.
+
+## Retention limitation
+
+The operation ledger currently has no automatic TTL or cleanup worker. Records
+remain for the lifetime of the owning user and connection (both have cascading
+foreign keys). This preserves replay protection but means storage grows with
+GitHub write activity. A retention job must preserve `unknown` and stale
+`in_progress` rows until they have been reconciled; only terminal records may
+be eligible for a separately reviewed retention policy.
