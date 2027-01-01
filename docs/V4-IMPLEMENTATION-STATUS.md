@@ -95,3 +95,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Estado: RAG conectado al flujo de colaboración/chat y UI con enlaces a los archivos fuente. El chat solo usa documentos previamente indexados del usuario autenticado; si el modelo de embeddings no está disponible, responde sin contexto documental e informa el estado en la respuesta API.
 
 - Extracción documental: `files.py` extrae texto de PDF (hasta 250 páginas) y DOCX (con límite de tamaño descomprimido), además de formatos de texto/código. Los documentos escaneados sin capa de texto requieren OCR, aún no implementado.
+
+- Validación CI de la fase RAG + PDF/DOCX: ejecución `53091418632` completada correctamente: 32 pruebas, registro de rutas semánticas en OpenAPI, migraciones Alembic, validación JavaScript, build Docker y Nginx. Sigue siendo CI automatizado; falta probar el flujo con el Ollama real del VPS y un modelo de embeddings instalado.
