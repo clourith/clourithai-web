@@ -236,3 +236,17 @@ The example password is a placeholder: replace it before generating the hash. Do
 ### Remaining before staging
 
 This is not yet a production-ready multiuser release. The credential vault stores each user's API key encrypted, but provider adapters still need to retrieve/decrypt the credential only at call time and enforce the provider grant and budget. Key rotation, audit log coverage, complete ownership of learning/project/file data, quotas, frontend login/admin UI, and end-to-end cross-account tests remain required. Do not deploy until the migration, tests, router authorization, and staging review all pass.
+
+
+## Project & Task Service (initial private CRUD)
+
+Implemented on the isolated `v4-architecture` branch; not deployed:
+- `POST /api/v1/projects`, `GET /api/v1/projects`, `GET /api/v1/projects/{id}`, `PATCH /api/v1/projects/{id}`, `DELETE /api/v1/projects/{id}` (archive, not hard-delete).
+- `POST /api/v1/projects/{id}/tasks`, `GET /api/v1/projects/{id}/tasks`, `GET /api/v1/tasks/{id}`, `PATCH /api/v1/tasks/{id}`, `DELETE /api/v1/tasks/{id}` (cancel).
+- Project ownership is mandatory and derived from the authenticated user. Tasks inherit ownership through their project; clients cannot assign an owner.
+- Subtasks must belong to the same project. Circular parent relationships are rejected.
+- Mutating requests require the session-bound CSRF token. Cross-account resources return 404.
+- Project events store minimal redacted metadata, not user-entered task/project titles.
+- Migration: `migrations/versions/0006_project_tasks.py`.
+
+Not yet implemented: project sharing, hard deletion/export, task-run endpoints/workers, n8n workflow bridge, calendar, notifications, scheduled automation, and the Projects/Tasks frontend. The `TaskRun` table is a schema placeholder only; no task execution is advertised until an isolated executor and permission/confirmation flow exist. Admins do not get silent access to private project content.
