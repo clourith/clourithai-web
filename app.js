@@ -50,6 +50,16 @@ async function startVoiceInput() {
         setVoiceStatus('El dictado local requiere una conexión HTTPS.', 'error');
         return;
     }
+    try {
+        const status = await apiRequest('/api/v1/transcription/status');
+        if (!status.available) {
+            setVoiceStatus('El servicio de transcripción local del VPS no está disponible. Debe iniciarse voice-worker en Coolify.', 'error');
+            return;
+        }
+    } catch (error) {
+        setVoiceStatus('No se pudo comprobar el servicio local de transcripción: ' + error.message, 'error');
+        return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
         setVoiceStatus('Este navegador no permite grabar audio para transcripción local.', 'error');
         return;
