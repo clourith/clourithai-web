@@ -228,7 +228,7 @@ def test_requirements_lock_parser_iterates_lines_lazily():
 
     dependencies = parse_locked_dependencies(
         "requirements.txt",
-        NoSplitlines("fastapi==0.115.6\\nhttpx==0.27.2"),
+        NoSplitlines("fastapi==0.115.6\nhttpx==0.27.2"),
     )
     assert [item["name"] for item in dependencies] == ["fastapi", "httpx"]
 
