@@ -162,11 +162,11 @@ async def run_collaboration(
         for item in reversed(previous)
         if item.role in {"user", "assistant"}
     ]
-    context_text = "\\n".join(
+    context_text = "\n".join(
         ("Usuario: " if item["role"] == "user" else "ClourithAI: ") + item["content"]
         for item in history
     )
-    model_prompt = (f"CONTEXTO RECIENTE DE ESTA CONVERSACIÓN:\\n{context_text}\\n\\n" if context_text else "") + payload.prompt
+    model_prompt = (f"CONTEXTO RECIENTE DE ESTA CONVERSACIÓN:\n{context_text}\n\n" if context_text else "") + payload.prompt
     inventory = await _installed_models()
     primary = payload.primary_model or settings.ollama_model
     models = [primary] if payload.mode == "direct" else [primary, payload.reviewer_model]
