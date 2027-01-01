@@ -345,14 +345,29 @@ async def add_my_credential(payload: ApiCredentialCreate, request: Request,
     nonce = secrets.token_bytes(12)
     ciphertext = AESGCM(key).encrypt(nonce, payload.api_key.encode("utf-8"),
                                       f"{user.id}:{payload.provider}".encode("utf-8"))
-    row = UserApiCredential(
-        user_id=user.id, provider=payload.provider, label=payload.label,
-        encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode("ascii"),
-        nonce=base64.urlsafe_b64encode(nonce).decode("ascii"),
-        key_version="v1", masked_suffix=payload.api_key[-4:],
-        is_active=True,
-    )
-    db.add(row)
+    existing = (await db.execute(select(UserApiCredential).where(
+        UserApiCredential.user_id == user.id,
+        UserApiCredential.provider == payload.provider,
+        UserApiCredential.label == payload.label,
+    ))).scalar_one_or_none()
+    if existing is not None and existing.is_active:
+        raise HTTPException(status_code=409, detail="An active credential already uses this label")
+    if existing is None:
+        row = UserApiCredential(
+            user_id=user.id, provider=payload.provider, label=payload.label,
+            encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode("ascii"),
+            nonce=base64.urlsafe_b64encode(nonce).decode("ascii"),
+            key_version="v1", masked_suffix=payload.api_key[-4:],
+            is_active=True,
+        )
+        db.add(row)
+    else:
+        row = existing
+        row.encrypted_secret = base64.urlsafe_b64encode(ciphertext).decode("ascii")
+        row.nonce = base64.urlsafe_b64encode(nonce).decode("ascii")
+        row.key_version = "v1"
+        row.masked_suffix = payload.api_key[-4:]
+        row.is_active = True
     await db.commit()
     await db.refresh(row)
     return {"id": row.id, "provider": row.provider, "label": row.label,
