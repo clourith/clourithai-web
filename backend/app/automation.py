@@ -24,6 +24,7 @@ WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
 WEBHOOK_PATH_RE = re.compile(r"^(?:webhook|webhook-test)/[A-Za-z0-9_-]{1,120}$")
 IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 MAX_INPUT_BYTES = 32 * 1024
+MAX_ACTIVE_SCHEDULES_PER_USER = 20
 
 
 async def get_db():
@@ -676,6 +677,26 @@ async def create_recurring_schedule(
         ))).scalar_one_or_none()
         if grant is None:
             raise HTTPException(status_code=403, detail="This automation has not been enabled for your account")
+
+    # Serialize schedule creation per account and cap active schedules to
+    # prevent an authenticated user from exhausting the worker queue.
+    owner = (await db.execute(
+        select(User).where(User.id == user.id).with_for_update()
+    )).scalar_one_or_none()
+    if owner is None or not owner.is_active:
+        raise HTTPException(status_code=403, detail="Active account required")
+    active_schedule_ids = (await db.execute(
+        select(AutomationSchedule.id).where(
+            AutomationSchedule.owner_user_id == user.id,
+            AutomationSchedule.active.is_(True),
+        )
+    )).scalars().all()
+    if len(active_schedule_ids) >= MAX_ACTIVE_SCHEDULES_PER_USER:
+        raise HTTPException(
+            status_code=429,
+            detail=f"An account can have at most {MAX_ACTIVE_SCHEDULES_PER_USER} active recurring automations",
+        )
+
     _validate_bridge_config()
     now = datetime.now(timezone.utc)
     row = AutomationSchedule(
