@@ -1244,6 +1244,20 @@ async function openProject(project) {
     await loadTasks();
 }
 
+async function createSubtask(projectId, parentId, parentTitle) {
+    const title = window.prompt('Nombre de la subtarea de "' + parentTitle + '":');
+    if (!title?.trim()) return;
+    try {
+        await apiRequest(`/api/v1/projects/${projectId}/tasks`, {
+            method: 'POST',
+            body: JSON.stringify({ title: title.trim(), parent_task_id: parentId })
+        });
+        await loadTasks();
+    } catch (error) {
+        window.alert('No se pudo crear la subtarea: ' + error.message);
+    }
+}
+
 async function loadTasks() {
     if (!selectedProjectId) return;
     const columns = {
@@ -1309,6 +1323,11 @@ async function loadTasks() {
                     status.disabled = false;
                 }
             });
+            const subtaskButton = document.createElement('button');
+            subtaskButton.type = 'button';
+            subtaskButton.className = 'small-action';
+            subtaskButton.textContent = 'Añadir subtarea';
+            subtaskButton.addEventListener('click', () => createSubtask(selectedProjectId, task.id, task.title));
             const runButton = document.createElement('button');
             runButton.type = 'button';
             runButton.className = 'small-action';
@@ -1317,7 +1336,7 @@ async function loadTasks() {
                 selectedTaskForAutomation = task.id;
                 showWorkspaceView('automations');
             });
-            controls.append(status, runButton);
+            controls.append(status, subtaskButton, runButton);
             card.append(title, description, meta, controls);
             column.appendChild(card);
         });
