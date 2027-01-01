@@ -593,3 +593,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La ejecución `53171839693` sobre el commit `d5ffffd6` terminó `completed/success`: suite backend, verificaciones PostgreSQL, validaciones de configuración y builds incluidos en el workflow.
 - Quedaron validados el límite estructural de manifiestos, la búsqueda remota Hugging Face, el lector NDJSON de eventos Ollama (incluidos límites de línea y fragmentación) y los contadores de progreso.
 - Las ejecuciones posteriores para el flujo n8n por streaming y la gestión de errores de JSON extremo siguen en curso; se registran por separado y no se atribuye su éxito antes de que finalicen.
+
+
+### Model Hub — respuestas del runtime Ollama acotadas
+
+- Las lecturas locales `/api/version`, `/api/tags` y `/api/show` se han pasado a streaming con límites descomprimidos de 64 KB, 2 MB y 1 MB, respectivamente.
+- Se valida la estructura JSON con máximo de 100 niveles y 50.000 nodos; el inventario se limita a 5.000 entradas. La comprobación de compatibilidad Qwen4 usa ahora la misma ruta acotada.
+- Las pruebas cubren metadatos válidos, tamaño declarado excesivo, JSON inválido y estructura demasiado profunda. CI pendiente.
