@@ -128,6 +128,22 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert requested.json()["status"] == "pending_confirmation"
         run_id = requested.json()["id"]
 
+        # Replaying the exact request is safe, but reusing its key for a
+        # different input must be rejected rather than silently returning it.
+        replay = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "request-0001"},
+            json={"input": {"project": "demo"}},
+        )
+        assert replay.status_code == 202
+        assert replay.json()["id"] == run_id
+        mismatched_replay = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "request-0001"},
+            json={"input": {"project": "different"}},
+        )
+        assert mismatched_replay.status_code == 409
+
         # A different account cannot confirm or inspect the first user's run.
         current["id"] = "user-b"
         assert client.post(f"/api/v1/automations/runs/{run_id}/confirm").status_code == 404
