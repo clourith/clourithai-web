@@ -92,6 +92,12 @@ def test_generate_private_docx_pdf_xlsx_and_zip(monkeypatch, tmp_path):
             "files": [{"filename": "../outside.txt", "content": "no"}],
         })
         assert traversal.status_code == 422
+
+        monkeypatch.setattr(artifacts.settings, "max_user_storage_bytes", 0)
+        quota_blocked = client.post("/api/v1/files/generated/structured", json={
+            "format": "pdf", "filename": "over-quota", "content": "Este archivo no debe guardarse."
+        })
+        assert quota_blocked.status_code == 413
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
