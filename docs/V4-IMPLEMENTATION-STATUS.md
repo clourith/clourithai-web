@@ -232,13 +232,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ## Operaciones — backup y restore
 
-- Añadidos `ops/backup.sh` y `ops/restore.sh` para dump PostgreSQL y volumen privado de archivos.
-- Backup cifra con age cuando se configura `AGE_RECIPIENT`; las copias sin cifrar requieren la opción explícita `ALLOW_UNENCRYPTED_BACKUP=true`.
-- Genera manifiesto y checksums SHA-256.
-- Restore requiere `--confirm`, verifica checksums, rechaza rutas inseguras del archivo y exige un directorio de archivos vacío.
-- Los scripts no detienen servicios ni hacen rollback automático. La restauración DB/archivos no es atómica; probar en staging desechable y mantener servicios parados.
+- Añadida validación previa del archivo tar: rechaza rutas absolutas, traversal, enlaces simbólicos/duros y tipos especiales; limita el archivo a 100.000 entradas y 100 GiB descomprimidos.
+- El backup exige la confirmación explícita `BACKUP_QUIESCED=true`; el operador debe detener Core API y todos los procesos escritores para capturar DB y archivos en un mismo intervalo consistente.
+- El backup se construye en un directorio temporal privado y solo se publica mediante renombrado atómico cuando dump, archivos, manifiesto y checksums están completos; se elimina el directorio parcial al fallar.
+- Tests añadidos para rutas inseguras, enlaces, límites de entradas/tamaño y rechazo del backup sin quiescencia.
 - Pendiente: ejecutar backup/restore real en staging y documentar retención, almacenamiento remoto y recuperación ante pérdida del VPS.
-
 
 ## Integration Hub — commits de archivos GitHub
 
