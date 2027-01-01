@@ -79,9 +79,10 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 8. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
 9. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
 10. Programar una ejecución futura, reiniciar el worker y confirmar que no se despacha antes de tiempo y se ejecuta al llegar la hora.
-11. Confirmar notificaciones privadas y el registro de auditoría administrativo.
-12. Ejecutar pruebas de backup y restauración en un entorno desechable.
-13. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
+11. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
+12. Confirmar notificaciones privadas y el registro de auditoría administrativo.
+13. Ejecutar pruebas de backup y restauración en un entorno desechable.
+14. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
 
 ## 5. Criterios para promover a producción
 
