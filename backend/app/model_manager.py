@@ -279,16 +279,16 @@ async def iter_bounded_ollama_events(response: httpx.Response, max_line_bytes: i
     """Yield NDJSON event lines without buffering an unbounded line."""
     buffer = bytearray()
     async for chunk in response.aiter_bytes():
-        parts = chunk.split(b"\\n")
+        parts = chunk.split(b"\n")
         for index, piece in enumerate(parts):
             if len(buffer) + len(piece) > max_line_bytes:
                 raise ValueError("Ollama progress event exceeds size limit")
             buffer.extend(piece)
             if index < len(parts) - 1:
-                yield bytes(buffer).rstrip(b"\\r")
+                yield bytes(buffer).rstrip(b"\r")
                 buffer.clear()
     if buffer:
-        yield bytes(buffer).rstrip(b"\\r")
+        yield bytes(buffer).rstrip(b"\r")
 
 
 async def run_pull(job_id: str, name: str) -> None:
