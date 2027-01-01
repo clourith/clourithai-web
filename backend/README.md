@@ -295,7 +295,7 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - The reviewer is instructed to treat the first model's draft as untrusted content and not to reveal private step-by-step reasoning.
 - Peer review is not factual verification. External evidence, code tests, and a durable multi-agent planner are future work.
 - No external API provider is called by this module. Direct Ollama calls are made only to the configured local endpoint.
-- CI run `53089724823` passed 30 tests, Alembic migrations, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
+- CI run `53089880482` passed 30 tests, Alembic migrations, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
 
 
 ## Integration Hub — GitHub read-only (initial implementation)
@@ -323,4 +323,4 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Files are stored outside the public web root under `FILE_STORAGE_PATH` (default `/data/clourithai/files`); metadata records owner, size, media type and SHA-256.
 - The backend never executes uploaded files. MIME types are treated as hints, not trusted validation.
 - **Deployment requirement:** mount a persistent writable volume at `/data/clourithai/files` for the Core container (UID 10001, `appuser`). Without that mount, files are container-local and may be lost on redeploy. Staging volume/backup/restore tests remain pending.
-- Antivirus scanning, content extraction/indexing, file previews, generated-file workflows, quotas per user and retention policies are future work.
+- Text/code artifacts can also be created with `POST /api/v1/files/generated` using an extension allowlist. Binary Office/PDF generation, antivirus scanning, content extraction/indexing, previews, AI-to-file tool integration, per-user quotas and retention policies remain future work.
