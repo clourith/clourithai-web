@@ -233,6 +233,7 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
             raise HTTPException(status_code=403, detail="Administrator access required")
         return user
 
+    core.app.dependency_overrides[core.require_api_token] = normal_user
     core.app.dependency_overrides[agents.require_admin] = require_admin_for_test
     monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
     try:
