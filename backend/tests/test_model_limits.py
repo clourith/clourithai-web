@@ -215,3 +215,48 @@ def test_exact_and_wildcard_caps_are_enforced_together(tmp_path):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_unlimited_user_still_gets_model_execution_lease_for_delete_protection(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-unlimited.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(id="unlimited-user", username="unlimited", username_normalized="unlimited",
+                        password_hash="unused", role="user", is_active=True)
+            db.add(user)
+            db.add(ModelAccessGrant(user_id=user.id, resource_type="model", resource_id="qwen2.5:3b",
+                                    allowed=True, max_concurrent=None))
+            await db.commit()
+            lease = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert lease and len(lease) == 1
+            active = await db.scalar(select(func.count()).select_from(ModelExecutionLease).where(
+                ModelExecutionLease.model == "qwen2.5:3b",
+                ModelExecutionLease.expires_at > datetime.now(timezone.utc),
+            ))
+            assert active == 1
+            await release_model_execution_lease(db, lease)
+        await engine.dispose()
+    asyncio.run(scenario())
+
+
+def test_admin_still_gets_model_execution_lease_for_delete_protection(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-admin-lease.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            admin = User(id="lease-admin", username="leaseadmin", username_normalized="leaseadmin",
+                         password_hash="unused", role="admin", is_active=True)
+            db.add(admin)
+            await db.commit()
+            lease = await acquire_model_execution_lease(db, admin, "qwen2.5:3b")
+            assert lease and len(lease) == 1
+            await release_model_execution_lease(db, lease)
+        await engine.dispose()
+    asyncio.run(scenario())

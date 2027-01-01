@@ -19,10 +19,9 @@ LEASE_TTL = timedelta(minutes=15)
 
 
 async def acquire_model_execution_lease(db, user: User, model: str) -> list[str] | None:
-    if user.role == "admin":
-        return None
-
-    grants = list((await db.execute(
+    grants = []
+    if user.role != "admin":
+        grants = list((await db.execute(
         select(ModelAccessGrant)
         .where(
             ModelAccessGrant.user_id == user.id,
@@ -39,7 +38,7 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> list[str]
         )
         .order_by(ModelAccessGrant.resource_type, ModelAccessGrant.resource_id)
         .with_for_update()
-    )).scalars().all())
+        )).scalars().all())
     exact = next((row for row in grants if row.resource_type == "model"), None)
     wildcard = next((row for row in grants if row.resource_type == "local_models"), None)
 
@@ -51,9 +50,6 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> list[str]
         grant for grant in (wildcard, exact)
         if grant is not None and grant.allowed and grant.max_concurrent is not None
     ]
-    if not limited_grants:
-        return None
-
     now = datetime.now(timezone.utc)
     for grant in limited_grants:
         scope = (
@@ -77,6 +73,16 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> list[str]
 
     expires_at = now + LEASE_TTL
     lease_ids = []
+    # Keep a model-scoped lease even without concurrency caps so model deletion
+    # can detect every active inference, including administrator requests.
+    if not limited_grants:
+        lease_id = str(uuid4())
+        lease_ids.append(lease_id)
+        db.add(ModelExecutionLease(
+            id=lease_id, user_id=user.id, model=model,
+            grant_resource_type="model", grant_resource_id=model,
+            expires_at=expires_at,
+        ))
     for grant in limited_grants:
         lease_id = str(uuid4())
         lease_ids.append(lease_id)
