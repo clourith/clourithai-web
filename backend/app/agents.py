@@ -367,14 +367,30 @@ def normalize_osv_batch_results(
             if not isinstance(vuln, dict):
                 complete = False
                 continue
+            vuln_id = vuln.get("id")
             aliases = vuln.get("aliases", [])
+            modified = vuln.get("modified")
+            if not isinstance(vuln_id, str) or not vuln_id.strip() or len(vuln_id) > 200:
+                complete = False
+                continue
             if not isinstance(aliases, list):
                 aliases = []
                 complete = False
+            safe_aliases = []
+            for alias in aliases[:10]:
+                if isinstance(alias, str) and alias.strip() and len(alias) <= 200:
+                    safe_aliases.append(alias)
+                else:
+                    complete = False
+            if len(aliases) > 10:
+                complete = False
+            if modified is not None and (not isinstance(modified, str) or len(modified) > 40):
+                modified = None
+                complete = False
             normalized.append({
-                "id": vuln.get("id") if isinstance(vuln.get("id"), str) else None,
-                "modified": vuln.get("modified") if isinstance(vuln.get("modified"), str) else None,
-                "aliases": [alias for alias in aliases[:10] if isinstance(alias, str)],
+                "id": vuln_id,
+                "modified": modified,
+                "aliases": safe_aliases,
             })
         if normalized:
             findings.append({
