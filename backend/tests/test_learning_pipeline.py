@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -109,4 +107,16 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
             assert closed.json()["status"] == "completed"
     finally:
         core.app.dependency_overrides.clear()
-        asyncio.run(test_engine.dispose())
+
+
+
+def test_learning_execution_rejects_duplicate_model_names():
+    from pydantic import ValidationError
+
+    from app.main import LearningExecuteRequest
+
+    try:
+        LearningExecuteRequest(models=["qwen2.5:3b", "qwen2.5:3b"])
+    except ValidationError:
+        return
+    raise AssertionError("Duplicate model names should be rejected")
