@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import re
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user, validate_csrf
+from app.config import settings
+from app.db import SessionLocal, User, UserFile
+
+router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])
+MAX_ABSOLUTE_UPLOAD_BYTES = 100 * 1024 * 1024
+
+
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
+
+def _safe_filename(value: str | None) -> str:
+    raw = (value or "archivo").replace("\\", "/").split("/")[-1]
+    cleaned = re.sub(r"[\\x00-\\x1f\\x7f]", "", raw).strip().strip(".")
+    return (cleaned or "archivo")[:255]
+
+
+def _storage_target(storage_key: str) -> Path:
+    root = Path(settings.file_storage_path).resolve()
+    target = (root / storage_key).resolve()
+    if root == target or root not in target.parents:
+        raise HTTPException(status_code=500, detail="Invalid private storage key")
+    return target
+
+
+@router.get("")
+async def list_my_files(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = list((await db.execute(select(UserFile).where(
+        UserFile.owner_user_id == user.id
+    ).order_by(UserFile.created_at.desc()))).scalars().all())
+    return {"files": [
+        {"id": row.id, "name": row.original_name, "media_type": row.media_type,
+         "size_bytes": row.size_bytes, "sha256": row.sha256,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]}
+
+
+@router.post("", status_code=201)
+async def upload_private_file(
+    request: Request,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    configured_limit = settings.max_upload_bytes
+    if configured_limit <= 0:
+        raise HTTPException(status_code=503, detail="File uploads are not configured")
+    limit = min(configured_limit, MAX_ABSOLUTE_UPLOAD_BYTES)
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status_code=413, detail=f"El archivo supera el límite de {limit // (1024 * 1024)} MiB")
+    if not data:
+        raise HTTPException(status_code=400, detail="No se pueden subir archivos vacíos")
+
+    file_id = str(uuid4())
+    storage_key = f"{user.id}/{file_id}.blob"
+    target = _storage_target(storage_key)
+    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(target.write_bytes, data)
+
+    row = UserFile(
+        id=file_id,
+        owner_user_id=user.id,
+        original_name=_safe_filename(file.filename),
+        storage_key=storage_key,
+        media_type=(file.content_type or "application/octet-stream")[:160],
+        size_bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+    try:
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+    except Exception:
+        await asyncio.to_thread(target.unlink, missing_ok=True)
+        raise
+    return {"id": row.id, "name": row.original_name, "media_type": row.media_type,
+            "size_bytes": row.size_bytes, "sha256": row.sha256,
+            "created_at": row.created_at.isoformat() if row.created_at else None}
+
+
+@router.get("/{file_id}/download")
+async def download_private_file(
+    file_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (await db.execute(select(UserFile).where(
+        UserFile.id == str(file_id),
+        UserFile.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    target = _storage_target(row.storage_key)
+    exists = await asyncio.to_thread(target.is_file)
+    if not exists:
+        raise HTTPException(status_code=410, detail="Stored file is unavailable")
+    return FileResponse(
+        path=target,
+        media_type="application/octet-stream",
+        filename=row.original_name,
+        content_disposition_type="attachment",
+    )
+
+
+@router.delete("/{file_id}", status_code=204)
+async def delete_private_file(
+    file_id: UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    row = (await db.execute(select(UserFile).where(
+        UserFile.id == str(file_id),
+        UserFile.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    target = _storage_target(row.storage_key)
+    await db.delete(row)
+    await db.commit()
+    await asyncio.to_thread(target.unlink, missing_ok=True)
