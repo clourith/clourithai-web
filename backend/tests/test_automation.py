@@ -831,6 +831,11 @@ def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeyp
             signature_override="0" * 64,
         )
         assert forged.status_code == 401
+        expired = send(
+            {"stage": "Evento caducado", "percent": 70, "sequence": 4},
+            timestamp="1",
+        )
+        assert expired.status_code == 401
         invalid = send({"stage": "<script>", "percent": 70, "sequence": 4})
         assert invalid.status_code == 422
         premature_complete = send({"stage": "Terminando", "percent": 100, "sequence": 4})
