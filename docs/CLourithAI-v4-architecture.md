@@ -47,6 +47,7 @@ La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda l
 ## 4. Componentes
 
 ### Core y API
+- Backend inicial elegido: Python + FastAPI, con SQLAlchemy asíncrono.
 - Mantener conversaciones y sesiones.
 - Clasificar la intención y elegir modelo/agente/herramienta.
 - Ejecutar llamadas con timeout, reintentos limitados y trazabilidad.
@@ -67,6 +68,11 @@ La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda l
 - Instalación aislada, versión fijada, rollback y desinstalación.
 
 ### Memoria y conocimiento
+- Primera implementación en `backend/app/db.py` y `backend/app/main.py`: tabla `memories` y API CRUD/búsqueda.
+- Ámbitos disponibles: `global`, `project` y `session`; estados: `candidate`, `verified`, `contested` y `archived`.
+- Cada registro conserva categoría, importancia, confianza, tipo/referencia de fuente y marcas temporales.
+- La búsqueda inicial es textual; no se presenta como búsqueda vectorial hasta integrar embeddings.
+- La migración inicial de esquema está versionada en `backend/migrations/versions/0001_initial.py` y se gestiona con Alembic.
 - Memoria episódica: mensajes y eventos de sesión.
 - Memoria semántica: hechos y preferencias persistentes con procedencia.
 - Memoria de proyecto: decisiones, tareas, archivos y estado.
@@ -147,8 +153,9 @@ No introducir todos los servicios desde el primer despliegue. Empezar con Postgr
 - Mantener el webhook v3 y la web actual operativos durante la transición.
 
 ### Etapa 2 — Memoria y Core
-- Migrar la memoria global a un esquema explícito y consultable.
-- Añadir memoria por sesión/proyecto, resumen y recuperación semántica.
+- Completar pruebas automatizadas de memoria, autorización y migraciones.
+- Conectar memoria global, por sesión y por proyecto al Core sin exponer el token de servicio al navegador.
+- Añadir resumen y recuperación semántica local con embeddings después de evaluar un modelo.
 - Crear router inicial con Qwen 2.5 3B como fallback.
 
 ### Etapa 3 — AI Hub y agentes
@@ -193,6 +200,6 @@ La web existente usa Nginx estático y `app.js` envía `{sessionId, message}` al
 - Política de autenticación y usuarios (solo uso personal inicialmente o multiusuario).
 - Retención y cifrado de memoria/documentos.
 - Elección final de base vectorial tras benchmark.
-- Si el backend será Python/FastAPI o Node.js, según compatibilidad y facilidad de mantenimiento.
+- Estrategia de autenticación de usuarios y BFF antes de exponer la API al frontend.
 - Proveedores externos opcionales que se habilitarán explícitamente.
 - Capacidad de ejecución de laboratorio según límites reales del VPS.
