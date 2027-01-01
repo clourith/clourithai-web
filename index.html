@@ -298,14 +298,14 @@
         </div>
         <div class="module-columns">
           <div class="panel-card module-panel">
-            <div class="panel-title"><h3>Conectar GitHub · solo lectura</h3></div>
+            <div class="panel-title"><h3>Conectar GitHub · lectura y PR</h3></div>
             <form class="stacked-form" id="githubConnectForm">
               <label>Nombre para esta conexión<input name="label" required maxlength="120" value="Mi GitHub" placeholder="Mi GitHub personal"></label>
               <label>Personal Access Token<input name="api_key" type="password" required minlength="8" maxlength="4096" autocomplete="off" placeholder="ghp_… o github_pat_…"></label>
               <button class="primary-action" type="submit">Guardar credencial y conectar</button>
               <p class="form-feedback" id="githubConnectFeedback"></p>
             </form>
-            <p class="module-note">Usa un token de mínimo privilegio con permisos de lectura de metadatos de repositorios. El token se cifra en el servidor y no vuelve a mostrarse. Para usuarios normales, el administrador debe habilitar primero el proveedor GitHub.</p>
+            <p class="module-note">Usa un token de mínimo privilegio con lectura de metadatos. Para crear pull requests, añade permiso Pull requests: Read and write. El token se cifra en el servidor y no vuelve a mostrarse. Para usuarios normales, el administrador debe habilitar primero GitHub.</p>
           </div>
           <div class="panel-card module-panel">
             <div class="panel-title"><h3>Mis conexiones</h3></div>
@@ -322,7 +322,7 @@
             <div id="githubRepositories" class="module-list"><div class="empty-state">Selecciona una conexión para consultar sus repositorios.</div></div>
           </div>
         </div>
-        <p class="module-note">En esta primera fase solo se consultan la identidad y los metadatos de repositorios. No se crean ramas, commits, incidencias ni pull requests desde ClourithAI.</p>
+        <p class="module-note">ClourithAI puede consultar repositorios y crear pull requests con confirmación explícita. No crea ramas ni commits automáticamente. La creación depende de que tu token tenga permiso de escritura.</p>
       </section>
 
 
