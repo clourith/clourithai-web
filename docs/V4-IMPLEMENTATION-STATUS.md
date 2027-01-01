@@ -19,13 +19,14 @@
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
-| TaskRun | Tabla de datos solamente; API de ejecución, workers y puente n8n pendientes |
+| Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
+| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
 
 ## Especificado, pero todavía no implementado
 
 - Interfaz de login, administración de usuarios y permisos.
 - UI de Projects/Tasks, Kanban, calendario y panel de actividad.
-- Automation Center completo: n8n bridge, scheduling, notificaciones, reintentos, cancelación y ejecución idempotente.
+- Automation Center avanzado: cola duradera, workers, scheduling, notificaciones, reintentos con backoff, progreso en tiempo real y puente TaskRun. La primera integración síncrona con n8n ya existe, aún requiere configurar/verificar el receptor HMAC en n8n.
 - File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
 - Web Research y navegador aislado.
 - Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores.
