@@ -122,4 +122,5 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - Si la copia está cifrada, configurar `AGE_IDENTITY` con la clave privada age correspondiente.
 - Ejecutar explícitamente `bash ops/restore.sh --confirm`.
 - El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Restaurar en staging desechable antes de usarlo en producción.
+- Ejecutar la restauración con permisos para cambiar propietario del volumen; por defecto deja los archivos con UID/GID 10001 (`appuser`). Se pueden ajustar con `FILES_UID` y `FILES_GID`.
 - La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
