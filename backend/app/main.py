@@ -419,6 +419,7 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         conversation_id=session_id, role="assistant", content=reply,
         model=model, created_at=message_timestamp + timedelta(microseconds=1),
     ))
+    conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
     return ChatResponse(reply=reply, sessionId=session_id, model=model)
 
