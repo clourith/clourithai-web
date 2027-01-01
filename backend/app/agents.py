@@ -240,7 +240,7 @@ def parse_locked_dependencies(
             if len(dependencies) >= limit:
                 break
             if isinstance(package, dict) and isinstance(package.get("name"), str) and isinstance(package.get("version"), str):
-                add("Cargo" if basename == "cargo.lock" else "PyPI",
+                add("crates.io" if basename == "cargo.lock" else "PyPI",
                     package["name"], package["version"])
     return list(dependencies.values())
 
@@ -304,7 +304,7 @@ def make_cyclonedx_sbom(repository: str, commit_sha: str,
     components = []
     for item in dependencies:
         ecosystem = item["ecosystem"]
-        package_type = {"PyPI": "pypi", "npm": "npm", "Cargo": "cargo"}[ecosystem]
+        package_type = {"PyPI": "pypi", "npm": "npm", "crates.io": "cargo"}[ecosystem]
         components.append({
             "type": "library",
             "name": item["name"],
