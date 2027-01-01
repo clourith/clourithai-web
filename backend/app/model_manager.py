@@ -12,7 +12,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.main import settings
+from app.config import settings
 
 logger = logging.getLogger("clourithai.models")
 router = APIRouter(prefix="/api/v1/model-hub", tags=["model-hub"])
