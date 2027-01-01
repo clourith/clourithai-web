@@ -1,6 +1,6 @@
 # Project & Task Service — ClourithAI v4
 
-Estado: especificación parcialmente implementada en backend. Migración 0006, modelos Project/Task/ProjectEvent/TaskRun, CRUD privado de proyectos/tareas y pruebas de aislamiento están en la rama v4. No desplegado. TaskRun todavía no tiene endpoints ni worker. El Automation Center inicial ya incluye plantillas aprobadas por admin, ejecuciones privadas por usuario, confirmación, cancelación previa al envío, idempotencia y puente síncrono HMAC a webhooks n8n fijos. El worker duradero, ejecución de TaskRun, calendario, notificaciones y compartición siguen pendientes.
+Estado: especificación parcialmente implementada en backend. Migración 0006, modelos Project/Task/ProjectEvent/TaskRun, CRUD privado de proyectos/tareas y pruebas de aislamiento están en la rama v4. No desplegado. TaskRun todavía no tiene endpoints ni worker. El Automation Center inicial ya incluye plantillas aprobadas por admin, ejecuciones privadas por usuario, confirmación, cancelación previa al envío, idempotencia y puente síncrono HMAC a webhooks n8n fijos. El worker duradero, ejecución de TaskRun, calendario, notificaciones y compartición siguen pendientes. Las plantillas están desactivadas por defecto y requieren un grant explícito por usuario; el receptor n8n debe verificar la firma HMAC antes de hacer cualquier acción.
 
 ## 1. Objetivo
 
