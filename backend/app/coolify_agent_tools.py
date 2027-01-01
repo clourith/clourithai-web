@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 from typing import Any
 
 from fastapi import HTTPException
 
-from app.db import AuditEvent, User
+from app.db import AdminActionProposal, AuditEvent, User
 from app.coolify import _coolify_get
 
 # Read-only tools are intentionally the only tools exposed in this phase.
@@ -96,6 +98,34 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+    {
+        "type": "function",
+        "function": {
+            "name": "coolify_create_action_proposal",
+            "description": (
+                "Crea una propuesta administrativa pendiente para una aplicación existente de Coolify. "
+                "Úsala únicamente cuando el administrador haya pedido explícitamente crear o preparar "
+                "una propuesta de acción. No ejecuta la operación ni cambia Coolify."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action_name": {
+                        "type": "string",
+                        "enum": [
+                            "coolify.start_application", "coolify.restart_application",
+                            "coolify.redeploy_application", "coolify.stop_application",
+                            "coolify.delete_application",
+                        ],
+                    },
+                    "application_uuid": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "summary": {"type": "string", "minLength": 5, "maxLength": 500},
+                },
+                "required": ["action_name", "application_uuid", "summary"],
+                "additionalProperties": False,
+            },
+        },
+    },
 _TOOL_RESOURCES = {
     "coolify_list_applications": "applications",
     "coolify_list_services": "services",
@@ -110,12 +140,79 @@ def tools_for_user(user: User) -> list[dict[str, Any]]:
     return copy.deepcopy(COOLIFY_READ_TOOLS)
 
 
-async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
+async def execute_tool(name: str, arguments: Any, user: User, db: Any | None = None) -> dict[str, Any]:
     """Execute an allowlisted, read-only Coolify query for an administrator."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Administrator permission required")
     if not isinstance(name, str) or not name.strip():
         raise HTTPException(status_code=400, detail="Invalid Coolify tool name")
+    if name == "coolify_create_action_proposal":
+        required = {"action_name", "application_uuid", "summary"}
+        if not isinstance(arguments, dict) or set(arguments) != required:
+            raise HTTPException(status_code=422, detail="Invalid action proposal arguments")
+        action_name = arguments.get("action_name")
+        app_uuid = arguments.get("application_uuid")
+        summary = arguments.get("summary")
+        allowed_actions = {
+            "coolify.start_application", "coolify.restart_application",
+            "coolify.redeploy_application", "coolify.stop_application",
+            "coolify.delete_application",
+        }
+        if action_name not in allowed_actions:
+            raise HTTPException(status_code=422, detail="Unsupported administrative action")
+        if not isinstance(app_uuid, str) or not app_uuid.strip() or len(app_uuid.strip()) > 200:
+            raise HTTPException(status_code=422, detail="A valid application UUID is required")
+        if not isinstance(summary, str) or not 5 <= len(summary.strip()) <= 500:
+            raise HTTPException(status_code=422, detail="A valid proposal summary is required")
+        if db is None:
+            raise HTTPException(status_code=503, detail="Proposal storage is unavailable")
+        app_uuid = app_uuid.strip()
+        applications = await _coolify_get("applications")
+        matches = [item for item in applications if item.get("uuid") == app_uuid]
+        if not matches:
+            raise HTTPException(status_code=404, detail="Application was not found in the connected Coolify account")
+        from app.auth import _proposal_risk_level
+        now = datetime.now(timezone.utc)
+        proposal_id = str(uuid4())
+        row = AdminActionProposal(
+            id=proposal_id,
+            created_by_user_id=user.id,
+            action_name=action_name,
+            resource_type="coolify_application",
+            resource_id=app_uuid,
+            parameters_json="{}",
+            summary=summary.strip(),
+            risk_level=_proposal_risk_level(action_name),
+            status="pending",
+            idempotency_key=f"chat-{uuid4().hex}",
+            execution_enabled=False,
+            expires_at=now + timedelta(hours=24),
+        )
+        db.add(row)
+        db.add(AuditEvent(
+            actor_user_id=user.id,
+            action="admin.proposal.created_from_chat",
+            resource_type="admin_action_proposal",
+            resource_id=proposal_id,
+            details_json=json.dumps({"status": "pending", "execution_enabled": False}),
+        ))
+        return {
+            "proposal": {
+                "id": proposal_id,
+                "action_name": action_name,
+                "resource_type": "coolify_application",
+                "resource_id": app_uuid,
+                "application_name": matches[0].get("name"),
+                "summary": summary.strip(),
+                "risk_level": row.risk_level,
+                "status": "pending",
+                "execution_enabled": False,
+            },
+            "created": True,
+            "executed": False,
+            "execution_enabled": False,
+        }
+
     if name in _TOOL_RESOURCES:
         if not isinstance(arguments, dict) or arguments:
             raise HTTPException(status_code=422, detail="Coolify list tools do not accept arguments")
@@ -310,7 +407,7 @@ async def execute_tool_calls(tool_calls: list[Any], user: User, db: Any | None =
             arguments = function.get("arguments", {})
         succeeded = True
         try:
-            result = await execute_tool(name, arguments, user)
+            result = await execute_tool(name, arguments, user, db)
         except HTTPException as exc:
             succeeded = False
             result = {"error": exc.detail}

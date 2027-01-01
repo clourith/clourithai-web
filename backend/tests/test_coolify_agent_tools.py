@@ -9,7 +9,7 @@ from app import coolify_agent_tools
 
 def test_only_admin_receives_coolify_tools():
     assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="user")) == []
-    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 7
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 8
 
 
 def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
@@ -438,3 +438,77 @@ def test_execute_tool_calls_audits_failed_tool_without_error_payload(monkeypatch
     assert len(db.events) == 1
     assert '"succeeded": false' in db.events[0].details_json
     assert "error" not in db.events[0].details_json
+
+
+def test_chat_proposal_requires_existing_application_and_only_persists_pending_record(monkeypatch):
+    async def fake_get(resource):
+        assert resource == "applications"
+        return [{"uuid": "app-1", "name": "ClourithAI staging"}]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+
+    class FakeDB:
+        def __init__(self):
+            self.items = []
+
+        def add(self, item):
+            self.items.append(item)
+
+    db = FakeDB()
+    user = SimpleNamespace(role="admin", id="admin-1")
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_create_action_proposal",
+        {
+            "action_name": "coolify.restart_application",
+            "application_uuid": "app-1",
+            "summary": "Preparar reinicio solicitado por el administrador",
+        },
+        user,
+        db,
+    ))
+    assert result["created"] is True
+    assert result["executed"] is False
+    assert result["execution_enabled"] is False
+    assert result["proposal"]["application_name"] == "ClourithAI staging"
+    assert result["proposal"]["risk_level"] == "high"
+    assert result["proposal"]["status"] == "pending"
+    assert len(db.items) == 2
+    assert db.items[0].execution_enabled is False
+    assert db.items[0].resource_id == "app-1"
+    assert db.items[1].action == "admin.proposal.created_from_chat"
+
+
+def test_chat_proposal_rejects_missing_application_and_invalid_arguments(monkeypatch):
+    async def fake_get(resource):
+        return []
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    user = SimpleNamespace(role="admin", id="admin-1")
+
+    async def run():
+        with pytest.raises(HTTPException) as missing:
+            await coolify_agent_tools.execute_tool(
+                "coolify_create_action_proposal",
+                {"action_name": "coolify.restart_application", "application_uuid": "missing",
+                 "summary": "Prepare requested restart"},
+                user, SimpleNamespace(add=lambda item: None),
+            )
+        assert missing.value.status_code == 404
+        with pytest.raises(HTTPException) as malformed:
+            await coolify_agent_tools.execute_tool(
+                "coolify_create_action_proposal",
+                {"action_name": "coolify.restart_application", "application_uuid": "app-1",
+                 "summary": "short", "extra": True},
+                user, SimpleNamespace(add=lambda item: None),
+            )
+        assert malformed.value.status_code == 422
+        with pytest.raises(HTTPException) as no_db:
+            await coolify_agent_tools.execute_tool(
+                "coolify_create_action_proposal",
+                {"action_name": "coolify.restart_application", "application_uuid": "app-1",
+                 "summary": "Prepare requested restart"},
+                user, None,
+            )
+        assert no_db.value.status_code == 503
+
+    asyncio.run(run())
