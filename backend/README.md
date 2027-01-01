@@ -132,3 +132,15 @@ Ejemplo de simulación:
 Estados de recomendación: `recommended`, `limited`, `not_recommended`, `incompatible`.
 
 Las estimaciones son conservadoras y aproximadas. El tamaño descargado del modelo no equivale a su consumo real: contexto, cuantización, caché KV, concurrencia, backend y arquitectura pueden cambiar sustancialmente la RAM/VRAM necesaria. La detección de GPU/VRAM todavía es preliminar. El catálogo consulta modelos instalados en Ollama; el descubrimiento remoto de modelos, licencias y descarga con progreso se implementará en el siguiente bloque. El asesor no instala ni elimina modelos.
+
+
+## Agent Hub (descubrimiento inicial)
+
+- `GET /api/v1/agents/catalog/shortlist`: consulta metadatos actuales de Hermes, OpenHands, Aider, Continue y SWE-agent en la API pública de GitHub.
+- `GET /api/v1/agents/catalog/search?q=...`: búsqueda de repositorios públicos por nombre, descripción y README, con paginación.
+- Los resultados muestran URL, estrellas, forks, licencia declarada, lenguaje, rama principal, última actividad, temas y estado archivado.
+- Los resultados externos siempre se marcan `review_required`; los repositorios archivados se marcan `blocked_archived`.
+- `installation_enabled` permanece en `false`: este módulo solo descubre y clasifica candidatos. No clona, ejecuta ni instala código.
+- Una licencia declarada por GitHub no equivale a una revisión legal. La instalación requerirá análisis de licencia, dependencias, actividad, procedencia, permisos, secretos, acceso de red y aislamiento antes de habilitarla.
+
+La búsqueda utiliza la API pública de GitHub y puede estar sujeta a sus límites de uso. La shortlist es una lista inicial de proyectos conocidos, no un ranking exhaustivo ni una recomendación automática.
