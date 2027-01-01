@@ -167,3 +167,35 @@ def test_unverified_model_size_requires_explicit_admin_confirmation(monkeypatch)
     size, source = asyncio.run(manager.resolve_model_size(approved))
     assert size == 2 * 1024**3
     assert source == "administrator_estimate_confirmed"
+
+
+
+def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    import app.auth as auth
+    import app.main as core
+
+    async def normal_user():
+        return SimpleNamespace(id="user-no-model-admin", role="user")
+
+    core.app.dependency_overrides[auth.get_current_user] = normal_user
+    monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
+    try:
+        client = TestClient(core.app)
+        responses = [
+            client.get("/api/v1/model-hub/installed"),
+            client.get("/api/v1/model-hub/catalog/search", params={"q": "qwen"}),
+            client.get("/api/v1/model-hub/jobs"),
+            client.post(
+                "/api/v1/model-hub/pull",
+                json={"name": "qwen2.5:3b", "estimated_size_bytes": 1_000_000_000},
+            ),
+            client.delete(
+                "/api/v1/model-hub/installed/qwen2.5:3b",
+                json={"confirm": True},
+            ),
+        ]
+        assert [response.status_code for response in responses] == [403] * len(responses)
+    finally:
+        core.app.dependency_overrides.clear()
