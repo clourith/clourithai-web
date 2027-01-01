@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
@@ -103,6 +103,44 @@ async def get_db():
         yield session
 
 
+async def _ensure_user_storage_quota(db: AsyncSession, user_id: str, incoming_bytes: int) -> dict:
+    limit = settings.max_user_storage_bytes
+    used = await db.scalar(
+        select(func.coalesce(func.sum(UserFile.size_bytes), 0)).where(UserFile.owner_user_id == user_id)
+    )
+    used = int(used or 0)
+    if limit <= 0 or used + incoming_bytes > limit:
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "message": "Se ha alcanzado la cuota de almacenamiento de esta cuenta.",
+                "used_bytes": used,
+                "incoming_bytes": incoming_bytes,
+                "limit_bytes": limit,
+                "available_bytes": max(0, limit - used),
+            },
+        )
+    return {"used_bytes": used, "limit_bytes": limit, "available_bytes": max(0, limit - used)}
+
+
+@router.get("/quota")
+async def get_my_storage_quota(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    limit = settings.max_user_storage_bytes
+    used = await db.scalar(
+        select(func.coalesce(func.sum(UserFile.size_bytes), 0)).where(UserFile.owner_user_id == user.id)
+    )
+    used = int(used or 0)
+    return {
+        "used_bytes": used,
+        "limit_bytes": limit,
+        "available_bytes": max(0, limit - used),
+        "usage_percent": round((used / limit) * 100, 2) if limit > 0 else None,
+    }
+
+
 def _safe_filename(value: str | None) -> str:
     raw = (value or "archivo").replace("\\", "/").split("/")[-1]
     cleaned = re.sub(r"[\x00-\x1f\x7f]", "", raw).strip().strip(".")
@@ -147,6 +185,7 @@ async def upload_private_file(
         raise HTTPException(status_code=413, detail=f"El archivo supera el límite de {limit // (1024 * 1024)} MiB")
     if not data:
         raise HTTPException(status_code=400, detail="No se pueden subir archivos vacíos")
+    await _ensure_user_storage_quota(db, user.id, len(data))
 
     file_id = str(uuid4())
     storage_key = f"{user.id}/{file_id}.blob"
@@ -192,6 +231,7 @@ async def create_generated_text_file(
     configured_limit = settings.max_upload_bytes
     if configured_limit <= 0 or len(data) > min(configured_limit, MAX_ABSOLUTE_UPLOAD_BYTES):
         raise HTTPException(status_code=413, detail="Generated file exceeds the configured size limit")
+    await _ensure_user_storage_quota(db, user.id, len(data))
     file_id = str(uuid4())
     storage_key = f"{user.id}/{file_id}.blob"
     target = _storage_target(storage_key)
@@ -302,7 +342,6 @@ async def search_private_knowledge(
 
 # Register local embedding-backed retrieval routes on the existing private knowledge router.
 import app.knowledge_rag  # noqa: E402,F401
-import app.artifact_generation  # noqa: E402,F401
 
 # Register structured DOCX/PDF/XLSX/ZIP generation on the private File Manager router.
 import app.artifact_generation  # noqa: E402,F401
