@@ -89,6 +89,34 @@ def template_out(row: AutomationTemplate) -> dict:
     }
 
 
+async def _idempotent_run_response(
+    db: AsyncSession,
+    existing: AutomationRun,
+    *,
+    template_id: str,
+    input_json: str,
+    scheduled_for: datetime | None,
+    task_id: str | None = None,
+) -> dict:
+    """Return a prior run only when the idempotency key describes the same request."""
+    matches = (
+        existing.template_id == template_id
+        and existing.input_json == input_json
+        and existing.scheduled_for == scheduled_for
+    )
+    if task_id is None:
+        matches = matches and existing.task_run_id is None
+    else:
+        task_run = await db.get(TaskRun, existing.task_run_id) if existing.task_run_id else None
+        matches = matches and task_run is not None and task_run.task_id == task_id
+    if not matches:
+        raise HTTPException(
+            status_code=409,
+            detail="Idempotency-Key was already used for a different automation request",
+        )
+    return run_out(existing)
+
+
 def run_out(row: AutomationRun) -> dict:
     return {
         "id": row.id, "template_id": row.template_id, "task_run_id": row.task_run_id, "status": row.status,
@@ -331,7 +359,10 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
         AutomationRun.idempotency_key == idempotency_key,
     ))).scalar_one_or_none()
     if existing is not None:
-        return run_out(existing)
+        return await _idempotent_run_response(
+            db, existing, template_id=template.id, input_json=encoded,
+            scheduled_for=scheduled_for,
+        )
 
     if not template.requires_confirmation:
         _validate_bridge_config()
@@ -352,7 +383,10 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
         ))).scalar_one_or_none()
         if existing is None:
             raise HTTPException(status_code=409, detail="Idempotency conflict")
-        return run_out(existing)
+        return await _idempotent_run_response(
+            db, existing, template_id=template.id, input_json=encoded,
+            scheduled_for=scheduled_for,
+        )
     await db.refresh(row)
     # Dispatch is handled by the dedicated worker so API requests never block on n8n.
     return run_out(row)
@@ -449,7 +483,10 @@ async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Reque
         AutomationRun.idempotency_key == idempotency_key,
     ))).scalar_one_or_none()
     if existing is not None:
-        return run_out(existing)
+        return await _idempotent_run_response(
+            db, existing, template_id=template.id, input_json=encoded,
+            scheduled_for=scheduled_for, task_id=task.id,
+        )
 
     if not template.requires_confirmation:
         _validate_bridge_config()
@@ -477,7 +514,10 @@ async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Reque
         ))).scalar_one_or_none()
         if existing is None:
             raise HTTPException(status_code=409, detail="Idempotency conflict")
-        return run_out(existing)
+        return await _idempotent_run_response(
+            db, existing, template_id=template.id, input_json=encoded,
+            scheduled_for=scheduled_for, task_id=task.id,
+        )
     await db.refresh(row)
     # All task executions go through the durable worker, even when confirmation
     # is not required. This keeps dispatch out of the API request lifecycle.
