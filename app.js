@@ -545,9 +545,11 @@ async function loadAdminWorkspace() {
         ]);
         const usersList = document.getElementById('adminUsers');
         const userSelect = document.getElementById('grantUserSelect');
+        const modelUserSelect = document.getElementById('modelGrantUserSelect');
         const templateSelect = document.getElementById('grantTemplateSelect');
         usersList.replaceChildren();
         userSelect.replaceChildren();
+        modelUserSelect.replaceChildren();
         templateSelect.replaceChildren();
 
         usersData.users.forEach(user => {
@@ -587,6 +589,11 @@ async function loadAdminWorkspace() {
             option.value = user.id;
             option.textContent = user.username;
             userSelect.appendChild(option);
+
+            const modelOption = document.createElement('option');
+            modelOption.value = user.id;
+            modelOption.textContent = user.username;
+            modelUserSelect.appendChild(modelOption);
         });
 
         templatesData.templates.forEach(template => {
@@ -598,6 +605,8 @@ async function loadAdminWorkspace() {
         const adminTemplates = document.getElementById('adminTemplates');
         adminTemplates.replaceChildren();
         if (!templatesData.templates.length) addEmptyState(adminTemplates, 'Todavía no hay workflows registrados.');
+        if (modelUserSelect.value) loadModelGrants(modelUserSelect.value);
+
         templatesData.templates.forEach(template => {
             const row = document.createElement('article');
             row.className = 'template-admin-row';
@@ -681,7 +690,62 @@ document.getElementById('automationGrantForm').addEventListener('submit', async 
     } catch (error) { feedback.textContent = error.message; }
 });
 
-document.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
+
+
+async function loadModelGrants(userId) {
+    const list = document.getElementById('modelGrants');
+    if (!userId) {
+        addEmptyState(list, 'Selecciona un usuario para ver sus permisos.');
+        return;
+    }
+    try {
+        const data = await apiRequest(`/api/v1/admin/users/${userId}/model-grants`);
+        list.replaceChildren();
+        if (!data.grants.length) {
+            addEmptyState(list, 'Este usuario todavía no tiene permisos de modelos configurados.');
+            return;
+        }
+        data.grants.forEach(grant => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = `${grant.resource_type}: ${grant.resource_id}`;
+            const meta = document.createElement('small');
+            meta.textContent = `${grant.allowed ? 'Permitido' : 'Denegado'} · Concurrentes: ${grant.max_concurrent ?? 'sin límite'} · Presupuesto: ${grant.budget_limit_micros ?? 'sin límite'}`;
+            info.append(title, meta);
+            row.appendChild(info);
+            list.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(list, 'No se pudieron cargar los permisos: ' + error.message);
+    }
+}
+document.getElementById('modelGrantUserSelect').addEventListener('change', event => loadModelGrants(event.target.value));
+
+document.getElementById('modelGrantForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('modelGrantFeedback');
+    const concurrent = data.get('max_concurrent');
+    const budget = data.get('budget_limit_micros');
+    try {
+        await apiRequest(`/api/v1/admin/users/${data.get('user_id')}/model-grants`, {
+            method: 'PUT',
+            body: JSON.stringify({
+                resource_type: data.get('resource_type'),
+                resource_id: data.get('resource_id').trim(),
+                allowed: data.has('allowed'),
+                max_concurrent: concurrent ? Number(concurrent) : null,
+                budget_limit_micros: budget ? Number(budget) : null
+            })
+        });
+        feedback.textContent = 'Permiso de modelo actualizado.';
+        loadModelGrants(data.get('user_id'));
+    } catch (error) { feedback.textContent = error.message; }
+});
+\ndocument.getElementById('refreshAdmin').addEventListener('click', loadAdminWorkspace);
 
 // Keep admin controls invisible for non-admin accounts.
 const originalShowApp = showApp;
