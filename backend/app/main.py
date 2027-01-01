@@ -810,6 +810,11 @@ from app.agents import router as agents_router
 app.include_router(agents_router, dependencies=[Depends(require_api_token)])
 
 
+# Integration Hub: user-owned external connections; GitHub starts read-only.
+from app.integrations import router as integrations_router
+app.include_router(integrations_router)
+
+
 # Model Hub: local Ollama inventory, guarded pulls, progress and protected backup.
 from app.model_manager import router as model_hub_router
 app.include_router(model_hub_router, dependencies=[Depends(require_api_token)])
