@@ -311,3 +311,16 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - Credential ciphertext is AES-GCM encrypted with the user's provider as associated data; the token is never returned to the frontend.
 - Normal users need an explicit administrator grant for provider `github`; each user can only access their own credentials and connections.
 - No repository writes are enabled. GitHub token testing against a real account and staging deployment remain pending.
+
+
+## Private File Manager (initial implementation)
+
+- `GET /api/v1/files`: list metadata for the authenticated user's own files.
+- `POST /api/v1/files`: upload a file using multipart form data; initial default limit is 25 MiB, with a hard server cap of 100 MiB.
+- `GET /api/v1/files/{file_id}/download`: download only if the file belongs to the current user; response is always an attachment.
+- `DELETE /api/v1/files/{file_id}`: delete the user's own metadata and stored bytes.
+- Filenames are reduced to a safe basename; storage keys are generated UUIDs and never use a client-supplied path.
+- Files are stored outside the public web root under `FILE_STORAGE_PATH` (default `/data/clourithai/files`); metadata records owner, size, media type and SHA-256.
+- The backend never executes uploaded files. MIME types are treated as hints, not trusted validation.
+- **Deployment requirement:** mount a persistent writable volume at `/data/clourithai/files` for the Core container (UID 10001, `appuser`). Without that mount, files are container-local and may be lost on redeploy. Staging volume/backup/restore tests remain pending.
+- Antivirus scanning, content extraction/indexing, file previews, generated-file workflows, quotas per user and retention policies are future work.
