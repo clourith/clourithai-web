@@ -76,6 +76,7 @@ def test_voice_worker_loads_only_an_admin_provisioned_local_path(monkeypatch, tm
     import sys
     model_path = tmp_path / "tiny"
     model_path.mkdir()
+    (model_path / "model.bin").write_bytes(b"test-model")
     calls = []
 
     class FakeWhisperModel:
@@ -108,3 +109,15 @@ def test_voice_worker_rejects_oversized_stream_before_transcription(monkeypatch)
     )
     assert response.status_code == 413
     assert called["transcribe"] is False
+
+def test_voice_worker_does_not_report_empty_model_directory_as_installed(monkeypatch, tmp_path):
+    import pytest
+    empty_model_dir = tmp_path / "empty-model"
+    empty_model_dir.mkdir()
+    monkeypatch.setattr(voice_worker, "MODEL_PATH", empty_model_dir)
+    monkeypatch.setattr(voice_worker, "_model", None)
+
+    health = TestClient(voice_worker.app).get("/healthz")
+    assert health.json()["model_installed"] is False
+    with pytest.raises(RuntimeError, match="administrator must provision"):
+        voice_worker._get_model()
