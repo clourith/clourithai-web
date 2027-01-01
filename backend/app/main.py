@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.config import settings
 from app.model_manager import read_bounded_ollama_json
+from app.request_limits import RequestBodyLimitMiddleware
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +57,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
+app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=32 * 1024 * 1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.allowed_origins.split(",") if origin.strip()],
