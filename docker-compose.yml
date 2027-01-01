@@ -69,6 +69,8 @@ services:
       VOICE_MAX_AUDIO_BYTES: ${VOICE_MAX_AUDIO_BYTES:-20971520}
       SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-}
       WEB_RESEARCH_TIMEOUT_SECONDS: ${WEB_RESEARCH_TIMEOUT_SECONDS:-15}
+      COOLIFY_BASE_URL: ${COOLIFY_BASE_URL:-http://coolify:8080/api/v1}
+      COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN:-}
     volumes:
       - files_data:/data/clourithai/files
     depends_on:
@@ -81,6 +83,7 @@ services:
     networks:
       - v4_internal
       - ollama_shared
+      - coolify
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 30s
