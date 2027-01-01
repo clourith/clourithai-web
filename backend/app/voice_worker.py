@@ -17,6 +17,7 @@ MODEL_SIZE = os.getenv("VOICE_MODEL_SIZE", "tiny")
 MODEL_DEVICE = os.getenv("VOICE_DEVICE", "cpu")
 MODEL_COMPUTE_TYPE = os.getenv("VOICE_COMPUTE_TYPE", "int8")
 MODEL_DIR = os.getenv("VOICE_MODEL_DIR", "/models")
+MODEL_PATH = Path(os.getenv("VOICE_MODEL_PATH", str(Path(MODEL_DIR) / MODEL_SIZE))).resolve()
 SHARED_SECRET = os.getenv("VOICE_WORKER_SECRET", "")
 MAX_AUDIO_BYTES = min(max(int(os.getenv("VOICE_MAX_AUDIO_BYTES", str(20 * 1024 * 1024))), 1024), 25 * 1024 * 1024)
 ALLOWED_EXTENSIONS = {"webm", "wav", "mp3", "m4a", "ogg", "mp4"}
@@ -32,9 +33,10 @@ def _get_model():
         with _model_lock:
             if _model is None:
                 from faster_whisper import WhisperModel
-                Path(MODEL_DIR).mkdir(parents=True, exist_ok=True)
+                if not MODEL_PATH.is_dir():
+                    raise RuntimeError("Voice model is not installed locally; an administrator must provision it first")
                 _model = WhisperModel(
-                    MODEL_SIZE,
+                    str(MODEL_PATH),
                     device=MODEL_DEVICE,
                     compute_type=MODEL_COMPUTE_TYPE,
                     download_root=MODEL_DIR,
@@ -53,7 +55,8 @@ def _get_transcribe_semaphore():
 
 @app.get("/healthz")
 async def healthz():
-    return {"status": "ok", "service": "local-voice-worker", "model_size": MODEL_SIZE}
+    return {"status": "ok", "service": "local-voice-worker", "model_size": MODEL_SIZE,
+            "model_installed": MODEL_PATH.is_dir()}
 
 
 @app.post("/transcribe")
