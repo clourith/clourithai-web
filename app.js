@@ -274,6 +274,84 @@ async function loadCollaborationModels() {
     }
 }
 
+async function loadFiles() {
+    const container = document.getElementById('myFiles');
+    const count = document.getElementById('fileCount');
+    if (!container || !currentUser) return;
+    addEmptyState(container, 'Cargando tus archivos…');
+    try {
+        const data = await apiRequest('/api/v1/files');
+        const files = data.files || [];
+        if (count) count.textContent = String(files.length);
+        container.replaceChildren();
+        if (!files.length) {
+            addEmptyState(container, 'Todavía no has subido archivos.');
+            return;
+        }
+        files.forEach(file => {
+            const row = document.createElement('article');
+            row.className = 'file-item';
+            const details = document.createElement('div');
+            details.className = 'file-details';
+            const name = document.createElement('b');
+            name.textContent = file.name;
+            const meta = document.createElement('small');
+            meta.textContent = (file.media_type || 'Archivo') + ' · ' + formatBytes(file.size_bytes) +
+                (file.created_at ? ' · ' + new Date(file.created_at).toLocaleString() : '');
+            details.append(name, meta);
+            const actions = document.createElement('div');
+            actions.className = 'file-actions';
+            const download = document.createElement('a');
+            download.className = 'secondary-action';
+            download.href = '/api/v1/files/' + encodeURIComponent(file.id) + '/download';
+            download.textContent = 'Descargar';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'secondary-action';
+            remove.textContent = 'Borrar';
+            remove.addEventListener('click', () => deletePrivateFile(file.id, file.name));
+            actions.append(download, remove);
+            row.append(details, actions);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudieron cargar tus archivos: ' + error.message);
+    }
+}
+
+async function deletePrivateFile(fileId, filename) {
+    if (!window.confirm('¿Borrar "' + filename + '" de tu almacenamiento privado?')) return;
+    try {
+        await apiRequest('/api/v1/files/' + encodeURIComponent(fileId), { method: 'DELETE' });
+        await loadFiles();
+    } catch (error) {
+        window.alert('No se pudo borrar el archivo: ' + error.message);
+    }
+}
+
+document.getElementById('fileUploadForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.querySelector('input[type="file"]');
+    const feedback = document.getElementById('fileUploadFeedback');
+    const submit = form.querySelector('button[type="submit"]');
+    if (!input?.files?.length) return;
+    submit.disabled = true;
+    if (feedback) feedback.textContent = 'Subiendo archivo de forma privada…';
+    try {
+        const body = new FormData(form);
+        await apiRequest('/api/v1/files', { method: 'POST', body });
+        form.reset();
+        if (feedback) feedback.textContent = 'Archivo guardado en tu espacio privado.';
+        await loadFiles();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo subir el archivo: ' + error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
+document.getElementById('refreshFiles')?.addEventListener('click', loadFiles);
+
 function renderAgentCards(container, items) {
     container.replaceChildren();
     if (!items?.length) {
@@ -554,7 +632,7 @@ restoreSession();
 async function apiRequest(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     const headers = { 'Accept': 'application/json', ...(options.headers || {}) };
-    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
         headers['X-CSRF-Token'] = csrfToken;
     }
@@ -580,7 +658,7 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', files: 'Archivos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'automations') loadAutomations();
@@ -588,6 +666,7 @@ function showWorkspaceView(view) {
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
     if (view === 'integrations') loadIntegrationWorkspace();
     if (view === 'agents') loadAgents();
+    if (view === 'files') loadFiles();
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
