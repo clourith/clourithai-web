@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
 
@@ -381,7 +381,11 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     request_id = request.headers.get("x-request-id", "not-provided")
     logger.info("chat request_id=%s session_id=%s model=%s", request_id, session_id, model)
 
-    db.add(Message(conversation_id=session_id, role="user", content=payload.message, model=model))
+    message_timestamp = datetime.now(timezone.utc)
+    db.add(Message(
+        conversation_id=session_id, role="user", content=payload.message,
+        model=model, created_at=message_timestamp,
+    ))
     await db.flush()
     messages = history + [{"role": "user", "content": payload.message}]
 
@@ -411,7 +415,10 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         await db.rollback()
         raise HTTPException(status_code=502, detail="The local model returned an empty response")
 
-    db.add(Message(conversation_id=session_id, role="assistant", content=reply, model=model))
+    db.add(Message(
+        conversation_id=session_id, role="assistant", content=reply,
+        model=model, created_at=message_timestamp + timedelta(microseconds=1),
+    ))
     await db.commit()
     return ChatResponse(reply=reply, sessionId=session_id, model=model)
 
