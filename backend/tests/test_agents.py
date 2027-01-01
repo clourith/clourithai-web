@@ -213,3 +213,34 @@ TOKEN = "abcdefghijklmnopqrstuvwxyz123456"
 
 def test_agent_static_source_scan_does_not_flag_basic_safe_python():
     assert scan_source_text("agent/main.py", "def add(a, b):\n    return a + b\n") == []
+
+
+
+def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    import app.auth as auth
+    import app.main as core
+
+    async def normal_user():
+        return SimpleNamespace(id="user-no-agent-admin", role="user")
+
+    core.app.dependency_overrides[auth.get_current_user] = normal_user
+    monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
+    try:
+        client = TestClient(core.app)
+        listed = client.get("/api/v1/agents/reviews")
+        created = client.post(
+            "/api/v1/agents/reviews",
+            json={
+                "repository": "example/agent",
+                "commit_sha": "a" * 40,
+                "decision": "approved_for_sandbox",
+                "license_id": "MIT",
+                "review_notes": "Should be admin only",
+            },
+        )
+        assert listed.status_code == 403
+        assert created.status_code == 403
+    finally:
+        core.app.dependency_overrides.clear()
