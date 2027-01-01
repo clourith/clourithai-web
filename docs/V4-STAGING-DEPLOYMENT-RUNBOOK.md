@@ -10,6 +10,20 @@
 - Usar un dominio de staging distinto y restringirlo mientras se valida.
 - No reutilizar claves de sesión, pepper, cifrado ni callback de producción.
 
+## 1.1 Integración de consulta con Coolify (solo lectura)
+
+La integración de ClourithAI con Coolify comienza en modo estrictamente **read-only**. No habilitar permisos de despliegue, escritura, eliminación ni acceso a valores sensibles.
+
+1. En la instancia de Coolify, habilitar el acceso a la API desde Settings → Advanced.
+2. Crear un API token para el equipo/proyecto de staging con permiso `read` y alcance limitado a las aplicaciones, servicios y despliegues necesarios. Usar una caducidad corta (por ejemplo, 30 días).
+3. Guardar el token exclusivamente como secreto de entorno `COOLIFY_API_TOKEN` del servicio `core` en el stack v4 de staging. No introducirlo en Git, tickets, logs ni conversaciones.
+4. Mantener `COOLIFY_BASE_URL=http://coolify:8080/api/v1`. El contenedor `core` debe estar conectado a la red Docker externa `coolify` y poder resolver el nombre interno `coolify`.
+5. Si Coolify tiene una lista de IP permitidas para la API, permitir únicamente el origen de red que corresponda al backend de staging.
+6. Con una sesión de administrador de ClourithAI, consultar `GET /api/v1/admin/coolify/status`. La respuesta debe indicar `connected=true`, `configured=true` y `mode=read-only`.
+7. Si el estado indica `api_token_not_configured`, comprobar que el secreto está asignado al servicio `core` y que el contenedor se ha recreado con la variable disponible. No mostrar el valor del token para diagnosticarlo.
+
+Los endpoints de consulta de aplicaciones, servicios y despliegues deben seguir filtrando campos sensibles. Las acciones de inicio, parada, reinicio, redespliegue o eliminación permanecen deshabilitadas; una propuesta registrada no equivale a una ejecución. Cualquier futura capacidad de escritura requiere una revisión de seguridad independiente y aprobación explícita del administrador.
+
 ## 2. Servicios
 
 ### Core API
