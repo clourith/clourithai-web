@@ -172,6 +172,12 @@ GitHub REST API do not share an atomic transaction; this mechanism prevents
 blind duplicate replays but does not claim distributed exactly-once execution.
 
 
+## 12. Integration Hub external response budgets
+
+- GitHub account and repository reads use streamed response handling with a 2,000,000-byte decompressed body ceiling before JSON parsing. Invalid or oversized responses fail closed with a gateway error; credentials are never included in the error detail.
+- The cap is an availability safeguard for the currently supported profile and paginated repository-list endpoints. It is not a general-purpose GitHub API proxy; endpoints and origins remain fixed in code, redirects are disabled, and repository writes retain their explicit confirmation and idempotency controls.
+- Regression coverage checks a valid response, an oversized declared body and malformed JSON. A live GitHub token test remains a staging task.
+
 ## 11. Agent Hub dependency inspection resource limits
 
 The Agent Hub security inventory is a read-only inspection feature. It never executes repository code, package lifecycle scripts, workflows or installers. The current v4-architecture implementation applies these explicit bounds:
