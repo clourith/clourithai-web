@@ -245,8 +245,12 @@
             <div class="panel-title"><h3>Instalar modelo Ollama</h3></div>
             <form class="stacked-form" id="pullModelForm">
               <label>Referencia oficial de Ollama<input name="name" required maxlength="200" placeholder="por ejemplo: qwen2.5:7b-instruct-q4_K_M"></label>
-              <button class="primary-action" type="submit">Iniciar descarga</button>
+              <label>Tamaño aproximado del archivo (GiB)<input name="estimated_size_gib" type="number" min="0.1" max="10240" step="0.1" required placeholder="Indica el tamaño estimado"></label>
+              <label>Longitud de contexto prevista<input name="context_length" type="number" min="512" max="2000000" step="512" value="4096" required></label>
+              <label>Cuantización (opcional)<input name="quantization" maxlength="40" placeholder="Q4_K_M, Q5_K_M…"></label>
+              <button class="primary-action" type="submit">Evaluar hardware e iniciar si es viable</button>
               <p class="form-feedback" id="pullModelFeedback"></p>
+              <p class="module-note">El tamaño y la cuantización son estimaciones introducidas por el administrador. Comprueba los datos oficiales: una estimación incorrecta puede alterar el resultado.</p>
             </form>
             <div class="panel-title spaced"><h3>Descargas</h3></div>
             <div id="modelJobs" class="module-list"><div class="empty-state">No hay descargas.</div></div>
