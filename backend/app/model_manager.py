@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.config import settings
+from app.hardware import classify_model, current_hardware
 from app.db import ModelPullJob, SessionLocal
 
 logger = logging.getLogger("clourithai.models")
@@ -251,10 +252,8 @@ async def run_pull(job_id: str, name: str) -> None:
         job_tasks.pop(job_id, None)
 
 
-@router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
-async def start_pull(payload: PullRequest) -> dict[str, Any]:
-    name = validate_model_ref(payload.name)
-    from app.hardware import classify_model, current_hardware
+
+def assess_model_pull(payload: PullRequest) -> dict[str, Any]:
     hardware = current_hardware()
     assessment = classify_model(
         payload.estimated_size_bytes,
@@ -279,6 +278,13 @@ async def start_pull(payload: PullRequest) -> dict[str, Any]:
             "requires_confirmation": True,
             "download_started": False,
         })
+    return assessment
+
+
+@router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
+async def start_pull(payload: PullRequest) -> dict[str, Any]:
+    name = validate_model_ref(payload.name)
+    assessment = assess_model_pull(payload)
     async with jobs_lock:
         async with SessionLocal() as db:
             result = await db.execute(
