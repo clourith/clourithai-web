@@ -83,3 +83,10 @@ Este ADR registra la decisión arquitectónica. No afirma que los controles ante
 18. El administrador no ve el secreto en claro de las claves personales; puede revocar permisos de proveedor y el acceso de la cuenta. Las credenciales globales administradas por el administrador, si se incorporan en el futuro, serán una clase separada y requerirán concesiones explícitas.
 19. Los trabajos de descarga y operaciones destructivas del catálogo son solo de administrador. Los usuarios normales pueden ver exclusivamente los modelos que tienen permitidos (o sus metadatos bloqueados, sin posibilidad de invocarlos).
 
+
+
+## Reverse proxy IP trust boundary
+
+- El backend no confía por defecto en `X-Real-IP`: utiliza la dirección del peer TCP inmediato.
+- Solo acepta `X-Real-IP` cuando ese peer pertenece a una red incluida explícitamente en `TRUSTED_PROXY_IPS` (lista de IP/CIDR separada por comas), y valida que el valor reenviado sea una IP válida.
+- En el VPS, configurar esta variable únicamente después de verificar la IP/red real del proxy Coolify/Traefik y asegurar que el Core no es accesible directamente desde Internet. No añadir rangos amplios por comodidad.
