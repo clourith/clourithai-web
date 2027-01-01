@@ -58,7 +58,7 @@ async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[li
     base_url = settings.ollama_base_url.rstrip("/")
     response = await client.post(
         f"{base_url}/api/embed",
-        json={"model": EMBEDDING_MODEL, "input": inputs},
+        json={"model": EMBEDDING_MODEL, "input": inputs, "keep_alive": "30s"},
     )
     if response.status_code == 404:
         # Compatibility with older Ollama releases that expose /api/embeddings.
@@ -66,7 +66,7 @@ async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[li
         for value in inputs:
             legacy = await client.post(
                 f"{base_url}/api/embeddings",
-                json={"model": EMBEDDING_MODEL, "prompt": value},
+                json={"model": EMBEDDING_MODEL, "prompt": value, "keep_alive": "30s"},
             )
             legacy.raise_for_status()
             vector = legacy.json().get("embedding")
