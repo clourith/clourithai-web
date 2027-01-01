@@ -743,7 +743,7 @@ async def scan_agent_locked_dependencies(
                     dependencies[(item["ecosystem"], item["name"], item["version"])] = item
         items = list(dependencies.values())[:200]
         osv_results: list[dict[str, Any]] = []
-        scan_status = "partial" if not lock_paths or len(dependencies) > 200 or lockfiles_skipped else "completed"
+        scan_status = "partial" if not lock_paths or not items or len(dependencies) > 200 or lockfiles_skipped else "completed"
         if items:
             queries = [{
                 "package": {"name": item["name"], "ecosystem": item["ecosystem"]},
