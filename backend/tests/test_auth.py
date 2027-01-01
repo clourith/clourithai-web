@@ -193,6 +193,18 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 friend_memory_id = friend_memory.json()["id"]
                 forbidden_admin = friend_client.get("/api/v1/admin/users")
                 assert forbidden_admin.status_code == 403
+                forbidden_user_creation = friend_client.post(
+                    "/api/v1/admin/users",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"username": "intruder", "password": "another-long-password-123"},
+                )
+                assert forbidden_user_creation.status_code == 403
+                forbidden_user_status = friend_client.patch(
+                    f"/api/v1/admin/users/{friend_id}/status",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"is_active": False},
+                )
+                assert forbidden_user_status.status_code == 403
                 forbidden_audit = friend_client.get("/api/v1/admin/audit-events")
                 assert forbidden_audit.status_code == 403
                 # A different account cannot read another user private memory.
