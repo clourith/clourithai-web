@@ -8,12 +8,12 @@ from uuid import uuid4
 import httpx
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, UniqueConstraint, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
-from app.db import FileTextChunk, User
+from app.db import Base, FileTextChunk, User
 
 from app.files import get_db, knowledge_router
 
@@ -21,6 +21,20 @@ from app.files import get_db, knowledge_router
 EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
 EMBED_BATCH_SIZE = 16
 MAX_REINDEX_CHUNKS = 2500
+
+# Register the table in SQLAlchemy metadata as well as in Alembic so local
+# development/test databases created with Base.metadata.create_all stay aligned.
+FileChunkEmbedding = Table(
+    "file_chunk_embeddings",
+    Base.metadata,
+    Column("id", String(36), primary_key=True),
+    Column("chunk_id", String(36), ForeignKey("file_text_chunks.id", ondelete="CASCADE"), nullable=False),
+    Column("owner_user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("embedding_model", String(120), nullable=False),
+    Column("embedding_json", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint("chunk_id", "embedding_model", name="uq_file_chunk_embedding_model"),
+)
 
 
 class KnowledgeQuery(BaseModel):
