@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user, validate_csrf
+from app.db import Project, ProjectEvent, SessionLocal, Task, User
+
+router = APIRouter(prefix="/api/v1", tags=["projects-and-tasks"])
+
+PROJECT_STATUSES = {"active", "paused", "completed", "archived"}
+TASK_STATUSES = {"backlog", "todo", "in_progress", "blocked", "done", "cancelled"}
+PRIORITIES = {"low", "normal", "high", "urgent"}
+
+
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
+
+def _write_guard(request: Request) -> None:
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        validate_csrf(request)
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=12000)
+    priority: str = "normal"
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=12000)
+    status: str | None = None
+    priority: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=12000)
+    status: str = "todo"
+    priority: str = "normal"
+    parent_task_id: UUID | None = None
+    due_at: datetime | None = None
+    start_at: datetime | None = None
+    position: int = Field(default=0, ge=0, le=1000000)
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=12000)
+    status: str | None = None
+    priority: str | None = None
+    parent_task_id: UUID | None = None
+    due_at: datetime | None = None
+    start_at: datetime | None = None
+    position: int | None = Field(default=None, ge=0, le=1000000)
+    model_config = ConfigDict(extra="forbid")
+
+
+def project_out(item: Project) -> dict:
+    return {"id": item.id, "name": item.name, "description": item.description,
+            "status": item.status, "priority": item.priority,
+            "created_at": item.created_at, "updated_at": item.updated_at,
+            "archived_at": item.archived_at}
+
+
+def task_out(item: Task) -> dict:
+    return {"id": item.id, "project_id": item.project_id, "parent_task_id": item.parent_task_id,
+            "title": item.title, "description": item.description, "status": item.status,
+            "priority": item.priority, "due_at": item.due_at, "start_at": item.start_at,
+            "position": item.position, "created_at": item.created_at,
+            "updated_at": item.updated_at, "completed_at": item.completed_at}
+
+
+async def owned_project(db: AsyncSession, project_id: str, user_id: str) -> Project:
+    item = (await db.execute(select(Project).where(
+        Project.id == project_id, Project.owner_user_id == user_id
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return item
+
+
+async def owned_task(db: AsyncSession, task_id: str, user_id: str) -> tuple[Task, Project]:
+    item = (await db.execute(select(Task).join(Project, Task.project_id == Project.id).where(
+        Task.id == task_id, Project.owner_user_id == user_id
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    project = await owned_project(db, item.project_id, user_id)
+    return item, project
+
+
+async def add_event(db: AsyncSession, project: Project, user: User, event_type: str, payload: dict) -> None:
+    db.add(ProjectEvent(project_id=project.id, actor_user_id=user.id,
+                        event_type=event_type,
+                        payload_redacted=json.dumps(payload, ensure_ascii=False)))
+
+
+@router.post("/projects", status_code=201)
+async def create_project(payload: ProjectCreate, request: Request,
+                         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    if payload.priority not in PRIORITIES:
+        raise HTTPException(status_code=422, detail="Invalid priority")
+    item = Project(owner_user_id=user.id, name=payload.name.strip(),
+                   description=payload.description, priority=payload.priority)
+    db.add(item)
+    await db.flush()
+    await add_event(db, item, user, "project.created", {"name": item.name})
+    await db.commit()
+    await db.refresh(item)
+    return project_out(item)
+
+
+@router.get("/projects")
+async def list_projects(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    items = (await db.execute(select(Project).where(
+        Project.owner_user_id == user.id
+    ).order_by(Project.updated_at.desc()))).scalars().all()
+    return {"projects": [project_out(item) for item in items]}
+
+
+@router.get("/projects/{project_id}")
+async def get_project(project_id: UUID, user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)):
+    item = await owned_project(db, str(project_id), user.id)
+    return project_out(item)
+
+
+@router.patch("/projects/{project_id}")
+async def update_project(project_id: UUID, payload: ProjectUpdate, request: Request,
+                         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    item = await owned_project(db, str(project_id), user.id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"] not in PROJECT_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid project status")
+    if "priority" in changes and changes["priority"] not in PRIORITIES:
+        raise HTTPException(status_code=422, detail="Invalid priority")
+    for key, value in changes.items():
+        setattr(item, key, value.strip() if key == "name" and value else value)
+    if item.status == "archived":
+        item.archived_at = datetime.now(timezone.utc)
+    elif "status" in changes:
+        item.archived_at = None
+    await add_event(db, item, user, "project.updated", {"fields": sorted(changes)})
+    await db.commit()
+    await db.refresh(item)
+    return project_out(item)
+
+
+@router.delete("/projects/{project_id}")
+async def archive_project(project_id: UUID, request: Request,
+                          user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    item = await owned_project(db, str(project_id), user.id)
+    item.status = "archived"
+    item.archived_at = datetime.now(timezone.utc)
+    await add_event(db, item, user, "project.archived", {})
+    await db.commit()
+    return {"archived": True, "id": item.id}
+
+
+@router.post("/projects/{project_id}/tasks", status_code=201)
+async def create_task(project_id: UUID, payload: TaskCreate, request: Request,
+                      user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    project = await owned_project(db, str(project_id), user.id)
+    if project.status == "archived":
+        raise HTTPException(status_code=409, detail="Cannot add tasks to an archived project")
+    if payload.status not in TASK_STATUSES or payload.priority not in PRIORITIES:
+        raise HTTPException(status_code=422, detail="Invalid task status or priority")
+    parent_id = str(payload.parent_task_id) if payload.parent_task_id else None
+    if parent_id:
+        parent = (await db.execute(select(Task).where(
+            Task.id == parent_id, Task.project_id == project.id
+        ))).scalar_one_or_none()
+        if parent is None:
+            raise HTTPException(status_code=422, detail="Parent task must belong to this project")
+    item = Task(project_id=project.id, parent_task_id=parent_id, title=payload.title.strip(),
+                description=payload.description, status=payload.status, priority=payload.priority,
+                due_at=payload.due_at, start_at=payload.start_at, position=payload.position)
+    db.add(item)
+    await db.flush()
+    await add_event(db, project, user, "task.created", {"task_id": item.id, "title": item.title})
+    await db.commit()
+    await db.refresh(item)
+    return task_out(item)
+
+
+@router.get("/projects/{project_id}/tasks")
+async def list_tasks(project_id: UUID, user: User = Depends(get_current_user),
+                     db: AsyncSession = Depends(get_db)):
+    project = await owned_project(db, str(project_id), user.id)
+    items = (await db.execute(select(Task).where(
+        Task.project_id == project.id
+    ).order_by(Task.position, Task.created_at))).scalars().all()
+    return {"tasks": [task_out(item) for item in items]}
+
+
+@router.get("/tasks/{task_id}")
+async def get_task(task_id: UUID, user: User = Depends(get_current_user),
+                   db: AsyncSession = Depends(get_db)):
+    item, _ = await owned_task(db, str(task_id), user.id)
+    return task_out(item)
+
+
+@router.patch("/tasks/{task_id}")
+async def update_task(task_id: UUID, payload: TaskUpdate, request: Request,
+                      user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    item, project = await owned_task(db, str(task_id), user.id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"] not in TASK_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid task status")
+    if "priority" in changes and changes["priority"] not in PRIORITIES:
+        raise HTTPException(status_code=422, detail="Invalid priority")
+    if "parent_task_id" in changes:
+        parent_id = str(changes["parent_task_id"]) if changes["parent_task_id"] else None
+        if parent_id == item.id:
+            raise HTTPException(status_code=422, detail="A task cannot be its own parent")
+        if parent_id:
+            parent = (await db.execute(select(Task).where(
+                Task.id == parent_id, Task.project_id == project.id
+            ))).scalar_one_or_none()
+            if parent is None:
+                raise HTTPException(status_code=422, detail="Parent task must belong to this project")
+        changes["parent_task_id"] = parent_id
+    for key, value in changes.items():
+        if key == "title" and value:
+            value = value.strip()
+        if key == "status" and value == "done":
+            item.completed_at = datetime.now(timezone.utc)
+        elif key == "status" and value != "done":
+            item.completed_at = None
+        setattr(item, key, value)
+    await add_event(db, project, user, "task.updated", {"task_id": item.id, "fields": sorted(changes)})
+    await db.commit()
+    await db.refresh(item)
+    return task_out(item)
+
+
+@router.delete("/tasks/{task_id}")
+async def archive_task(task_id: UUID, request: Request,
+                       user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    _write_guard(request)
+    item, project = await owned_task(db, str(task_id), user.id)
+    item.status = "cancelled"
+    await add_event(db, project, user, "task.cancelled", {"task_id": item.id})
+    await db.commit()
+    return {"cancelled": True, "id": item.id}
