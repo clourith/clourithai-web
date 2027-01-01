@@ -340,3 +340,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - El worker materializa ejecuciones en la cola duradera, vuelve a comprobar usuario activo, workflow y permisos antes del despacho, y pausa la programación si la autorización deja de existir.
 - Tras una interrupción larga, se crea una sola ejecución y se saltan intervalos perdidos para evitar ráfagas. Las programaciones pueden pausarse y reanudarse; cada cambio queda auditado.
 - La UI permite crear repeticiones, consultar próxima ejecución y pausar/reanudar. Las ejecuciones siguen pasando por callback firmado para confirmar el resultado real de n8n.
+
+- Code Studio añade también una plantilla inicial de videojuego 2D Godot 4 con proyecto, escena principal y script de movimiento del personaje. Se descarga como ZIP; no ejecuta el motor ni scripts.
