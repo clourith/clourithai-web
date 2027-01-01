@@ -172,6 +172,12 @@ GitHub REST API do not share an atomic transaction; this mechanism prevents
 blind duplicate replays but does not claim distributed exactly-once execution.
 
 
+## 15. Hugging Face catalogue response budget
+
+- Model discovery calls the fixed Hugging Face model-list endpoint with redirects disabled, streams at most 2,000,000 decompressed bytes, then limits JSON structure to 100 nesting levels and 50,000 nodes before normalizing at most the requested 50 cards.
+- Catalogue discovery is metadata-only and never implies Ollama compatibility or starts a model download. Oversized, malformed or over-complex responses fail closed as an unavailable catalogue.
+- Regression tests cover a valid card, excessive declared response size, malformed JSON and excessive nesting. Live Hugging Face availability remains a staging check.
+
 ## 14. Model Hub registry manifest budget
 
 - Ollama registry manifests used for model-size preflight are fetched with redirects disabled and streamed with a 1,000,000-byte decompressed response ceiling before JSON parsing. Decoded JSON is capped at 100 nesting levels and 50,000 nodes; the manifest envelope and `layers` collection must have the expected types. Malformed, over-complex or oversized manifests are treated as unavailable and cannot silently approve a download size.
