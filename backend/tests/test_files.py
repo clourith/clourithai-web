@@ -60,6 +60,18 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
         assert item["name"] == "secret.txt"
         file_id = item["id"]
 
+        monkeypatch.setattr(files.settings, "max_user_storage_bytes", 25)
+        quota = client.get("/api/v1/files/quota")
+        assert quota.status_code == 200
+        assert quota.json()["used_bytes"] == len(b"private file contents")
+        assert quota.json()["available_bytes"] == 4
+        over_quota = client.post(
+            "/api/v1/files",
+            files={"file": ("extra.txt", b"12345", "text/plain")},
+        )
+        assert over_quota.status_code == 413
+        monkeypatch.setattr(files.settings, "max_user_storage_bytes", 1024 * 1024)
+
         assert len(client.get("/api/v1/files").json()["files"]) == 1
         knowledge = client.get("/api/v1/knowledge/search", params={"q": "private"})
         assert knowledge.status_code == 200
