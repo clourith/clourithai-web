@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.agents import AgentReviewCreate, assess_agent_metadata, classify_agent_tree, extract_commit_tree_sha, normalize_repo
+from app.agents import (AgentReviewCreate, assess_agent_metadata, classify_agent_tree, extract_commit_tree_sha, make_cyclonedx_sbom, normalize_repo, parse_locked_dependencies)
 
 
 def test_agent_catalog_never_enables_unreviewed_installation():
@@ -152,3 +152,42 @@ def test_agent_supply_chain_rejects_mismatched_commit_or_invalid_tree():
             "sha": commit_sha,
             "commit": {"tree": {"sha": "not-a-sha"}},
         }, commit_sha)
+
+
+def test_agent_security_inventory_extracts_exact_versions_from_supported_lockfiles():
+    requirements = parse_locked_dependencies(
+        "requirements.txt",
+        "# ignored\\nfastapi==0.115.6\\nhttpx[http2]==0.28.1\\n-e git+https://example.test/repo.git\\n",
+    )
+    assert {item["name"]: item["version"] for item in requirements} == {
+        "fastapi": "0.115.6",
+        "httpx": "0.28.1",
+    }
+
+    npm = parse_locked_dependencies(
+        "package-lock.json",
+        '{"lockfileVersion":3,"packages":{"":{"name":"demo"},"node_modules/left-pad":{"version":"1.3.0"},"node_modules/@scope/tool":{"version":"2.1.0"}}}',
+    )
+    assert {(item["name"], item["version"]) for item in npm} == {
+        ("left-pad", "1.3.0"),
+        ("@scope/tool", "2.1.0"),
+    }
+
+    cargo = parse_locked_dependencies(
+        "Cargo.lock",
+        'version = 3\\n[[package]]\\nname = "serde"\\nversion = "1.0.200"\\n',
+    )
+    assert cargo == [{"ecosystem": "Cargo", "name": "serde", "version": "1.0.200"}]
+
+
+def test_agent_security_scan_builds_cyclonedx_without_execution():
+    dependencies = [
+        {"ecosystem": "PyPI", "name": "fastapi", "version": "0.115.6"},
+        {"ecosystem": "npm", "name": "left-pad", "version": "1.3.0"},
+    ]
+    sbom = make_cyclonedx_sbom("example/agent", "a" * 40, dependencies)
+    assert sbom["bomFormat"] == "CycloneDX"
+    assert sbom["specVersion"] == "1.5"
+    assert len(sbom["components"]) == 2
+    assert sbom["components"][0]["purl"] == "pkg:pypi/fastapi@0.115.6"
+    assert sbom["components"][1]["purl"] == "pkg:npm/left-pad@1.3.0"
