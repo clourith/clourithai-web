@@ -62,6 +62,8 @@ Configurar en el gestor de secretos de Coolify; nunca guardarlas en Git:
 - `AUTOMATION_TIMEOUT_SECONDS` y `AUTOMATION_WORKER_POLL_SECONDS`.
 - `FILE_STORAGE_PATH=/data/clourithai/files`.
 - `MAX_UPLOAD_BYTES` y `MAX_USER_STORAGE_BYTES`.
+- Core: `VOICE_WORKER_URL=http://voice-worker:8090`, `VOICE_WORKER_SECRET` (mínimo 32 caracteres aleatorios) y `VOICE_MAX_AUDIO_BYTES`.
+- Voice worker: el mismo `VOICE_WORKER_SECRET`, `VOICE_MODEL_SIZE=tiny`, `VOICE_DEVICE=cpu`, `VOICE_COMPUTE_TYPE=int8`, `VOICE_MODEL_DIR=/models` y `VOICE_CPU_THREADS`.
 
 El Core y el worker deben compartir los valores de DB y bridge. Los secretos no deben aparecer en logs ni variables del frontend.
 
