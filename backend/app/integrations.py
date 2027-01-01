@@ -562,9 +562,13 @@ async def disconnect_integration(connection_id: UUID, request: Request,
     row = (await db.execute(select(IntegrationConnection).where(
         IntegrationConnection.id == str(connection_id),
         IntegrationConnection.owner_user_id == user.id,
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Integration connection not found")
+    # Disconnect is idempotent: serialize concurrent requests and audit only
+    # the first transition to revoked.
+    if row.status == "revoked":
+        return
     row.status = "revoked"
     db.add(AuditEvent(
         actor_user_id=user.id,
