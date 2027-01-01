@@ -164,6 +164,13 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
                 )).scalars().all())
                 assert len(rows) == 2
                 assert {row.role for row in rows} == {"user", "assistant"}
+                planner_reply = (await db.execute(
+                    select(Message).where(
+                        Message.conversation_id == "00000000-0000-0000-0000-000000000126",
+                        Message.role == "assistant",
+                    )
+                )).scalar_one()
+                assert planner_reply.model == "advisor:7b"
 
         asyncio.run(verify_history())
     finally:
