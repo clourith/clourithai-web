@@ -239,12 +239,19 @@ def test_qwen4_requires_minimum_ollama_runtime(monkeypatch):
     class Response:
         def __init__(self, version):
             self.version = version
+            self.headers = {}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
 
         def raise_for_status(self):
             return None
 
-        def json(self):
-            return {"version": self.version}
+        async def aiter_bytes(self):
+            yield json.dumps({"version": self.version}).encode()
 
     class Client:
         version = "0.40.16"
@@ -258,7 +265,8 @@ def test_qwen4_requires_minimum_ollama_runtime(monkeypatch):
         async def __aexit__(self, *args):
             return False
 
-        async def get(self, url):
+        def stream(self, method, url):
+            assert method == "GET"
             assert url.endswith("/api/version")
             return Response(self.version)
 
