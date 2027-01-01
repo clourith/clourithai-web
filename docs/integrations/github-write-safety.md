@@ -1,41 +1,54 @@
-# GitHub write operations: confirmation and retry safety
+# GitHub write operations: confirmation, idempotency and reconciliation
 
 ClourithAI's GitHub branch creation, file commit and pull-request endpoints require
-an authenticated owner-scoped connection, a valid provider grant, CSRF validation
-and an explicit `confirm=true`. Each completed operation records a separate audit
-event containing resource identifiers and non-secret result metadata.
+an authenticated owner-scoped connection, a valid provider grant, CSRF validation,
+an explicit `confirm=true`, and an `Idempotency-Key` header. The key must contain
+16–128 safe characters and is scoped to the owner, connection and operation.
 
-## Ambiguous network outcomes
+## Durable operation ledger
 
-GitHub's REST write calls do not provide a ClourithAI idempotency ledger. A client
-disconnect or timeout after a write request has started cannot prove whether GitHub
-accepted the operation. The API therefore returns HTTP 409 with an operation-specific
-"outcome is unknown" message for transport failures after the write begins.
+Before calling GitHub, the backend commits an operation reservation containing
+the request SHA-256 fingerprint and `in_progress` status. The fingerprint covers
+the operation, connection and canonical payload (excluding the confirmation flag).
+A unique database constraint serializes concurrent use of the same key.
 
-**Do not automatically retry these responses.** First inspect the remote repository:
-- Branch creation: check whether the requested branch now exists and inspect its
-  target commit.
-- File commit: inspect the target file and branch commit history.
-- Pull request creation: inspect open and recently closed pull requests for the
-  same head/base/title.
+- Repeating the same key and payload after success returns the stored response
+  without making another GitHub request or writing another audit event.
+- Reusing a key with a different payload returns HTTP 409.
+- A duplicate while the first operation is in progress returns HTTP 409.
+- A transport failure after a write begins, or an ambiguous server failure,
+  changes the operation to `unknown`; repeating that key returns HTTP 409 and
+  never replays the external write.
+- The owner can inspect status through
+  `GET /api/v1/integrations/connections/{connection_id}/operations/{operation}/{idempotency_key}`.
+  The response contains only operation status, non-secret result metadata and
+  a bounded error detail.
 
-A definite GitHub conflict/rejection is distinct from an ambiguous transport failure.
-A successful HTTP response followed by a local database/audit commit failure can
-still leave the remote operation completed without a durable local audit event.
-Operators must reconcile the remote state before repeating an action in that case.
+The frontend generates a cryptographically random key per logical action and
+keeps it in session storage until a successful response is received. If the
+browser loses a successful response, repeating the same action in that tab
+reuses the key and retrieves the stored response. A changed payload gets a
+different key.
 
-## Current guarantees and remaining work
+## Credential revocation and failure windows
 
-- Confirmation, ownership, provider grant, credential revocation locking and
-  non-secret audit metadata are enforced in the backend.
-- Transport failures after a write begins are surfaced as HTTP 409 and explicitly
-  require reconciliation; no automatic retry is performed.
-- This is **not exactly-once delivery**. There is currently no durable operation
-  ledger or replayable response keyed by a client idempotency key.
-- Before enabling unattended agent-driven GitHub writes, add a persistent
-  idempotency/operation ledger with payload-hash conflict detection, a durable
-  in-progress/unknown state, reconciliation support and tests against PostgreSQL.
-  The external GitHub side effect and local audit record cannot be made atomic
-  merely by wrapping them in a database transaction.
+The backend commits the reservation, then reacquires the PostgreSQL
+credential→connection locks before calling GitHub. Credential revocation uses
+the same lock order. Thus an active write is serialized against revocation.
 
-Do not infer that a 409 outcome-unknown response means the remote write failed.
+The external GitHub write and local database commit cannot be atomic. If GitHub
+accepts a write and the process crashes before storing the response, the ledger
+remains `in_progress`. This state is deliberately non-replayable; inspect the
+remote repository and reconcile it manually. The ledger does not claim
+exactly-once execution across the remote service/database boundary.
+
+## Audit and rollout
+
+Completed operations write their audit event in the same local transaction as
+the stored successful response. Audit metadata excludes access tokens and file
+contents. Confirmations, ownership checks and provider grants remain mandatory.
+
+The migration must be applied before enabling these routes in a deployed
+environment. Validate the reservation uniqueness and concurrent duplicate
+requests against PostgreSQL, as SQLite does not provide equivalent row-lock
+semantics. No automatic retry is performed for unknown outcomes.
