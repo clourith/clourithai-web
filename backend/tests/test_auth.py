@@ -67,6 +67,13 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             )
             assert invalid_csrf.status_code == 403
 
+            # Chat is a state-changing, user-scoped request and also requires CSRF.
+            chat_no_csrf = client.post(
+                "/api/v1/chat",
+                json={"sessionId": "00000000-0000-0000-0000-000000000001", "message": "hola"},
+            )
+            assert chat_no_csrf.status_code == 403
+
             # Valid CSRF reaches the handler (and its validation).
             accepted = client.post(
                 "/api/v1/memories", headers={"X-CSRF-Token": csrf},
