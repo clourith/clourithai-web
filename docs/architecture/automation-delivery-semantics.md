@@ -67,7 +67,7 @@ for n8n workflows that explicitly report meaningful stages; the backend never in
 progress from elapsed time or webhook acceptance.
 
 - n8n sends `POST /api/v1/automation-progress/{run_id}` with JSON fields
-  `stage` (1–80 characters), optional integer `percent` (0–100), and a
+  `stage` (1–80 characters), optional integer `percent` (0–99; 100 is reserved for successful completion), and a
   strictly increasing integer `sequence` (starting at 1).
 - The request includes `X-ClourithAI-Timestamp` and
   `X-ClourithAI-Signature`. The signature is HMAC-SHA256 with the shared
