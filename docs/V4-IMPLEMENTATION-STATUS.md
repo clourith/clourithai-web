@@ -63,7 +63,8 @@
 - La ejecución `53085188244` pasó backend tests y migraciones tras reparar los fallos anteriores.
 - La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
-- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.\n- La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.
+- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.
+- La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.
 - Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
