@@ -34,6 +34,9 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
 
     calls = []
 
+    async def fake_installed():
+        return {"qwen2.5:3b", "reviewer:7b"}
+
     async def fake_ask(client, model, system, prompt, max_output_tokens):
         calls.append((model, prompt))
         if model == "qwen2.5:3b":
@@ -43,7 +46,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     core.app.dependency_overrides[collaboration.get_db] = override_db
     core.app.dependency_overrides[collaboration.get_current_user] = override_user
     monkeypatch.setattr(collaboration, "validate_csrf", lambda request: None)
-    monkeypatch.setattr(collaboration, "_installed_models", lambda: _async_value({"qwen2.5:3b", "reviewer:7b"}))
+    monkeypatch.setattr(collaboration, "_installed_models", fake_installed)
     monkeypatch.setattr(collaboration, "_ask_model", fake_ask)
 
     try:
@@ -66,9 +69,3 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
-
-
-def _async_value(value):
-    async def result():
-        return value
-    return result
