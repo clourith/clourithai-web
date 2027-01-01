@@ -175,20 +175,13 @@ def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatc
     from fastapi.testclient import TestClient
     import app.auth as auth
     import app.main as core
-    import app.model_manager as model_manager
-    from fastapi import HTTPException
-
-    async def require_admin_for_test():
-        user = SimpleNamespace(id="user-no-model-admin", role="user")
-        if user.role != "admin":
-            raise HTTPException(status_code=403, detail="Administrator permission required")
-        return user
 
     async def normal_user():
-        return SimpleNamespace(id="user-no-model-admin", role="user")
+        return SimpleNamespace(id="user-no-model-admin", role="user", is_active=True)
 
-    core.app.dependency_overrides[core.require_api_token] = normal_user
-    core.app.dependency_overrides[model_manager.require_admin] = require_admin_for_test
+    # Exercise the real require_admin dependency, replacing only the authenticated
+    # principal so this test fails if a model route drops its admin dependency.
+    core.app.dependency_overrides[auth.get_current_user] = normal_user
     monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
     try:
         client = TestClient(core.app)
