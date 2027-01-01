@@ -222,3 +222,14 @@ La web existente usa Nginx estático y `app.js` envía `{sessionId, message}` al
 - Estrategia de autenticación de usuarios y BFF antes de exponer la API al frontend.
 - Proveedores externos opcionales que se habilitarán explícitamente.
 - Capacidad de ejecución de laboratorio según límites reales del VPS.
+
+
+### Gestión exclusiva del catálogo y claves personales
+
+- Solo el administrador puede buscar, descargar, instalar, actualizar, eliminar o habilitar modelos globalmente. Estas operaciones se protegen en el backend, no solo en la interfaz.
+- Los usuarios normales solo pueden usar modelos ya instalados y autorizados explícitamente para su cuenta. El AI Router vuelve a comprobar el permiso justo antes de llamar al modelo.
+- Los permisos pueden aplicarse a capacidades, proveedores y modelos concretos. Los permisos de pago y cuotas externas se deniegan por defecto; una denegación específica prevalece sobre un permiso general.
+- Cada usuario puede guardar sus propias API Keys para proveedores autorizados. Se cifran en servidor con cifrado autenticado y clave maestra externa a la base de datos; no se devuelven en claro, no se registran en logs y no se comparten.
+- Una clave personal no permite saltarse las autorizaciones del administrador: se exige clave válida, permiso del proveedor/modelo y cuota/presupuesto aplicable.
+- El administrador puede revocar el permiso de un proveedor o modelo para una cuenta sin afectar a las demás. El detalle técnico y los tests obligatorios están en `docs/MULTIUSER-MODEL-CONTROL-AND-API-KEYS.md`.
+
