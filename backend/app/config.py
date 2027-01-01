@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     voice_worker_url: str = "http://voice-worker:8090"
     voice_worker_secret: str = ""
     voice_max_audio_bytes: int = 20971520
+    searxng_base_url: str = ""
+    web_research_timeout_seconds: float = 15.0
 
 
 settings = Settings()
