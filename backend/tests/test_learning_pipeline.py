@@ -116,6 +116,14 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
             assert len(quality.json()["duplicate_groups"]) == 1
             assert "duplicate_observations" in quality.json()["warnings"]
             assert quality.json()["automatic_fact_verification"] is False
+            duplicate_review = client.patch(
+                f"/api/v1/learning/observations/{duplicate.json()['id']}",
+                headers=headers,
+                json={"review_status": "rejected", "relevance_score": 1,
+                      "factuality_score": 1, "usefulness_score": 1,
+                      "review_notes": "Duplicado exacto de otra observación."},
+            )
+            assert duplicate_review.status_code == 200
 
             detail = client.get(f"/api/v1/learning/runs/{run_id}", headers=headers)
             assert detail.status_code == 200
