@@ -353,3 +353,8 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 ### Web Research
 
 Set `SEARXNG_BASE_URL` to the private base URL of a trusted SearXNG instance (for example `http://searxng:8080`). When unset, `/api/v1/research/search` returns HTTP 503. Search results are external untrusted data; this module does not claim source verification or full-page fact checking. `WEB_RESEARCH_TIMEOUT_SECONDS` controls the outbound request timeout.
+
+
+### Code Studio
+
+`GET /api/v1/files/scaffolds` lists the allowlisted starter templates. `POST /api/v1/files/scaffolds` creates a ZIP in the authenticated user's private file space, enforces their storage quota, and returns a private download URL. Generated code is not executed or deployed.
