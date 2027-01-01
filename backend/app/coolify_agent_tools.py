@@ -74,7 +74,16 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
         if not isinstance(arguments, dict) or arguments:
             raise HTTPException(status_code=422, detail="Coolify list tools do not accept arguments")
         items = await _coolify_get(_TOOL_RESOURCES[name])
-        return {"items": items, "count": len(items), "read_only": True}
+        # Keep tool output bounded so large Coolify accounts cannot flood the
+        # local model context. The admin UI can still retrieve the full list.
+        limit = 100
+        return {
+            "items": items[:limit],
+            "count": len(items),
+            "returned": min(len(items), limit),
+            "truncated": len(items) > limit,
+            "read_only": True,
+        }
 
     if name == "coolify_diagnose_application":
         if (
