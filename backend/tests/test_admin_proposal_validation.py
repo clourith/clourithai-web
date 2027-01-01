@@ -55,3 +55,15 @@ def test_blank_resource_identifier_is_rejected():
 def test_client_cannot_supply_risk_level_as_authoritative_value():
     proposal = AdminActionProposalCreate(**proposal_payload(risk_level="low"))
     assert not hasattr(proposal, "risk_level")
+
+
+
+def test_proposals_reject_all_additional_parameters_to_prevent_secret_storage():
+    for parameters in (
+        {"api_key": "secret-value"},
+        {"access_token": "secret-value"},
+        {"innocent_label": "secret-value"},
+        {"nested": {"client_secret": "secret-value"}},
+    ):
+        with pytest.raises(ValidationError):
+            AdminActionProposalCreate(**proposal_payload(parameters=parameters))

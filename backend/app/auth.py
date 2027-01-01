@@ -306,20 +306,12 @@ class AdminActionProposalCreate(BaseModel):
     @field_validator("parameters")
     @classmethod
     def validate_parameters(cls, value: dict) -> dict:
-        forbidden = {"password", "secret", "token", "api_key", "authorization", "credential"}
-        def walk(item):
-            if isinstance(item, dict):
-                for key, child in item.items():
-                    if str(key).casefold() in forbidden:
-                        raise ValueError("Sensitive credentials must not be stored in proposals")
-                    walk(child)
-            elif isinstance(item, list):
-                for child in item:
-                    walk(child)
-        walk(value)
-        encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-        if len(encoded.encode("utf-8")) > 8192:
-            raise ValueError("Proposal parameters exceed 8 KiB")
+        # The currently supported Coolify application actions need no extra
+        # parameters: resource_id carries the application UUID. Rejecting all
+        # non-empty payloads prevents credentials or arbitrary data being
+        # persisted under innocuous-looking keys.
+        if value:
+            raise ValueError("This proposal type does not accept additional parameters")
         return value
 
 
