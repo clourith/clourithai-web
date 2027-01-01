@@ -1,0 +1,85 @@
+# ClourithAI v4 — Runbook de despliegue en staging
+
+> Este procedimiento es para una instancia de staging aislada. No debe apuntarse a la base de datos, volúmenes ni dominios de producción.
+
+## 1. Separación de entornos
+
+- Crear un proyecto/stack independiente en Coolify para v4.
+- Usar una base de datos exclusiva de staging y un volumen de archivos exclusivo.
+- Mantener `main`, el frontend actual, el webhook v3 y los servicios productivos sin cambios.
+- Usar un dominio de staging distinto y restringirlo mientras se valida.
+- No reutilizar claves de sesión, pepper, cifrado ni callback de producción.
+
+## 2. Servicios
+
+### Core API
+
+- Construir desde la rama `v4-architecture`.
+- Mantener el contenedor sin privilegios y sin publicar directamente el puerto de base de datos.
+- Health check: `/healthz`.
+- Readiness: `/readyz` (requiere DB y Ollama accesibles).
+- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. Verificar el revision head antes de hacerlo.
+- Configurar el volumen persistente en `/data/clourithai/files`, con escritura para UID 10001 (`appuser`). El contenedor también necesita acceso a la carpeta de datos indicada para los modelos de embedding.
+- No montar el socket Docker ni el filesystem completo del host.
+
+### Automation Worker
+
+- Construir con `backend/Dockerfile.worker`.
+- Ejecutar el comando de worker definido en el Dockerfile.
+- No asignar dominio público ni puerto entrante.
+- Conectar únicamente a la misma DB de staging, al Core/API interno cuando sea necesario y al webhook interno de n8n.
+- Escalar inicialmente a una sola réplica. Para varias réplicas, utilizar PostgreSQL y verificar el bloqueo `SKIP LOCKED`.
+
+### n8n
+
+- Utilizar una instancia/workflows de staging.
+- Cada workflow autorizado debe validar la firma HMAC de la petición entrante y aplicar una clave de idempotencia antes de realizar efectos externos.
+- Al final del workflow, enviar el callback firmado de estado a Core.
+- No considerar la respuesta HTTP 2xx inicial como ejecución completada.
+
+## 3. Variables de entorno
+
+Configurar en el gestor de secretos de Coolify; nunca guardarlas en Git:
+
+- `ENVIRONMENT=production` para el comportamiento de autenticación de la instancia de staging.
+- `DATABASE_URL` con credenciales exclusivas de staging.
+- `OLLAMA_BASE_URL` apuntando al servicio Ollama interno.
+- `OLLAMA_MODEL` con un modelo realmente instalado.
+- `BOOTSTRAP_ADMIN_USERNAME` y `ADMIN_PASSWORD_HASH` para el primer administrador.
+- `AUTH_PEPPER` con un secreto aleatorio largo.
+- `CREDENTIALS_ENCRYPTION_KEY` con clave de cifrado compatible con la implementación actual.
+- `N8N_WEBHOOK_BASE_URL` y `AUTOMATION_WEBHOOK_SECRET` (mínimo 32 caracteres aleatorios).
+- `AUTOMATION_TIMEOUT_SECONDS` y `AUTOMATION_WORKER_POLL_SECONDS`.
+- `FILE_STORAGE_PATH=/data/clourithai/files`.
+- `MAX_UPLOAD_BYTES` y `MAX_USER_STORAGE_BYTES`.
+
+El Core y el worker deben compartir los valores de DB y bridge. Los secretos no deben aparecer en logs ni variables del frontend.
+
+## 4. Validaciones obligatorias
+
+1. Ejecutar migraciones y confirmar que Alembic queda en el head esperado.
+2. Verificar `/healthz` y `/readyz`.
+3. Crear el primer administrador y probar login/logout, CSRF y revocación de sesión.
+4. Crear dos usuarios de prueba y verificar aislamiento de conversaciones, memorias, archivos, proyectos, integraciones y notificaciones.
+5. Confirmar que usuarios normales no pueden gestionar modelos, instalar agentes ni acceder a endpoints de administración.
+6. Probar una descarga de modelo con preflight y confirmar que el modelo de respaldo está protegido.
+7. Subir, descargar y borrar archivos; redeplegar Core y comprobar que el volumen conserva los ficheros.
+8. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
+9. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
+10. Programar una ejecución futura, reiniciar el worker y confirmar que no se despacha antes de tiempo y se ejecuta al llegar la hora.
+11. Confirmar notificaciones privadas y el registro de auditoría administrativo.
+12. Ejecutar pruebas de backup y restauración en un entorno desechable.
+13. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
+
+## 5. Criterios para promover a producción
+
+No promover hasta que:
+- Todas las pruebas CI del commit exacto estén en verde.
+- El smoke test end-to-end en staging esté documentado.
+- Backup y restore estén probados.
+- Los volúmenes persistentes y permisos estén verificados.
+- Las credenciales y secretos estén fuera del repositorio.
+- Los límites del VPS hayan sido medidos bajo carga real.
+- Exista un plan de rollback de imagen, DB y archivos.
+
+La aprobación para desplegar en producción es una acción separada. Este runbook no ejecuta despliegues ni migraciones por sí mismo.
