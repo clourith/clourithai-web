@@ -308,6 +308,32 @@ async def run_pull(job_id: str, name: str) -> None:
 
 
 
+async def read_bounded_registry_manifest(response: httpx.Response, max_bytes: int = 1_000_000) -> dict[str, Any]:
+    """Stream a registry manifest before parsing its untrusted JSON body."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError:
+            raise ValueError("Invalid registry manifest size")
+        if declared < 0 or declared > max_bytes:
+            raise ValueError("Registry manifest exceeds size limit")
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("Registry manifest exceeds size limit")
+            chunks.append(chunk)
+        payload = json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("Invalid registry manifest JSON") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("layers", []), list):
+        raise ValueError("Invalid registry manifest structure")
+    return payload
+
+
 async def resolve_model_size(payload: PullRequest) -> tuple[int, str]:
     name = validate_model_ref(payload.name)
     # Ollama supports both library/model and namespace/model references.
@@ -334,9 +360,9 @@ async def resolve_model_size(payload: PullRequest) -> tuple[int, str]:
             }
             try:
                 async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
-                    response = await client.get(url, headers=headers)
-                if response.status_code == 200:
-                    manifest = response.json()
+                    async with client.stream("GET", url, headers=headers) as response:
+                        manifest = await read_bounded_registry_manifest(response) if response.status_code == 200 else None
+                if manifest is not None:
                     sizes = []
                     config = manifest.get("config") if isinstance(manifest, dict) else None
                     if isinstance(config, dict) and isinstance(config.get("size"), int):
