@@ -43,6 +43,10 @@ jobs:
         run: PYTHONPATH=. pytest -q tests/test_model_limits_postgres.py
         env:
           CL_POSTGRES_TEST_URL: postgresql+asyncpg://clourith:ci-postgres-password@127.0.0.1:5432/clourithai_ci
+      - name: Verify concurrent automation worker claims on PostgreSQL
+        run: PYTHONPATH=. pytest -q tests/test_automation_worker_postgres.py
+        env:
+          CL_POSTGRES_TEST_URL: postgresql+asyncpg://clourith:ci-postgres-password@127.0.0.1:5432/clourithai_ci
       - name: Validate private semantic knowledge and automation callback routes
         run: PYTHONPATH=. python -c "from app.main import app; paths = app.openapi()['paths']; assert '/api/v1/knowledge/reindex' in paths and '/api/v1/knowledge/retrieve' in paths and '/api/v1/automation-callback/{run_id}' in paths and '/api/v1/transcription' in paths and '/api/v1/transcription/status' in paths and '/api/v1/notifications' in paths and '/api/v1/admin/audit-events' in paths"
       - name: Validate database migrations
