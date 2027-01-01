@@ -351,9 +351,17 @@ async function loadFiles() {
     if (!container || !currentUser) return;
     addEmptyState(container, 'Cargando tus archivos…');
     try {
-        const data = await apiRequest('/api/v1/files');
+        const [data, quota] = await Promise.all([
+            apiRequest('/api/v1/files'),
+            apiRequest('/api/v1/files/quota')
+        ]);
         const files = data.files || [];
         if (count) count.textContent = String(files.length);
+        const usage = document.getElementById('fileStorageUsage');
+        if (usage) {
+            usage.textContent = 'Almacenamiento: ' + formatBytes(quota.used_bytes) + ' / ' +
+                formatBytes(quota.limit_bytes) + (quota.usage_percent == null ? '' : ' · ' + quota.usage_percent + '%');
+        }
         container.replaceChildren();
         if (!files.length) {
             addEmptyState(container, 'Todavía no has subido archivos.');
