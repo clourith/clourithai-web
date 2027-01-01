@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from app.automation import _dispatch_run
 from app.config import settings
-from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, TaskRun, User, UserNotification
+from app.db import AutomationAccessGrant, AutomationRun, AutomationSchedule, AutomationTemplate, SessionLocal, TaskRun, User, UserNotification
 
 logger = logging.getLogger("clourithai.automation-worker")
 
@@ -46,6 +46,73 @@ async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
         if recovered:
             await db.commit()
     return recovered
+
+
+async def process_due_schedule(session_factory=SessionLocal) -> bool:
+    """Materialize at most one due recurring schedule into a durable queued run."""
+    async with session_factory() as db:
+        now = datetime.now(timezone.utc)
+        schedule = (await db.execute(
+            select(AutomationSchedule)
+            .where(
+                AutomationSchedule.active.is_(True),
+                AutomationSchedule.next_run_at <= now,
+            )
+            .order_by(AutomationSchedule.next_run_at, AutomationSchedule.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )).scalar_one_or_none()
+        if schedule is None:
+            return False
+        due_at = schedule.next_run_at
+        if due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
+        owner = await db.get(User, schedule.owner_user_id)
+        template = await db.get(AutomationTemplate, schedule.template_id)
+        denial_code = None
+        if owner is None or not owner.is_active:
+            denial_code = "owner_disabled"
+        elif template is None or not template.enabled or template.requires_confirmation:
+            denial_code = "template_unavailable"
+        elif owner.role != "admin":
+            grant = (await db.execute(select(AutomationAccessGrant).where(
+                AutomationAccessGrant.user_id == owner.id,
+                AutomationAccessGrant.template_id == schedule.template_id,
+                AutomationAccessGrant.allowed.is_(True),
+            ))).scalar_one_or_none()
+            if grant is None:
+                denial_code = "permission_revoked"
+        if denial_code:
+            schedule.active = False
+            db.add(UserNotification(
+                user_id=schedule.owner_user_id,
+                event_type="automation_schedule_paused",
+                title="Programación de automatización pausada",
+                body="Se ha pausado porque la cuenta, el workflow o el permiso ya no está disponible.",
+                resource_id=schedule.id,
+            ))
+            await db.commit()
+            return True
+
+        # Create only one run after downtime; skip missed intervals instead of
+        # flooding the queue with a burst of old recurring executions.
+        elapsed = max(0.0, (now - due_at).total_seconds())
+        intervals_elapsed = int(elapsed // schedule.interval_seconds) + 1
+        schedule.last_run_at = now
+        schedule.next_run_at = due_at + __import__("datetime").timedelta(
+            seconds=schedule.interval_seconds * intervals_elapsed
+        )
+        run = AutomationRun(
+            template_id=schedule.template_id,
+            user_id=schedule.owner_user_id,
+            idempotency_key=f"schedule:{schedule.id}:{due_at.strftime('%Y%m%dT%H%M%SZ')}",
+            input_json=schedule.input_json,
+            status="queued",
+            scheduled_for=due_at,
+        )
+        db.add(run)
+        await db.commit()
+        return True
 
 
 async def process_one_run(session_factory=SessionLocal) -> bool:
@@ -160,8 +227,9 @@ async def run_worker(session_factory=SessionLocal) -> None:
     poll = max(0.25, min(float(settings.automation_worker_poll_seconds), 10.0))
     logger.info("Automation worker started (poll %.2fs)", poll)
     while True:
+        did_schedule = await process_due_schedule(session_factory)
         did_work = await process_one_run(session_factory)
-        if not did_work:
+        if not did_work and not did_schedule:
             await asyncio.sleep(poll)
 
 
