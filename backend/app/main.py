@@ -57,7 +57,12 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
-app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=32 * 1024 * 1024)
+app.add_middleware(
+    RequestBodyLimitMiddleware,
+    max_body_bytes=32 * 1024 * 1024,
+    # Private-file uploads may be configured up to 100 MiB, plus multipart framing.
+    route_limits={("POST", "/api/v1/files"): 105 * 1024 * 1024},
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.allowed_origins.split(",") if origin.strip()],
