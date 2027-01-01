@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.agents import assess_agent_metadata, normalize_repo
+from app.agents import AgentReviewCreate, assess_agent_metadata, normalize_repo
 
 
 def test_agent_catalog_never_enables_unreviewed_installation():
@@ -87,3 +87,22 @@ def test_agent_preliminary_review_blocks_archived_and_flags_missing_license():
     assert checks["license"] == "review_required"
     assert checks["maintenance"] == "stale"
     assert checks["release"] == "not_found"
+
+
+def test_agent_review_record_requires_an_immutable_commit_sha_and_known_decision():
+    import pytest
+    from pydantic import ValidationError
+
+    review = AgentReviewCreate(
+        repository="example/agent",
+        commit_sha="a" * 40,
+        decision="approved_for_sandbox",
+        license_id="MIT",
+        review_notes="Revisión documental inicial.",
+    )
+    assert review.commit_sha == "a" * 40
+    assert review.decision == "approved_for_sandbox"
+    with pytest.raises(ValidationError):
+        AgentReviewCreate(repository="example/agent", commit_sha="main")
+    with pytest.raises(ValidationError):
+        AgentReviewCreate(repository="example/agent", commit_sha="a" * 40, decision="install_now")
