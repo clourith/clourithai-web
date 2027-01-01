@@ -59,9 +59,9 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
             ))
             await db.flush()
             db.add(AutomationAccessGrant(user_id="user-a", template_id="template-1", allowed=False))
-            db.add(Project(id="project-a", owner_user_id="user-a", name="Proyecto A"))
+            db.add(Project(id="00000000-0000-0000-0000-0000000000a0", owner_user_id="user-a", name="Proyecto A"))
             await db.flush()
-            db.add(Task(id="task-a", project_id="project-a", title="Desplegar web"))
+            db.add(Task(id="00000000-0000-0000-0000-0000000000a1", project_id="00000000-0000-0000-0000-0000000000a0", title="Desplegar web"))
             await db.commit()
 
     asyncio.run(setup())
@@ -139,7 +139,7 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
 
         # Task execution is tied to the task owner's project and has its own private history.
         task_requested = client.post(
-            "/api/v1/tasks/task-a/runs",
+            "/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs",
             headers={"Idempotency-Key": "task-run-0001"},
             json={"workflow_key": "approved-workflow", "input": {"action": "test"}},
         )
@@ -147,7 +147,7 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert task_requested.json()["status"] == "pending_confirmation"
         task_run_id = task_requested.json()["task_run_id"]
         current["id"] = "user-b"
-        assert client.get("/api/v1/tasks/task-a/runs").status_code == 404
+        assert client.get("/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs").status_code == 404
         assert client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm").status_code == 404
         current["id"] = "user-a"
         task_confirmed = client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm")
