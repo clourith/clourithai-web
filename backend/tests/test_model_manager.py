@@ -269,3 +269,46 @@ def test_qwen4_model_references_are_supported_by_ollama_validator():
     assert validate_model_ref("huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M")
     assert validate_model_ref("Duggles/qwen4-35b-uncensored")
     assert validate_model_ref("eriktonon/qwen4-uncensored:35b-a3b")
+
+
+def test_namespaced_ollama_model_size_uses_namespace_manifest(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"config": {"size": 100}, "layers": [{"size": 200}, {"size": 300}]}
+
+    class FakeClient:
+        last_url = None
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers):
+            type(self).last_url = url
+            return FakeResponse()
+
+    monkeypatch.setattr(manager.httpx, "AsyncClient", FakeClient)
+    payload = manager.PullRequest(
+        name="huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M",
+        estimated_size_bytes=999999,
+    )
+    size, source = asyncio.run(manager.resolve_model_size(payload))
+    assert size == 600
+    assert source == "ollama_registry_manifest"
+    assert FakeClient.last_url == (
+        "https://registry.ollama.ai/v2/huihui_ai/Qwen4-abliterated/"
+        "manifests/35b-a3b-UD-Q4_K_M"
+    )
