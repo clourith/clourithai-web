@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -65,8 +66,29 @@ def _peppered_hash(value: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    # Core must be private; X-Real-IP is trusted only from its sole reverse proxy.
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+
+    # Never trust a client-supplied forwarding header unless the immediate peer
+    # is explicitly listed as a trusted reverse proxy.
+    for entry in settings.trusted_proxy_ips.split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            network = ipaddress.ip_network(candidate, strict=False)
+        except ValueError:
+            continue
+        if peer_ip in network:
+            forwarded = request.headers.get("x-real-ip", "").strip()
+            try:
+                return str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                return str(peer_ip)
+    return str(peer_ip)
 
 
 def _set_auth_cookies(response: Response, session_token: str, csrf_token: str, max_age: int) -> None:
