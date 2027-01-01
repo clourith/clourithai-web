@@ -99,10 +99,18 @@ async def _idempotent_run_response(
     task_id: str | None = None,
 ) -> dict:
     """Return a prior run only when the idempotency key describes the same request."""
+    existing_schedule = existing.scheduled_for
+    requested_schedule = scheduled_for
+    # SQLite may return timezone-aware columns as naive datetimes; normalize
+    # both sides to UTC so a legitimate retry compares equal across databases.
+    if existing_schedule is not None and existing_schedule.tzinfo is None:
+        existing_schedule = existing_schedule.replace(tzinfo=timezone.utc)
+    if requested_schedule is not None and requested_schedule.tzinfo is None:
+        requested_schedule = requested_schedule.replace(tzinfo=timezone.utc)
     matches = (
         existing.template_id == template_id
         and existing.input_json == input_json
-        and existing.scheduled_for == scheduled_for
+        and existing_schedule == requested_schedule
     )
     if task_id is None:
         matches = matches and existing.task_run_id is None
