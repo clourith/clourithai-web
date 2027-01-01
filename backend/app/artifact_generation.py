@@ -147,9 +147,24 @@ def _make_zip(entries: list[ArchiveEntry]) -> bytes:
             if path.is_absolute() or ".." in path.parts or len(path.parts) != 1:
                 raise HTTPException(status_code=422, detail="ZIP entries must be plain filenames without paths")
             filename = _safe_filename(raw)
-            if filename in seen:
-                raise HTTPException(status_code=422, detail="ZIP filenames must be unique")
-            seen.add(filename)
+            # Keep generated archives portable across Windows, macOS and Linux.
+            # Reject Windows alternate data streams/device names and names that
+            # collapse to the same path on case-insensitive filesystems.
+            if (
+                not filename
+                or filename.endswith((" ", "."))
+                or any(char in filename for char in '<>:"|?*')
+                or filename.casefold() in {
+                    "con", "prn", "aux", "nul",
+                    *(f"com{index}" for index in range(1, 10)),
+                    *(f"lpt{index}" for index in range(1, 10)),
+                }
+            ):
+                raise HTTPException(status_code=422, detail="ZIP filename is not portable across supported operating systems")
+            normalized = filename.casefold()
+            if normalized in seen:
+                raise HTTPException(status_code=422, detail="ZIP filenames must be unique across supported operating systems")
+            seen.add(normalized)
             archive.writestr(filename, entry.content.encode("utf-8"))
     return output.getvalue()
 
