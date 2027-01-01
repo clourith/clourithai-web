@@ -599,14 +599,14 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Las lecturas locales `/api/version`, `/api/tags` y `/api/show` se han pasado a streaming con límites descomprimidos de 64 KB, 2 MB y 1 MB, respectivamente.
 - Se valida la estructura JSON con máximo de 100 niveles y 50.000 nodos; el inventario se limita a 5.000 entradas. La comprobación de compatibilidad Qwen4 usa ahora la misma ruta acotada.
-- Las pruebas cubren metadatos válidos, tamaño declarado excesivo, JSON inválido y estructura demasiado profunda. CI pendiente.
+- Las pruebas cubren metadatos válidos, tamaño declarado excesivo, JSON inválido, estructura demasiado profunda y cuerpo transmitido excesivo. CI `53172744469` y `53172769744` completada con `success`; la suite Model Hub también quedó registrada en `53172228724` (`success`).
 
 
 ### Agent Hub — metadatos GitHub acotados
 
 - La revisión de repositorios y la lista curada ahora consumen metadatos de GitHub mediante streaming, con redirecciones desactivadas y un presupuesto de 1 MB por respuesta. Se aplican los límites JSON comunes antes de normalizar.
 - Las respuestas inválidas, excesivas o malformadas se presentan como metadatos no disponibles y no pueden habilitar instalación ni ejecución. Se amplió la prueba del lector para rechazar `Content-Length` negativo.
-- CI pendiente para estos cambios.
+- CI `53172744469` y `53172769744` completada con `success`, incluyendo la corrección del import de prueba que había provocado un fallo transitorio.
 
 
 ### Integration Hub — respuestas de escritura GitHub acotadas
