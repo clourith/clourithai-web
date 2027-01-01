@@ -384,3 +384,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 - Nuevo endpoint privado de actividad por proyecto, limitado a 100 eventos y ordenado por fecha. Solo el propietario del proyecto puede consultarlo.
 - La vista de proyecto muestra creación/edición/archivo de proyecto, cambios de tareas y operaciones de workspace, con detalles mínimos y sin guardar el contenido de los archivos.
+
+
+## Compatibilidad de modelos locales Qwen4 y variantes abliterated
+
+- El Model Hub acepta referencias Ollama con namespace y tag, por ejemplo `huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M`, `Duggles/qwen4-35b-uncensored` y `eriktonon/qwen4-uncensored:35b-a3b`; no existe una lista cerrada por familia.
+- El backend comprueba `GET /api/version` antes de descargar referencias Qwen4 y exige Ollama `0.40.21` o posterior. Si no puede verificarlo o la versión es anterior, detiene el proceso antes de iniciar la descarga. Otras familias no quedan sujetas a este requisito específico.
+- Las variantes GGUF alojadas en Hugging Face pueden requerir una referencia `hf.co/...`, compatibilidad del runtime y confirmación de tamaño por parte del administrador cuando el registro no publique un manifiesto Ollama verificable.
+- La compatibilidad del protocolo no implica que cualquier modelo quepa en cualquier servidor. El preflight de RAM, disco, contexto y CPU sigue siendo obligatorio.
+- El VPS actual, según el inventario conocido (aprox. 24 GB RAM, 8 vCPU y sin GPU NVIDIA), no tiene memoria suficiente para las variantes Qwen4 35B-A3B Q4_K_M de unos 36–40 GB; el sistema debe marcarlas como no recomendadas y no iniciar su descarga. La variante de menor cuantización tampoco debe considerarse viable sin medición real de memoria y prueba aislada.
+- La rama de desarrollo no actualiza automáticamente la instalación Ollama de producción. Antes de probar Qwen4 en staging, actualizar el runtime aislado a una versión compatible y comprobar inventario, inferencia, visión y llamadas a herramientas con un modelo pequeño de referencia.
