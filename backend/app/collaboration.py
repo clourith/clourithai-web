@@ -56,15 +56,15 @@ async def _allowed_models(user: User, db: AsyncSession) -> set[str] | None:
         ModelAccessGrant.resource_type == "model",
         ModelAccessGrant.allowed.is_(False),
     ))).scalars().all())
-    return {"*"} if all_local else exact | ({"!deny:" + item for item in denied})
+    return ({"*"} if all_local else exact) | {"!deny:" + item for item in denied}
 
 
 def _is_allowed(model: str, allowed: set[str] | None) -> bool:
     if allowed is None:
         return True
-    if "*" in allowed:
-        return not any(item == "!deny:" + model for item in allowed)
-    return model in allowed
+    if "!deny:" + model in allowed:
+        return False
+    return "*" in allowed or model in allowed
 
 
 async def _installed_models() -> set[str]:
