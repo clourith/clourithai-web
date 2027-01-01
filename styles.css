@@ -2522,3 +2522,34 @@ footer span {
 }
 .project-event-row b { font-size: .86rem; }
 .project-event-row small { color: var(--muted, #a4a8b5); font-size: .72rem; }
+
+
+.project-progress-panel {
+    margin: 14px 0 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--border, rgba(255,255,255,.12));
+    border-radius: 12px;
+    background: var(--surface-2, rgba(255,255,255,.03));
+}
+.project-progress-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.project-progress-summary b { font-size: .92rem; }
+.project-progress-summary span { color: var(--muted, #a4a8b5); font-size: .78rem; }
+.project-progress-track {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, .18);
+}
+#projectProgressFill {
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #5b8def, #8b5cf6);
+    transition: width .2s ease;
+}
