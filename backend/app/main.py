@@ -16,7 +16,7 @@ from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal, AuthSession
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal, AuthSession, User
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
@@ -155,8 +155,11 @@ async def require_api_token(
             AuthSession.expires_at > datetime.now(timezone.utc),
         )
     )).scalar_one_or_none()
-    if auth_session is None:
+    if auth_session is None or not auth_session.user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or invalid")
+    user = await db.get(User, auth_session.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is disabled")
 
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         csrf_cookie = request.cookies.get("clourithai_csrf", "")
@@ -207,16 +210,19 @@ async def list_models() -> dict[str, Any]:
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
-async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depends(get_db)) -> ChatResponse:
+async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depends(get_db),
+              current_user: User = Depends(require_api_token)) -> ChatResponse:
     session_id = str(payload.session_id) if payload.session_id else None
     if session_id is None:
         raise HTTPException(status_code=422, detail="sessionId or session_id is required")
 
     conversation = await db.get(Conversation, session_id)
     if conversation is None:
-        conversation = Conversation(id=session_id)
+        conversation = Conversation(id=session_id, user_id=current_user.id)
         db.add(conversation)
         await db.flush()
+    elif conversation.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Conversation not found")
 
     previous = (await db.execute(
         select(Message)
@@ -425,10 +431,11 @@ def validate_scope(scope: str, scope_id: str | None) -> None:
 
 @app.post("/api/v1/memories", response_model=MemoryResponse, status_code=201,
           dependencies=[Depends(require_api_token)])
-async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db)) -> Memory:
+async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(require_api_token)) -> Memory:
     validate_scope(payload.scope, payload.scope_id)
     now = datetime.now(timezone.utc) if payload.status == "verified" else None
-    memory = Memory(**payload.model_dump(), last_verified_at=now)
+    memory = Memory(**payload.model_dump(), user_id=current_user.id, scope="global", last_verified_at=now)
     db.add(memory)
     await db.commit()
     await db.refresh(memory)
@@ -446,8 +453,9 @@ async def search_memories(
     include_archived: bool = False,
     limit: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_api_token),
 ) -> list[Memory]:
-    stmt = select(Memory)
+    stmt = select(Memory).where(Memory.user_id == current_user.id)
     if q and q.strip():
         stmt = stmt.where(Memory.content.ilike(f"%{q.strip()}%"))
     if scope:
@@ -466,8 +474,11 @@ async def search_memories(
 
 @app.get("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
          dependencies=[Depends(require_api_token)])
-async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> Memory:
-    memory = await db.get(Memory, str(memory_id))
+async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
+                    current_user: User = Depends(require_api_token)) -> Memory:
+    memory = (await db.execute(select(Memory).where(
+        Memory.id == str(memory_id), Memory.user_id == current_user.id
+    ))).scalar_one_or_none()
     if memory is None:
         raise HTTPException(status_code=404, detail="Memory not found")
     return memory
@@ -476,8 +487,11 @@ async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> Mem
 @app.patch("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
            dependencies=[Depends(require_api_token)])
 async def update_memory(memory_id: UUID, payload: MemoryUpdate,
-                        db: AsyncSession = Depends(get_db)) -> Memory:
-    memory = await db.get(Memory, str(memory_id))
+                        db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(require_api_token)) -> Memory:
+    memory = (await db.execute(select(Memory).where(
+        Memory.id == str(memory_id), Memory.user_id == current_user.id
+    ))).scalar_one_or_none()
     if memory is None:
         raise HTTPException(status_code=404, detail="Memory not found")
     changes = payload.model_dump(exclude_unset=True)
@@ -493,8 +507,11 @@ async def update_memory(memory_id: UUID, payload: MemoryUpdate,
 
 @app.delete("/api/v1/memories/{memory_id}", status_code=204,
             dependencies=[Depends(require_api_token)])
-async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db)) -> None:
-    memory = await db.get(Memory, str(memory_id))
+async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(require_api_token)) -> None:
+    memory = (await db.execute(select(Memory).where(
+        Memory.id == str(memory_id), Memory.user_id == current_user.id
+    ))).scalar_one_or_none()
     if memory is None:
         raise HTTPException(status_code=404, detail="Memory not found")
     await db.delete(memory)
