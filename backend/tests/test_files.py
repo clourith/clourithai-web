@@ -147,3 +147,21 @@ def test_docx_text_is_extracted_for_private_knowledge_index():
     assert "documents private" in combined
     assert "Database" in combined
     assert "PostgreSQL" in combined
+
+
+def test_code_studio_scaffolds_are_allowlisted_and_escape_html_names():
+    import pytest
+    from fastapi import HTTPException
+
+    files_map = files._scaffold_files("static-web", '<script>alert(1)</script>', 'Sitio de prueba')
+    assert "index.html" in files_map
+    assert "<script>alert(1)</script>" not in files_map["index.html"]
+    assert "&lt;script&gt;" in files_map["index.html"]
+    assert "app.js" in files_map
+    api_files = files._scaffold_files("fastapi-api", "Mi API", "API de ejemplo")
+    assert "Dockerfile" in api_files
+    assert "app/main.py" in api_files
+    cli_files = files._scaffold_files("python-cli", "Mi CLI", "")
+    assert "src/main.py" in cli_files
+    with pytest.raises(HTTPException):
+        files._scaffold_files("unknown", "Proyecto", "")
