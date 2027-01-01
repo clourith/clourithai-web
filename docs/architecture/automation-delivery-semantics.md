@@ -59,3 +59,35 @@ retries are already available.
   authenticated integration test proving the targeted execution stopped.
 - Validate both behaviors against a disposable staging n8n instance before
   connecting them to production workflows.
+
+## Authenticated workflow progress events
+
+The progress channel is separate from the terminal completion callback. It is intended
+for n8n workflows that explicitly report meaningful stages; the backend never infers
+progress from elapsed time or webhook acceptance.
+
+- n8n sends `POST /api/v1/automation-progress/{run_id}` with JSON fields
+  `stage` (1–80 characters), optional integer `percent` (0–100), and a
+  strictly increasing integer `sequence` (starting at 1).
+- The request includes `X-ClourithAI-Timestamp` and
+  `X-ClourithAI-Signature`. The signature is HMAC-SHA256 with the shared
+  automation webhook secret over UTF-8 bytes of
+  `{timestamp}.{run_id}.{sha256(canonical_json)}`. Canonical JSON uses sorted
+  keys, compact separators, and UTF-8 without ASCII escaping. The timestamp window is
+  five minutes.
+- The backend verifies the HMAC before taking a row lock. It accepts events only while
+  the run is `running`. Sequence numbers must increase, and a supplied
+  percentage cannot move backwards. Replayed/out-of-order events return HTTP 409.
+- The run row stores only the latest stage, percentage and sequence. This avoids an
+  unbounded event log; the UI reads the persisted snapshot through the existing
+  owner-scoped run listing endpoint.
+- Stage strings are length/pattern validated and rendered as text, never HTML.
+  Progress events do not create user notifications. The signed terminal callback
+  remains authoritative; successful completion sets the displayed percentage to 100.
+- If a workflow does not emit progress events, the UI continues to show status and
+  elapsed time only. `percent` is optional, so stage-only workflows do not
+  pretend to know a percentage.
+
+The backend endpoint and persistence are implemented on the development branch.
+A real n8n workflow emitting signed events and an end-to-end staging test remain
+rollout gates; existing production workflows are not modified by this code change.
