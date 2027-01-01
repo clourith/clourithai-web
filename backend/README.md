@@ -384,3 +384,6 @@ The static HTML preview uses an opaque sandboxed iframe with a restrictive CSP. 
 ### Multi-agent planner mode
 
 The collaboration API supports a three-model planner flow: one model creates 2–4 bounded subtasks in JSON, a distinct local worker model solves them sequentially, and a third model integrates the results. All models must be installed and authorized for the current user. The flow does not execute tools or arbitrary code and treats plan/worker output as untrusted data. Sequential execution is intentional for CPU/RAM control; it is not a parallel agent swarm or a factual-verification guarantee.
+
+
+Agent Hub also offers a bounded heuristic static scan of source files at a verified pinned commit. It reports paths, line numbers and rule IDs for selected risky patterns without returning source snippets or executing code. This is not a full SAST product or security certification and cannot approve installation.
