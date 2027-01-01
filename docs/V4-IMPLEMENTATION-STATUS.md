@@ -567,3 +567,9 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Web Research: respuestas SearXNG por streaming con 2 MB descomprimidos y límites JSON de 100 niveles/100.000 nodos. Se conservan filtros de URL, normalización de texto y aviso de contenido externo no confiable.
 - Model Hub: manifiestos oficiales Ollama usados para estimar tamaño se leen por streaming con límite de 1 MB antes de parsear; un manifiesto no verificable no autoriza automáticamente la descarga y se mantiene la confirmación explícita de estimación.
 - CI: Web Research estructural y el flujo de streaming de SearXNG ya tienen ejecuciones satisfactorias. Las ejecuciones más recientes para los límites de cuerpo transmitido en GitHub/SearXNG, la estructura JSON GitHub y el manifiesto Ollama están en curso; no se consideran completadas hasta `success`.
+
+
+### Model Hub — estructura de manifiestos Ollama
+
+- Además del límite de 1 MB de respuesta descomprimida, los manifiestos OCI se limitan a 100 niveles y 50.000 nodos JSON antes de extraer tamaños de capas.
+- Se añadieron pruebas unitarias para el presupuesto de profundidad y de nodos. La ejecución inicial del cambio de streaming falló porque precedía al commit que adapta los clientes HTTP simulados; la adaptación está en CI por separado. La nueva protección estructural también requiere su ejecución CI.
