@@ -232,16 +232,16 @@ async def search_catalog(
 
 
 async def run_pull(job_id: str, name: str) -> None:
-    await persist_job(
-        job_id,
-        status="running",
-        phase="starting",
-        started_at=datetime.now(timezone.utc),
-        error=None,
-    )
     last_write = 0.0
     last_signature: tuple[Any, ...] | None = None
     try:
+        await persist_job(
+            job_id,
+            status="running",
+            phase="starting",
+            started_at=datetime.now(timezone.utc),
+            error=None,
+        )
         async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT) as client:
             async with client.stream(
                 "POST", ollama_url("/api/pull"), json={"name": name, "stream": True}
