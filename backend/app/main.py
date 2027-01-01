@@ -259,33 +259,37 @@ async def list_conversations(
     current_user: User = Depends(require_api_token),
 ):
     """Return only the authenticated user's recent conversations."""
-    conversations = (await db.execute(
-        select(Conversation)
+    first_user_content = (
+        select(Message.content)
+        .where(Message.conversation_id == Conversation.id, Message.role == "user")
+        .order_by(Message.created_at.asc(), Message.id.asc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    latest_content = (
+        select(Message.content)
+        .where(Message.conversation_id == Conversation.id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    rows = (await db.execute(
+        select(
+            Conversation.id,
+            Conversation.updated_at,
+            first_user_content.label("title"),
+            latest_content.label("preview"),
+        )
         .where(Conversation.user_id == current_user.id)
         .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
         .limit(limit)
-    )).scalars().all()
-    results = []
-    for conversation in conversations:
-        first_user = (await db.execute(
-            select(Message.content)
-            .where(Message.conversation_id == conversation.id, Message.role == "user")
-            .order_by(Message.created_at.asc(), Message.id.asc())
-            .limit(1)
-        )).scalar_one_or_none()
-        latest = (await db.execute(
-            select(Message)
-            .where(Message.conversation_id == conversation.id)
-            .order_by(Message.created_at.desc(), Message.id.desc())
-            .limit(1)
-        )).scalars().first()
-        results.append({
-            "id": conversation.id,
-            "title": (first_user or "Nueva conversación").strip()[:100],
-            "preview": (latest.content if latest else "")[:180],
-            "updated_at": conversation.updated_at.isoformat() if conversation.updated_at else None,
-        })
-    return {"conversations": results}
+    )).all()
+    return {"conversations": [{
+        "id": row.id,
+        "title": (row.title or "Nueva conversación").strip()[:100],
+        "preview": (row.preview or "")[:180],
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    } for row in rows]}
 
 
 @app.get("/api/v1/conversations/{conversation_id}/messages", dependencies=[Depends(require_api_token)])
