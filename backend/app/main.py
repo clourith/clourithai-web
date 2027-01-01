@@ -841,3 +841,5 @@ from app.automation import router as automation_router
 app.include_router(automation_router)
 from app.notifications import router as notifications_router
 app.include_router(notifications_router)
+from app.transcription import router as transcription_router
+app.include_router(transcription_router)
