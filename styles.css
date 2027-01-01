@@ -379,6 +379,7 @@ body::after {
 }
 
 .icon-button {
+  position: relative;
   border: 0;
   background: none;
   color: #b0bddb;
