@@ -1,0 +1,99 @@
+# ClourithAI v4 — aislamiento multiusuario y seguridad de datos
+
+Estado: diseño normativo para la implementación del backend.  
+Ámbito: rama `v4-architecture`. No modifica producción ni la rama `main`.
+
+## 1. Objetivo y regla principal
+
+Cada cuenta debe operar dentro de un espacio de datos propio. La interfaz nunca es una frontera de seguridad: toda autorización se valida en el backend para cada petición y cada objeto.
+
+**Denegar por defecto**: si no se puede demostrar que el usuario tiene acceso a un recurso, la operación se rechaza. No se debe confiar en identificadores enviados por el navegador, roles almacenados en el cliente, nombres de usuario, ni filtros de interfaz.
+
+## 2. Identidad, sesión y autorización
+
+- Identificar al usuario exclusivamente a partir de una sesión autenticada y validada por el servidor.
+- Cookies de sesión: `HttpOnly`, `Secure`, `SameSite=Lax` (o más restrictivo compatible), rotación tras login y cambio de privilegios, caducidad e invalidación en logout.
+- Proteger todas las operaciones mutables con CSRF cuando se use autenticación basada en cookies.
+- Aplicar control de acceso en cada endpoint y cada operación sobre objetos (lectura, escritura, descarga, exportación, borrado y ejecución).
+- Los roles iniciales son `admin` y `user`; los permisos efectivos se calculan en servidor. No aceptar un rol remitido por el cliente.
+- Las cuentas normales no pueden crear administradores, cambiar roles, gestionar el catálogo global de modelos ni concederse permisos.
+
+## 3. Propiedad y aislamiento de recursos
+
+Todos los recursos privados deben tener un propietario inequívoco (`owner_user_id`) y, cuando corresponda, un espacio de trabajo (`workspace_id`). La base de datos debe aplicar claves foráneas y restricciones de integridad.
+
+Recursos sujetos a aislamiento:
+- conversaciones, mensajes, memoria y contexto recuperado;
+- proyectos, tareas, ejecuciones, agentes y automatizaciones;
+- archivos, adjuntos, resultados, exportaciones y artefactos generados;
+- credenciales, configuraciones privadas, historial y notificaciones;
+- trabajos en cola, logs y resultados de herramientas.
+
+Reglas:
+1. Toda consulta privada debe quedar acotada al usuario autenticado o a un permiso explícito de administrador.
+2. En lecturas y mutaciones por ID, resolver el objeto dentro del ámbito autorizado; no hacer primero una búsqueda global por ID.
+3. Las descargas y URLs de archivos deben volver a comprobar permisos en el momento de servir el contenido. No usar rutas predecibles como autorización.
+4. Los trabajos en segundo plano deben conservar el propietario y el contexto de autorización; no confiar en el usuario incluido en el payload de una tarea.
+5. Los resultados de búsqueda, RAG, memoria y herramientas deben filtrar por ámbito antes de construir el contexto enviado al modelo.
+6. Las operaciones administrativas deben quedar auditadas y no deben exponer secretos.
+
+## 4. Modelos y proveedores
+
+- El administrador es el único que puede descubrir, descargar, instalar, actualizar o eliminar modelos.
+- El uso de cada modelo se autoriza por usuario y por modelo, con permisos revocables.
+- El acceso a proveedores de pago/API está desactivado por defecto para cuentas normales.
+- Las credenciales de proveedores se guardan cifradas en el servidor; nunca se devuelven al navegador ni se escriben en logs.
+- Antes de ejecutar una inferencia, validar permiso, proveedor, modelo, cuota y presupuesto. Registrar el consumo asociado al usuario.
+- La interfaz solo muestra modelos autorizados; esta ocultación es informativa, no sustituye la validación del backend.
+
+## 5. Aislamiento de herramientas e integraciones
+
+- Cada integración se ejecuta con el mínimo privilegio y un ámbito de usuario explícito.
+- No compartir credenciales personales entre usuarios salvo configuración administrativa deliberada y visible.
+- Las llamadas MCP, n8n, GitHub y otras herramientas deben comprobar permisos antes de ejecutarse y volver a comprobarlos al acceder al resultado.
+- Las automatizaciones no pueden elevar privilegios ni actuar como administrador por heredar el contexto de un proceso.
+- Aplicar allowlists de destinos, límites de tiempo/tamaño, protección SSRF y validación de entradas en conectores que acceden a URLs.
+
+## 6. Pruebas obligatorias de seguridad
+
+Crear usuarios de prueba A y B y un administrador. Para cada tipo de recurso, verificar:
+
+| Prueba | Resultado esperado |
+|---|---|
+| A lee un recurso de B por ID | 404 o 403, sin filtrar metadatos |
+| A modifica o elimina un recurso de B | Rechazado; recurso intacto |
+| A descarga un archivo de B | Rechazado |
+| A consulta memoria/RAG de B | Cero resultados de B |
+| A consulta tareas, logs o ejecuciones de B | Cero datos de B |
+| A cambia su rol o permisos enviando JSON manipulado | Rechazado |
+| A intenta administrar modelos o credenciales | Rechazado |
+| A inicia trabajo y B consulta su resultado | Rechazado |
+| Usuario revocado intenta usar un modelo | Rechazado inmediatamente |
+| Sesión cerrada o caducada reutilizada | 401; no se entrega información |
+
+También ejecutar pruebas positivas: cada usuario sí puede operar sobre sus propios recursos; el administrador puede realizar acciones administrativas autorizadas y cada acción queda auditada.
+
+## 7. Casos de carrera y consistencia
+
+- Comprobar autorización dentro de la misma transacción que realiza la mutación, o con una estrategia equivalente que evite TOCTOU.
+- Revocar sesiones y permisos de forma efectiva para nuevas peticiones y nuevas ejecuciones.
+- Los workers deben volver a validar permisos antes de ejecutar acciones sensibles, incluso si el trabajo se encoló antes de una revocación.
+- Las claves únicas y relaciones deben evitar colisiones entre tenants y referencias cruzadas.
+
+## 8. Observabilidad y privacidad
+
+- Registrar actor, acción, recurso, resultado y marca temporal; no registrar contraseñas, tokens, cookies, claves API ni contenido privado innecesario.
+- Los errores externos no deben revelar si un ID privado pertenece a otra cuenta.
+- Definir retención, borrado y exportación de datos por usuario, incluidos archivos derivados y trabajos pendientes.
+- Proteger los logs y métricas frente a consultas entre usuarios.
+
+## 9. Criterio de aceptación
+
+Este módulo solo se puede marcar como implementado cuando:
+1. existe backend con autorización por objeto en todos los endpoints privados;
+2. el almacenamiento y los workers mantienen el ámbito de usuario;
+3. las pruebas negativas y positivas anteriores pasan en CI;
+4. una revisión confirma que no hay rutas alternativas que omitan el control;
+5. la documentación de despliegue y migración está actualizada.
+
+**Importante:** este documento define el contrato de seguridad. No afirma que los controles estén ya implementados. El repositorio inspeccionado contiene actualmente el frontend estático y referencias a una API externa; la implementación del backend debe localizarse o incorporarse antes de declarar el aislamiento multiusuario como terminado.
