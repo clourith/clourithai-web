@@ -86,6 +86,21 @@ alembic revision --autogenerate -m "descripcion"
 
 Revisar el archivo generado y probar upgrade/downgrade antes de integrarlo. Si una base de desarrollo ya fue creada con `metadata.create_all`, no ejecutar la migración inicial sobre ella: comprobar primero que contiene exactamente el esquema inicial y marcarla una sola vez con `alembic stamp head`. En una base nueva se usa `alembic upgrade head`.
 
+## Learning Pipeline (primera fase)
+
+Esta fase registra y compara resultados de modelos/agentes sin ejecutar automáticamente instrucciones contenidas en sus respuestas:
+
+- `POST /api/v1/learning/runs`: abre una evaluación con objetivo, tipo de tarea y ámbito.
+- `GET /api/v1/learning/runs`: lista evaluaciones.
+- `GET /api/v1/learning/runs/{id}`: muestra el expediente y sus observaciones.
+- `POST /api/v1/learning/runs/{id}/observations`: añade la respuesta de un modelo, agente o fuente externa con referencia de procedencia.
+- `PATCH /api/v1/learning/observations/{id}`: registra revisión y puntuaciones humanas de relevancia, factualidad y utilidad (1–5).
+- `POST /api/v1/learning/runs/{id}/candidates`: crea un recuerdo en estado `candidate` solo a partir de observaciones revisadas y vinculadas al expediente.
+
+La API conserva el texto original de cada observación y metadatos de fuente. Las puntuaciones son una herramienta de revisión, no una prueba matemática de veracidad. No existe aún orquestación automática de consultas paralelas a múltiples modelos, verificación web automática, deduplicación semántica ni promoción automática a `verified`; son fases posteriores. El contenido de modelos se trata como dato no confiable.
+
+Migración añadida: `migrations/versions/0002_learning.py`.
+
 ## Seguridad y despliegue
 - En desarrollo local, `metadata.create_all` crea las tablas automáticamente. En staging/producción no se crean tablas al arrancar: ejecutar primero `alembic upgrade head` desde el directorio `backend`. La migración inicial está en `migrations/versions/0001_initial.py`.
 - El endpoint todavía no implementa autenticación de usuarios, autorización por propietario de sesión/memoria, rate limiting, streaming, exportación ni borrado de conversaciones.
