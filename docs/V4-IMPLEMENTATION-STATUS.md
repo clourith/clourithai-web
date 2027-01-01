@@ -17,7 +17,7 @@
 | Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
-| Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
+| Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |\n| Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
 | TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
@@ -31,7 +31,7 @@
 - Automation Center avanzado: cola duradera, workers, scheduling, notificaciones, reintentos con backoff, progreso en tiempo real y puente TaskRun. La primera integración síncrona con n8n ya existe, aún requiere configurar/verificar el receptor HMAC en n8n.
 - File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
 - Web Research y navegador aislado.
-- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints iniciales en backend; UI de credenciales/conexión y prueba con token real pendientes.
+- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
 - Code Studio completo, ejecución de proyectos en sandbox y conexión segura a repositorios.
