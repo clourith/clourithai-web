@@ -198,6 +198,8 @@ def test_collaboration_plan_parser_rejects_unbounded_or_invalid_plans():
         parse_collaboration_plan('{"tasks":["only one"]}')
     with pytest.raises(HTTPException):
         parse_collaboration_plan('{"tasks":["A", "B", "C", "D", "E"]}')
+    with pytest.raises(HTTPException):
+        parse_collaboration_plan('{"tasks":["Diseñar API", " diseñar   api "]}')
 
 
 def test_collaboration_rechecks_model_grant_between_model_calls(monkeypatch, tmp_path):
