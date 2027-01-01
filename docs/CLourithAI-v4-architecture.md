@@ -326,3 +326,8 @@ El companion local mantendrá una conexión autenticada con el backend y recibir
 5. Soporte para macOS/Linux y automatizaciones programadas después de pruebas de seguridad.
 
 El control del PC es una capacidad planificada; no está activo ni instalado en los equipos del usuario. Debe probarse primero en un equipo de laboratorio y no desplegarse como acceso remoto abierto.
+
+
+## 13. Project & Task Service
+
+La especificación detallada de propiedad, privacidad, entidades, API, integración con n8n, confirmaciones y pruebas de aceptación está en [docs/PROJECT-TASK-AUTOMATION-SPEC.md](PROJECT-TASK-AUTOMATION-SPEC.md). Cada proyecto y sus tareas pertenecen a una cuenta; la compartición queda desactivada hasta implementar permisos explícitos. Las ejecuciones externas usan la identidad y credenciales del usuario propietario, nunca las de otro usuario. Esta especificación no implica que el módulo esté implementado o desplegado.
