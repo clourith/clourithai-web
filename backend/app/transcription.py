@@ -18,6 +18,21 @@ ALLOWED_EXTENSIONS = {"webm", "wav", "mp3", "m4a", "ogg", "mp4"}
 LANGUAGE_RE = re.compile(r"^(auto|[a-z]{2,3})$")
 
 
+@router.get("/status")
+async def transcription_status(user: User = Depends(get_current_user)):
+    if len(settings.voice_worker_secret.strip()) < 32:
+        return {"available": False, "reason": "not_configured", "processing": "local_cpu"}
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
+            response = await client.get(settings.voice_worker_url.strip().rstrip("/") + "/healthz")
+        if response.status_code != 200:
+            return {"available": False, "reason": "worker_unavailable", "processing": "local_cpu"}
+        payload = response.json()
+        return {"available": True, "reason": None, "model": payload.get("model_size"), "processing": "local_cpu"}
+    except (httpx.HTTPError, ValueError):
+        return {"available": False, "reason": "worker_unavailable", "processing": "local_cpu"}
+
+
 @router.post("")
 async def transcribe_voice(
     request: Request,
