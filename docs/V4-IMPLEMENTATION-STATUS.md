@@ -290,3 +290,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Cada tarjeta muestra título, descripción, prioridad y fecha de vencimiento, y permite cambiar el estado mediante un selector conectado al endpoint privado de tareas.
 - Se conserva el aislamiento por propietario y la validación CSRF del backend. La interfaz se adapta a pantallas estrechas mediante desplazamiento horizontal de columnas.
 - Arrastrar y soltar, subtareas visuales, calendario y filtros avanzados siguen pendientes.
+
+- El formulario de creación de tareas permite establecer prioridad (baja, normal, alta o urgente) y fecha límite; el tablero muestra ambos datos. Las fechas se envían como timestamps con zona horaria.
