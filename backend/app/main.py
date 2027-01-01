@@ -723,3 +723,8 @@ async def create_learning_candidate(
 # Hardware Advisor: host telemetry and conservative model-fit estimates.
 from app.hardware import router as hardware_router
 app.include_router(hardware_router, dependencies=[Depends(require_api_token)])
+
+
+# Agent Hub: public GitHub discovery only; installation remains disabled pending review.
+from app.agents import router as agents_router
+app.include_router(agents_router, dependencies=[Depends(require_api_token)])
