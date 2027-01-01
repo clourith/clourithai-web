@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from html import escape as html_escape
 import re
 from io import BytesIO
 from zipfile import ZipFile
@@ -364,10 +365,11 @@ SCAFFOLD_TEMPLATES = {
 
 def _scaffold_files(template_id: str, project_name: str, description: str) -> dict[str, str]:
     title = project_name.strip()
+    html_title = html_escape(title, quote=True)
     safe_description = description.strip()
     if template_id == "static-web":
         return {
-            "index.html": "<!doctype html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>" + title + "</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <main><h1>" + title + "</h1><p id=\"description\"></p></main>\n  <script src=\"app.js\"></script>\n</body>\n</html>\n",
+            "index.html": "<!doctype html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>" + html_title + "</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <main><h1>" + html_title + "</h1><p id=\"description\"></p></main>\n  <script src=\"app.js\"></script>\n</body>\n</html>\n",
             "styles.css": "body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #101525; color: #f4f6ff; }\nmain { max-width: 48rem; padding: 2rem; }\n",
             "app.js": "document.getElementById('description').textContent = " + repr(safe_description) + ";\n",
             "README.md": "# " + title + "\n\n" + safe_description + "\n\nAbre index.html en un navegador o sirve esta carpeta con un servidor HTTP estático.\n",
