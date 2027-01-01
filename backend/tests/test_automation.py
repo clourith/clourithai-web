@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -132,8 +133,22 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert confirmed.status_code == 200
         assert confirmed.json()["status"] == "queued"
         assert asyncio.run(automation_worker.process_one_run(sessions)) is True
-        completed_runs = client.get("/api/v1/automations/runs").json()["runs"]
-        assert next(item for item in completed_runs if item["id"] == run_id)["status"] == "succeeded"
+        accepted_runs = client.get("/api/v1/automations/runs").json()["runs"]
+        assert next(item for item in accepted_runs if item["id"] == run_id)["status"] == "running"
+
+        # A signed callback marks the actual n8n workflow completion.
+        callback_payload = {"status": "succeeded", "summary": "Workflow completado", "error_code": None}
+        timestamp = str(int(time.time()))
+        raw = json.dumps(callback_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        digest = automation.hashlib.sha256(raw).hexdigest()
+        signed = f"{timestamp}.{run_id}.{digest}".encode("utf-8")
+        signature = automation.hmac.new(b"s" * 48, signed, automation.hashlib.sha256).hexdigest()
+        callback = client.post(
+            f"/api/v1/automation-callback/{run_id}", json=callback_payload,
+            headers={"X-ClourithAI-Timestamp": timestamp, "X-ClourithAI-Signature": signature},
+        )
+        assert callback.status_code == 200
+        assert callback.json()["status"] == "succeeded"
         assert FakeAsyncClient.calls == 1
 
         # Idempotency returns the existing run instead of dispatching it twice.
@@ -166,7 +181,7 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         task_history = client.get("/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs")
         assert task_history.status_code == 200
         assert task_history.json()["runs"][0]["id"] == task_run_id
-        assert task_history.json()["runs"][0]["status"] == "succeeded"
+        assert task_history.json()["runs"][0]["status"] == "running"
 
         # A workflow cannot be called using an arbitrary client-provided key.
         missing = client.post(
