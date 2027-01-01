@@ -74,3 +74,59 @@ def test_backup_archive_rejects_hardlink(tmp_path):
         assert "unsupported archive entry type" in str(exc)
     else:
         raise AssertionError("hardlink archive entry was accepted")
+
+
+def test_backup_archive_enforces_uncompressed_size_limit(tmp_path, monkeypatch):
+    path = tmp_path / "oversized.tar.gz"
+    entry = tarfile.TarInfo("large.bin")
+    entry.size = 4
+    _archive(path, entry)
+    monkeypatch.setattr(MODULE, "MAX_UNCOMPRESSED_BYTES", 3)
+    try:
+        MODULE.validate_archive(str(path))
+    except ValueError as exc:
+        assert "uncompressed size limit" in str(exc)
+    else:
+        raise AssertionError("oversized archive was accepted")
+
+
+def test_backup_archive_enforces_member_count_limit(tmp_path, monkeypatch):
+    path = tmp_path / "many.tar.gz"
+    with tarfile.open(path, "w:gz") as archive:
+        for name in ("one.txt", "two.txt"):
+            entry = tarfile.TarInfo(name)
+            entry.size = 1
+            archive.addfile(entry, io.BytesIO(b"x"))
+    monkeypatch.setattr(MODULE, "MAX_MEMBERS", 1)
+    try:
+        MODULE.validate_archive(str(path))
+    except ValueError as exc:
+        assert "too many entries" in str(exc)
+    else:
+        raise AssertionError("archive with too many entries was accepted")
+
+
+def test_backup_script_requires_writers_to_be_quiesced(tmp_path):
+    import os
+    import subprocess
+
+    script = Path(__file__).resolve().parents[2] / "ops" / "backup.sh"
+    env = os.environ.copy()
+    env.update({
+        "DB_CONTAINER": "not-used",
+        "DB_USER": "test",
+        "DB_NAME": "test",
+        "FILES_PATH": str(tmp_path),
+        "BACKUP_DIR": str(tmp_path / "backups"),
+    })
+    env.pop("BACKUP_QUIESCED", None)
+    result = subprocess.run(
+        ["bash", str(script)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "Stop all application/worker writers" in result.stderr
+    assert not (tmp_path / "backups").exists()
