@@ -92,3 +92,27 @@ def test_web_research_returns_service_unavailable_when_not_configured(monkeypatc
         assert response.status_code == 503
     finally:
         core.app.dependency_overrides.clear()
+
+
+
+def test_searxng_json_reader_enforces_response_budget():
+    import asyncio
+    import httpx
+
+    async def run_checks():
+        valid = httpx.Response(200, content=b'{"results":[]}')
+        assert await research.read_bounded_search_json(valid, max_bytes=100) == {"results": []}
+
+        oversized = httpx.Response(
+            200, headers={"content-length": "101"}, content=b"{}"
+        )
+        with pytest.raises(HTTPException) as error:
+            await research.read_bounded_search_json(oversized, max_bytes=100)
+        assert error.value.status_code == 502
+
+        malformed = httpx.Response(200, content=b"not-json")
+        with pytest.raises(HTTPException) as error:
+            await research.read_bounded_search_json(malformed, max_bytes=100)
+        assert error.value.status_code == 502
+
+    asyncio.run(run_checks())
