@@ -18,7 +18,7 @@
 - Mantener el contenedor sin privilegios y sin publicar directamente el puerto de base de datos.
 - Health check: `/healthz`.
 - Readiness: `/readyz` (requiere DB y Ollama accesibles).
-- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. El head de esta rama es `0020_model_execution_leases`; verificarlo con `alembic heads` en la imagen exacta que se vaya a probar.
+- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. El head esperado de esta rama es `0022_integration_operations`; verificarlo siempre con `alembic heads` en la imagen exacta que se vaya a probar.
 - Configurar el volumen persistente en `/data/clourithai/files`, con escritura para UID 10001 (`appuser`). El contenedor también necesita acceso a la carpeta de datos indicada para los modelos de embedding.
 - No montar el socket Docker ni el filesystem completo del host.
 
@@ -127,7 +127,7 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - Configurar `BACKUP_PATH`, `DB_CONTAINER`, `DB_USER`, `DB_NAME` y un `FILES_PATH` vacío.
 - Si la copia está cifrada, configurar `AGE_IDENTITY` con la clave privada age correspondiente.
 - Ejecutar explícitamente `bash ops/restore.sh --confirm`.
-- El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Restaurar en staging desechable antes de usarlo en producción.
+- El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Antes de extraer, valida el archivo tar con `ops/validate_archive.py` y rechaza rutas absolutas, traversal, enlaces simbólicos/duros y tipos especiales. Restaurar en staging desechable antes de usarlo en producción.
 - Ejecutar la restauración con permisos para cambiar propietario del volumen; por defecto deja los archivos con UID/GID 10001 (`appuser`). Se pueden ajustar con `FILES_UID` y `FILES_GID`.
 - La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
 
