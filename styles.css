@@ -2352,3 +2352,35 @@ footer span {
 @media (max-width: 560px) {
     .calendar-event { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* Web Research */
+#webResearchForm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(130px, .25fr) auto;
+    gap: 10px;
+}
+.research-result {
+    display: grid;
+    gap: 7px;
+    padding: 15px;
+    border: 1px solid var(--border, rgba(255,255,255,.1));
+    border-radius: 12px;
+    background: var(--panel, rgba(255,255,255,.025));
+}
+.research-result a {
+    color: var(--text, inherit);
+    font-weight: 650;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.research-result a:hover { text-decoration: underline; }
+.research-result p {
+    margin: 0;
+    color: var(--muted, #a4a8b5);
+    line-height: 1.55;
+}
+.research-result small { color: var(--muted, #a4a8b5); }
+@media (max-width: 700px) {
+    #webResearchForm { grid-template-columns: 1fr; }
+}
