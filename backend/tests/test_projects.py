@@ -164,6 +164,12 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
             "content": "overwrite", "expected_sha256": digest,
         })
         assert stale.status_code == 409
+        import zipfile
+        from io import BytesIO
+        exported = client.get(f"/api/v1/projects/{project_id}/workspace/export")
+        assert exported.status_code == 200
+        with zipfile.ZipFile(BytesIO(exported.content)) as archive:
+            assert archive.read("src/main.py").decode("utf-8") == "print('updated')"
 
         current["id"] = "workspace-b"
         assert client.get(f"/api/v1/projects/{project_id}/workspace/files").status_code == 404
