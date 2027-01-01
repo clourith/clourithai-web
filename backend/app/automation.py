@@ -240,7 +240,7 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
         else:
             row.status = "failed"
             row.error_code = "n8n_rejected_request"
-    except (httpx.TimeoutException, httpx.HTTPError) as exc:
+    except (httpx.TimeoutException, httpx.HTTPError):
         # Once the POST has been initiated, a timeout or transport failure cannot
         # prove that n8n did not receive it. Keep the run callback-eligible and
         # never turn an ambiguous delivery into a terminal failure here.
