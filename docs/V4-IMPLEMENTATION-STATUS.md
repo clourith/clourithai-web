@@ -329,3 +329,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Los ZIP se guardan en el almacenamiento privado del usuario, respetan la cuota individual y se descargan mediante el endpoint de archivos con control de propietario.
 - Las rutas dentro del ZIP son fijas y allowlisted; el nombre del proyecto se escapa en HTML. No se ejecutan scripts, no se instala dependencias y no se despliega código.
 - Es un generador de esqueletos iniciales, no todavía un IDE completo con edición de archivos, terminal o preview.
+
+- Se añade plantilla `ops/searxng/` con SearXNG y Redis sin puertos publicados, conectados a una red Docker privada compartida `clourithai-private`. El Core debe unirse a esa red y usar `SEARXNG_BASE_URL=http://searxng:8080`. La búsqueda usa Safe Search nivel 1.
