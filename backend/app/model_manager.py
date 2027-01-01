@@ -302,13 +302,25 @@ async def run_pull(job_id: str, name: str) -> None:
 
 async def resolve_model_size(payload: PullRequest) -> tuple[int, str]:
     name = validate_model_ref(payload.name)
-    # Official Ollama library tags expose a registry manifest with layer sizes.
-    # Hugging Face/custom references are not treated as compatible registry manifests.
-    if "/" not in name:
-        model, separator, tag = name.partition(":")
+    # Ollama supports both library/model and namespace/model references.
+    # Hugging Face references are handled separately because their manifests
+    # are not OCI-compatible Ollama registry manifests.
+    if not name.lower().startswith("hf.co/"):
+        model_path, separator, tag = name.partition(":")
         tag = tag if separator else "latest"
-        if re.fullmatch(r"[A-Za-z0-9._-]{1,100}", model) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", tag):
-            url = f"https://registry.ollama.ai/v2/library/{model}/manifests/{tag}"
+        parts = model_path.split("/")
+        if len(parts) == 1:
+            registry_path = f"library/{parts[0]}"
+        elif len(parts) == 2:
+            registry_path = f"{parts[0]}/{parts[1]}"
+        else:
+            registry_path = ""
+        if (
+            registry_path
+            and all(re.fullmatch(r"[A-Za-z0-9._-]{1,100}", part) for part in registry_path.split("/"))
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", tag)
+        ):
+            url = f"https://registry.ollama.ai/v2/{registry_path}/manifests/{tag}"
             headers = {
                 "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
             }
