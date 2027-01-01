@@ -249,17 +249,27 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
                     task_run.finished_at = row.finished_at
             await db.commit()
         except Exception:
-            logger.exception("Unexpected automation dispatch failure for run %s", row.id)
-            row.status = "failed"
-            row.error_code = "worker_error"
-            row.finished_at = datetime.now(timezone.utc)
-            _add_failure_notification(db, row)
+            logger.exception("Unexpected automation dispatch outcome for run %s", row.id)
+            # The worker cannot reliably know whether an unexpected exception
+            # happened before or after n8n accepted the webhook. Do not retry or
+            # publish a terminal failure that a late signed callback could contradict.
+            now = datetime.now(timezone.utc)
+            row.status = "running"
+            row.error_code = "n8n_delivery_uncertain"
+            row.response_summary = (
+                "El worker encontró un error inesperado durante el despacho; n8n "
+                "podría haber aceptado la ejecución. Esperando callback firmado o vencimiento."
+            )
+            row.started_at = row.started_at or now
+            row.finished_at = None
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
-                    task_run.status = "failed"
+                    task_run.status = "running"
                     task_run.error_code = row.error_code
-                    task_run.finished_at = row.finished_at
+                    task_run.summary = row.response_summary
+                    task_run.started_at = task_run.started_at or now
+                    task_run.finished_at = None
             await db.commit()
         return True
 
@@ -267,7 +277,7 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
 async def run_worker(session_factory=SessionLocal) -> None:
     recovered = await recover_interrupted_runs(session_factory)
     if recovered:
-        logger.warning("Marked %s interrupted automation runs as failed", recovered)
+        logger.warning("Recovered %s interrupted automation runs as uncertain; awaiting callback or timeout", recovered)
     poll = max(0.25, min(float(settings.automation_worker_poll_seconds), 10.0))
     logger.info("Automation worker started (poll %.2fs)", poll)
     while True:
