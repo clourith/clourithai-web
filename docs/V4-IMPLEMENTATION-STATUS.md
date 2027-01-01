@@ -402,3 +402,17 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - CI 53151294399 (commit cb934857): completado correctamente. Añade una prueba que bloquea la descarga de Qwen4 35B en un entorno de 24 GiB de RAM cuando la evaluación de hardware lo clasifica como no recomendable.
 - El backend acepta referencias con namespace para modelos Ollama y referencias hf.co/... compatibles con el formato de importación de Ollama. La búsqueda en Hugging Face es solo descubrimiento: no garantiza que un repositorio sea ejecutable ni que su licencia permita cualquier uso. Los repositorios HF sin manifiesto OCI requieren tamaño estimado confirmado por el administrador antes de iniciar la descarga.
 - La compatibilidad con Qwen4 y variantes abliterated queda cubierta por validación de referencia y preflight de runtime; no equivale a haber descargado o ejecutado cada variante. No se ha actualizado Ollama ni instalado ningún modelo en producción.
+
+## Qwen4 en el VPS actual — evaluación CPU/GGUF
+
+- Investigación actualizada a 2027-01-01: el único modelo Qwen4 de pesos abiertos confirmado en el catálogo oficial es Qwen4-35B-A3B; Qwen4-Max es cerrado/servido como API. No se ha encontrado una variante oficial pequeña 3B/7B que pueda descargarse localmente.
+- Se documenta una posible vía experimental para el VPS de 24 GB RAM y 8 vCPU sin GPU: llama.cpp con GGUF de baja cuantización y tabla n-gram en SSD mediante lazy loading/mmap. IQ2_S/IQ2_XS_S son el primer candidato de memoria; IQ3_XXS puede rozar el límite de RAM disponible; Q4 y el paquete Ollama estándar de ~37 GB quedan descartados para el hardware actual.
+- Documento de evaluación: `docs/QWEN4-CPU-24GB-PLAN.md`.
+- No se ha descargado ningún modelo ni cambiado el runtime de producción. La integración futura debe añadir llama.cpp como proveedor opcional, conservar Ollama y mantener los permisos de Model Manager.
+- Estado: hipótesis técnica documentada; pendiente prueba aislada de carga, medición de RAM, velocidad CPU, chat y tool-calling. No marcar como compatible hasta superar esas pruebas.
+
+## Automation Center — concurrencia PostgreSQL
+
+- Añadida prueba de integración con PostgreSQL 16 que lanza dos workers simultáneamente y verifica que reclaman dos ejecuciones diferentes, sin duplicados, y que ambas se despachan en paralelo.
+- CI 53151989463 y 53151997899 completadas correctamente, incluidas las pruebas generales, la prueba PostgreSQL de límites de modelos y la nueva prueba PostgreSQL de concurrencia de automatizaciones.
+- Esto valida el mecanismo de reclamación concurrente en PostgreSQL; no sustituye la prueba de n8n real en staging ni habilita todavía escalado de workers en producción.
