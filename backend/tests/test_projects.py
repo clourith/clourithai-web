@@ -202,6 +202,30 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         )
         assert malicious.status_code == 422
 
+        # Case-insensitive path collisions must be rejected before any file is stored.
+        collision_buffer = BytesIO()
+        with zipfile.ZipFile(collision_buffer, "w") as archive:
+            archive.writestr("src/Readme.md", "one")
+            archive.writestr("src/README.MD", "two")
+        collision = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("collision.zip", collision_buffer.getvalue(), "application/zip")},
+        )
+        assert collision.status_code == 422
+
+        # Symlink entries are rejected instead of being materialized as files.
+        symlink_buffer = BytesIO()
+        with zipfile.ZipFile(symlink_buffer, "w") as archive:
+            link = zipfile.ZipInfo("src/link.py")
+            link.create_system = 3
+            link.external_attr = (0o120777 << 16)
+            archive.writestr(link, "../outside.py")
+        symlink = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("symlink.zip", symlink_buffer.getvalue(), "application/zip")},
+        )
+        assert symlink.status_code == 422
+
         binary_buffer = BytesIO()
         with zipfile.ZipFile(binary_buffer, "w") as archive:
             archive.writestr("binary.dat", b"\x00\x01")
