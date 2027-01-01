@@ -451,6 +451,20 @@ def test_user_can_create_and_pause_only_eligible_recurring_automation(monkeypatc
         )
         assert paused.status_code == 200
         assert paused.json()["active"] is False
+
+        # The account can create up to the configured active-schedule cap,
+        # but cannot flood the worker queue with unlimited recurring jobs.
+        for index in range(automation.MAX_ACTIVE_SCHEDULES_PER_USER):
+            response = client.post(
+                "/api/v1/automations/safe-report/schedules",
+                json={"interval_seconds": 900, "confirm": True, "input": {"index": index}},
+            )
+            assert response.status_code == 201, response.text
+        over_limit = client.post(
+            "/api/v1/automations/safe-report/schedules",
+            json={"interval_seconds": 900, "confirm": True, "input": {"index": "overflow"}},
+        )
+        assert over_limit.status_code == 429
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
