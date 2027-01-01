@@ -149,6 +149,30 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
 
         current["id"] = "user-a"
+
+        # Provider access is checked again on every use of an existing
+        # connection, so revoking the grant must disable it immediately.
+        async def revoke_provider_grant(allowed):
+            async with sessions() as db:
+                grant = (await db.execute(select(ModelAccessGrant).where(
+                    ModelAccessGrant.user_id == "user-a",
+                    ModelAccessGrant.resource_type == "provider",
+                    ModelAccessGrant.resource_id == "github",
+                ))).scalar_one()
+                grant.allowed = allowed
+                await db.commit()
+
+        asyncio.run(revoke_provider_grant(False))
+        denied_after_provider_revoke = client.get(
+            f"/api/v1/integrations/{connection_id}/github/repos"
+        )
+        assert denied_after_provider_revoke.status_code == 403
+        asyncio.run(revoke_provider_grant(True))
+        allowed_after_provider_regrant = client.get(
+            f"/api/v1/integrations/{connection_id}/github/repos"
+        )
+        assert allowed_after_provider_regrant.status_code == 200
+
         revoked = client.delete(f"/api/v1/integrations/connections/{connection_id}")
         assert revoked.status_code == 204
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
