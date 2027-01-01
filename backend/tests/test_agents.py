@@ -288,4 +288,8 @@ def test_agent_github_tree_inventory_rejects_malformed_and_excessive_trees():
         validate_github_tree([{}] * (MAX_GITHUB_TREE_ENTRIES + 1))
     assert excessive.value.status_code == 422
 
-    assert validate_github_tree([{"path": "README.md"}, None]) == [{"path": "README.md"}]
+    with pytest.raises(HTTPException) as malformed_entry:
+        validate_github_tree([{"path": "README.md"}, None])
+    assert malformed_entry.value.status_code == 422
+
+    assert validate_github_tree([{"path": "README.md"}]) == [{"path": "README.md"}]
