@@ -99,6 +99,27 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert repos.json()["repositories"][0]["private"] is True
         assert repos.json()["write_enabled"] == "requires_token_permission_and_confirmation"
 
+        not_confirmed = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            json={"repository": "alice/private-project", "title": "Feature", "head": "feature",
+                  "base": "main", "confirm": False},
+        )
+        assert not_confirmed.status_code == 409
+
+        async def fake_create_pr(given_token, repository, payload):
+            assert given_token == token
+            assert repository == "alice/private-project"
+            return {"number": 7, "title": payload.title, "url": "https://github.com/alice/private-project/pull/7",
+                    "state": "open", "draft": False}
+        monkeypatch.setattr(integrations, "github_create_pull_request", fake_create_pr)
+        created_pr = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            json={"repository": "alice/private-project", "title": "Feature", "head": "feature",
+                  "base": "main", "confirm": True},
+        )
+        assert created_pr.status_code == 201
+        assert created_pr.json()["number"] == 7
+
         current["id"] = "user-b"
         assert client.get("/api/v1/integrations/connections").json()["connections"] == []
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
