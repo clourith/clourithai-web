@@ -288,6 +288,42 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
 
 
 
+
+def test_osv_batch_fetch_enforces_response_size_and_validates_json():
+    import asyncio
+    import httpx
+    from app.agents import fetch_bounded_osv_batch
+
+    async def run():
+        async def valid_handler(request):
+            return httpx.Response(200, json={"results": [{"vulns": []}]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(valid_handler)) as client:
+            status, payload = await fetch_bounded_osv_batch(client, [], max_response_bytes=100)
+            assert status == 200
+            assert payload == {"results": [{"vulns": []}]}
+
+        async def oversized_handler(request):
+            return httpx.Response(
+                200, content=b'{"results":[]}', headers={"content-length": "500"}
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(oversized_handler)) as client:
+            status, payload = await fetch_bounded_osv_batch(client, [], max_response_bytes=100)
+            assert status == 200
+            assert payload is None
+
+        async def invalid_handler(request):
+            return httpx.Response(200, content=b"not-json")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(invalid_handler)) as client:
+            status, payload = await fetch_bounded_osv_batch(client, [], max_response_bytes=100)
+            assert status == 200
+            assert payload is None
+
+    asyncio.run(run())
+
+
 def test_agent_github_content_decoder_rejects_malformed_and_oversized_base64():
     import base64
     from app.agents import decode_github_file_content
