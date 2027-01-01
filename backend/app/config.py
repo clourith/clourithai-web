@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     bootstrap_admin_username: str = "admin"
     admin_password_hash: str = ""
     auth_pepper: str = ""
+    credentials_encryption_key: str = ""
     auth_session_hours: int = 12
     ollama_base_url: str = "http://ollama-api:11434"
     ollama_model: str = "qwen2.5:3b"
