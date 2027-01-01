@@ -54,6 +54,14 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             csrf = logged_in.json()["csrf_token"]
             assert "clourithai_session" in client.cookies
             assert client.cookies.get("clourithai_session") is not None
+            # Session cookies are persistent cookies (not browser-session-only):
+            # the browser/WebView can retain them across app restarts until expiry.
+            set_cookie = logged_in.headers.get("set-cookie", "")
+            assert "Max-Age=43200" in set_cookie
+            assert "Path=/api/" in set_cookie
+            assert "HttpOnly" in set_cookie
+            assert "Secure" in set_cookie
+            assert "SameSite=strict" in set_cookie
 
             status_response = client.get("/api/v1/auth/session")
             assert status_response.json()["authenticated"] is True

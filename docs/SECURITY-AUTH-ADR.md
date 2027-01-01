@@ -90,3 +90,10 @@ Este ADR registra la decisión arquitectónica. No afirma que los controles ante
 - El backend no confía por defecto en `X-Real-IP`: utiliza la dirección del peer TCP inmediato.
 - Solo acepta `X-Real-IP` cuando ese peer pertenece a una red incluida explícitamente en `TRUSTED_PROXY_IPS` (lista de IP/CIDR separada por comas), y valida que el valor reenviado sea una IP válida.
 - En el VPS, configurar esta variable únicamente después de verificar la IP/red real del proxy Coolify/Traefik y asegurar que el Core no es accesible directamente desde Internet. No añadir rangos amplios por comodidad.
+
+
+## Android WebView session persistence
+
+The Android app uses the remote HTTPS ClourithAI origin in Capacitor. Authentication remains server-managed: the API issues an opaque, HttpOnly, Secure, SameSite=Strict cookie scoped to `/api/`, plus a CSRF cookie. Capacitor's Android WebView cookie store retains persistent cookies across ordinary app process exits/restarts; the app must not clear WebView cookies on launch or during backgrounding. The backend remains authoritative and rejects expired or revoked sessions.
+
+The current default session lifetime is 12 hours (`AUTH_SESSION_HOURS`, bounded by the backend to 72 hours). Therefore persistence across app restarts is supported, but it does not mean indefinite login: after expiry the user must authenticate again. Do not silently extend the global session lifetime to obtain convenience. A future "remember me" feature should be an explicit user choice backed by a separately reviewed refresh-token/session-rotation design. Logout must call the API logout endpoint and revoke the server-side session.

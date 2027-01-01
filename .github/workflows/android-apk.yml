@@ -6,7 +6,7 @@ on:
       app_url:
         description: "URL HTTPS de la interfaz ClourithAI"
         required: true
-        default: "https://clourithai.es"
+        default: "https://v4.clourithai.es"
   push:
     branches: [v4-architecture]
     paths:
@@ -41,7 +41,7 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
         env:
-          CLOURITHAI_APP_URL: ${{ github.event.inputs.app_url || vars.CLOURITHAI_APP_URL || 'https://clourithai.es' }}
+          CLOURITHAI_APP_URL: ${{ github.event.inputs.app_url || vars.CLOURITHAI_APP_URL || 'https://v4.clourithai.es' }}
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
