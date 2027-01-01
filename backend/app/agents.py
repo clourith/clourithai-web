@@ -51,6 +51,13 @@ def validate_github_tree(tree: Any) -> list[dict[str, Any]]:
     return tree
 
 
+def extract_github_tree_entries(payload: Any) -> list[dict[str, Any]]:
+    """Require a well-formed GitHub tree envelope before scanning entries."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("tree"), list):
+        raise HTTPException(status_code=422, detail="GitHub tree response is malformed")
+    return validate_github_tree(payload["tree"])
+
+
 def normalize_repo(item: dict[str, Any]) -> dict[str, Any]:
     license_info = item.get("license") or {}
     archived = bool(item.get("archived"))
@@ -828,9 +835,9 @@ async def scan_agent_locked_dependencies(
                 if tree_response.status_code != 200:
                     raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
                 tree_payload = await read_bounded_json_response(tree_response, 8_000_000)
-            if not isinstance(tree_payload, dict):
+            if tree_payload is None:
                 raise HTTPException(status_code=422, detail="GitHub tree response is malformed or exceeds the inspection byte limit")
-            tree = validate_github_tree(tree_payload.get("tree", []))
+            tree = extract_github_tree_entries(tree_payload)
             if tree_payload.get("truncated"):
                 raise HTTPException(status_code=422, detail="GitHub tree is truncated; security inventory would be incomplete")
             lockfile_candidates = []
@@ -956,9 +963,9 @@ async def scan_agent_source_code(
                 if tree_response.status_code != 200:
                     raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
                 tree_payload = await read_bounded_json_response(tree_response, 8_000_000)
-            if not isinstance(tree_payload, dict):
+            if tree_payload is None:
                 raise HTTPException(status_code=422, detail="GitHub tree response is malformed or exceeds the inspection byte limit")
-            tree = validate_github_tree(tree_payload.get("tree", []))
+            tree = extract_github_tree_entries(tree_payload)
             if tree_payload.get("truncated"):
                 raise HTTPException(status_code=422, detail="GitHub tree is truncated; static scan would be incomplete")
             candidates = []
