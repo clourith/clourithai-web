@@ -1132,6 +1132,10 @@ async function loadAutomations() {
             info.append(title, description);
             const actions = document.createElement('div');
             actions.className = 'card-actions';
+            const schedule = document.createElement('input');
+            schedule.type = 'datetime-local';
+            schedule.setAttribute('aria-label', 'Programar fecha y hora de ejecución');
+            schedule.title = 'Opcional: programar la ejecución';
             const run = document.createElement('button');
             run.className = 'small-action';
             run.type = 'button';
@@ -1143,9 +1147,10 @@ async function loadAutomations() {
                     const runPath = taskId
                         ? `/api/v1/tasks/${taskId}/runs`
                         : `/api/v1/automations/${encodeURIComponent(template.workflow_key)}/runs`;
+                    const scheduledFor = schedule.value ? new Date(schedule.value).toISOString() : null;
                     const runBody = taskId
-                        ? { workflow_key: template.workflow_key, input: {} }
-                        : { input: {} };
+                        ? { workflow_key: template.workflow_key, input: {}, ...(scheduledFor ? { scheduled_for: scheduledFor } : {}) }
+                        : { input: {}, ...(scheduledFor ? { scheduled_for: scheduledFor } : {}) };
                     const result = await apiRequest(runPath, {
                         method: 'POST',
                         headers: { 'Idempotency-Key': createSessionId() },
@@ -1155,7 +1160,7 @@ async function loadAutomations() {
                     loadAutomations();
                 } catch (error) { alert(error.message); run.disabled = false; }
             });
-            actions.appendChild(run);
+            actions.append(schedule, run);
             card.append(info, actions);
             templateList.appendChild(card);
         });
@@ -1169,7 +1174,7 @@ async function loadAutomations() {
             const title = document.createElement('b');
             title.textContent = run.status === 'pending_confirmation' ? 'Pendiente de confirmación' : 'Ejecución';
             const meta = document.createElement('small');
-            meta.textContent = run.created_at ? new Date(run.created_at).toLocaleString() : run.id;
+            meta.textContent = (run.scheduled_for ? 'Programada: ' + new Date(run.scheduled_for).toLocaleString() + ' · ' : '') + (run.created_at ? new Date(run.created_at).toLocaleString() : run.id);
             info.append(title, meta);
             const state = document.createElement('span');
             state.className = 'status-text';
