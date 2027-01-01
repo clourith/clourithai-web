@@ -50,6 +50,6 @@ def test_hardware_endpoints_require_admin():
     for route in router.routes:
         if route.path in protected:
             assert any(
-                getattr(dependency.call, "__name__", "") == "require_admin"
-                for dependency in route.dependant.dependencies
+                getattr(dependency.dependency, "__name__", "") == "require_admin"
+                for dependency in route.dependencies
             )
