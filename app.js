@@ -704,15 +704,72 @@ async function reviewAgentRepository(repository) {
     try {
         const report = await apiRequest('/api/v1/agents/catalog/review?repo=' + encodeURIComponent(repository));
         const checks = (report.checks || []).map(item => item.id + ': ' + item.status + ' — ' + item.detail).join('\\n');
+        const pin = report.pinned_commit_sha || 'No verificado';
         window.alert(
             'Revisión preliminar de ' + repository +
             '\\nEstado: ' + report.review_status +
+            '\\nCommit fijado: ' + pin +
             '\\nInstalación habilitada: no' +
             '\\n\\n' + checks +
             '\\n\\nNo es una auditoría de seguridad. Revisión manual obligatoria.'
         );
+        if (currentUser?.role !== 'admin' || !report.commit_pin_verified) return;
+        const decision = window.prompt(
+            'Guardar decisión para el commit ' + pin + ':\\n' +
+            'review_required = pendiente\\nblocked = bloqueado\\napproved_for_sandbox = apto para revisión en sandbox\\n\\nEscribe una de las tres opciones:',
+            'review_required'
+        );
+        if (!['review_required', 'blocked', 'approved_for_sandbox'].includes(decision)) return;
+        const notes = window.prompt('Notas de revisión (no incluyas secretos):', '') || '';
+        await apiRequest('/api/v1/agents/reviews', {
+            method: 'POST',
+            body: JSON.stringify({
+                repository,
+                commit_sha: pin,
+                decision,
+                license_id: report.license || 'NO_DECLARED_LICENSE',
+                review_notes: notes
+            })
+        });
+        await loadAgentReviews();
+        window.alert('Decisión guardada. La instalación y ejecución siguen desactivadas.');
     } catch (error) {
-        window.alert('No se pudo revisar el repositorio: ' + error.message);
+        window.alert('No se pudo completar la revisión: ' + error.message);
+    }
+}
+
+async function loadAgentReviews() {
+    const container = document.getElementById('agentReviewRegistry');
+    if (!container || currentUser?.role !== 'admin') return;
+    try {
+        const data = await apiRequest('/api/v1/agents/reviews?limit=100');
+        container.replaceChildren();
+        if (!data.reviews?.length) {
+            addEmptyState(container, 'Todavía no hay revisiones registradas.');
+            return;
+        }
+        data.reviews.forEach(review => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = review.repository;
+            const meta = document.createElement('small');
+            meta.textContent = review.decision + ' · ' + review.license_id + ' · ' + review.commit_sha.slice(0, 12);
+            const notes = document.createElement('small');
+            notes.textContent = review.review_notes || 'Sin notas';
+            info.append(title, meta, notes);
+            const link = document.createElement('a');
+            link.href = 'https://github.com/' + encodeURIComponent(review.repository).replace('%2F', '/') +
+                '/commit/' + encodeURIComponent(review.commit_sha);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Ver commit';
+            row.append(info, link);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudieron cargar las revisiones: ' + error.message);
     }
 }
 
@@ -764,6 +821,7 @@ async function loadAgents() {
     try {
         const data = await apiRequest('/api/v1/agents/catalog/shortlist');
         renderAgentCards(shortlist, data.results || []);
+        if (currentUser?.role === 'admin') await loadAgentReviews();
     } catch (error) {
         addEmptyState(shortlist, 'No se pudo cargar el catálogo: ' + error.message);
     }
