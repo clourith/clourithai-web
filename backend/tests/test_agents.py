@@ -219,6 +219,20 @@ def test_agent_static_source_scan_caps_finding_count():
     assert findings[-1]["line"] == 500
 
 
+def test_requirements_lock_parser_iterates_lines_lazily():
+    class NoSplitlines(str):
+        def splitlines(self, *args, **kwargs):
+            raise AssertionError("parser must not materialize splitlines")
+
+    from app.agents import parse_locked_dependencies
+
+    dependencies = parse_locked_dependencies(
+        "requirements.txt",
+        NoSplitlines("fastapi==0.115.6\\nhttpx==0.27.2"),
+    )
+    assert [item["name"] for item in dependencies] == ["fastapi", "httpx"]
+
+
 def test_agent_static_source_scan_iterates_lines_lazily():
     class NoSplitlines(str):
         def splitlines(self, *args, **kwargs):
