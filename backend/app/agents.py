@@ -863,14 +863,15 @@ async def scan_agent_locked_dependencies(
             lock_paths = lockfile_candidates[:8]
             dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
             for path in lock_paths:
-                content_response = await client.get(
+                async with client.stream(
+                    "GET",
                     f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
                     params={"ref": sha},
-                )
-                if content_response.status_code != 200:
-                    lockfiles_skipped += 1
-                    continue
-                content_payload = content_response.json()
+                ) as content_response:
+                    if content_response.status_code != 200:
+                        lockfiles_skipped += 1
+                        continue
+                    content_payload = await read_bounded_json_response(content_response, 1_500_000)
                 raw = decode_github_file_content(content_payload, 1_000_000)
                 if raw is None:
                     lockfiles_skipped += 1
@@ -997,13 +998,14 @@ async def scan_agent_source_code(
 
             async def fetch_source(path: str) -> bytes | None:
                 async with semaphore:
-                    content_response = await client.get(
+                    async with client.stream(
+                        "GET",
                         f"{GITHUB_API}/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
                         params={"ref": sha},
-                    )
-                if content_response.status_code != 200:
-                    return None
-                content_payload = content_response.json()
+                    ) as content_response:
+                        if content_response.status_code != 200:
+                            return None
+                        content_payload = await read_bounded_json_response(content_response, 400_000)
                 return decode_github_file_content(content_payload, 256_000)
 
             fetched = await asyncio.gather(
