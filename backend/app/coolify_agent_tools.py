@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from typing import Any
@@ -96,7 +97,17 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
-    {
+
+]
+
+_TOOL_RESOURCES = {
+    "coolify_list_applications": "applications",
+    "coolify_list_services": "services",
+    "coolify_list_deployments": "deployments",
+}
+
+
+COOLIFY_PROPOSAL_TOOL = {
         "type": "function",
         "function": {
             "name": "coolify_create_action_proposal",
@@ -124,20 +135,37 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
-]
-
-_TOOL_RESOURCES = {
-    "coolify_list_applications": "applications",
-    "coolify_list_services": "services",
-    "coolify_list_deployments": "deployments",
-}
 
 
-def tools_for_user(user: User) -> list[dict[str, Any]]:
-    """Expose infrastructure tools only to the authenticated administrator."""
+def explicit_proposal_request(message: str) -> bool:
+    """Require a direct, affirmative request to prepare a proposal and name an action."""
+    if not isinstance(message, str) or len(message) > 12000:
+        return False
+    normalized = " ".join(message.casefold().split())
+    if re.search(r"\\b(no|nunca|evita|cancel[a-z]*)\\b.{0,45}\\b(propuesta|proponer|preparar)\\b", normalized):
+        return False
+    asks_for_proposal = bool(re.search(
+        r"\\b(crea|crear|prepara|preparar|genera|generar|haz|hacer)\\b.{0,60}\\b(propuesta|propuestas)\\b",
+        normalized,
+    ) or re.search(
+        r"\\b(propuesta|propuestas)\\b.{0,50}\\b(para|de)\\b.{0,35}\\b(crear|preparar|reiniciar|reinicia|redesplegar|redespliega|detener|deten|iniciar|arrancar|eliminar|borrar)\\b",
+        normalized,
+    ))
+    names_action = bool(re.search(
+        r"\\b(reiniciar|reinicia|reinicio|redesplegar|redespliega|redespliegue|detener|deten|parar|iniciar|inicia|arrancar|arranca|eliminar|elimina|borrar|borra)\\b",
+        normalized,
+    ))
+    return asks_for_proposal and names_action
+
+
+def tools_for_user(user: User, allow_proposal_creation: bool = False) -> list[dict[str, Any]]:
+    """Expose read tools to admins; proposal creation needs an explicit request gate."""
     if user.role != "admin":
         return []
-    return copy.deepcopy(COOLIFY_READ_TOOLS)
+    available = copy.deepcopy(COOLIFY_READ_TOOLS)
+    if allow_proposal_creation:
+        available.append(copy.deepcopy(COOLIFY_PROPOSAL_TOOL))
+    return available
 
 
 async def execute_tool(name: str, arguments: Any, user: User, db: Any | None = None) -> dict[str, Any]:

@@ -9,7 +9,9 @@ from app import coolify_agent_tools
 
 def test_only_admin_receives_coolify_tools():
     assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="user")) == []
-    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 8
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 7
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"), True)) == 8
+    assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))[-1]["function"]["name"] != "coolify_create_action_proposal"
 
 
 def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
@@ -512,3 +514,25 @@ def test_chat_proposal_rejects_missing_application_and_invalid_arguments(monkeyp
         assert no_db.value.status_code == 503
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("message", [
+    "Crea una propuesta para reiniciar la aplicación de staging",
+    "Prepara una propuesta para redesplegar la aplicación",
+    "Genera propuesta para detener la aplicación staging",
+    "Quiero crear una propuesta para eliminar la aplicación antigua",
+])
+def test_explicit_proposal_request_gate_accepts_direct_affirmative_requests(message):
+    assert coolify_agent_tools.explicit_proposal_request(message) is True
+
+
+@pytest.mark.parametrize("message", [
+    "Consulta el estado de la aplicación y dime qué harías",
+    "¿Puedes reiniciar la aplicación?",
+    "No crees una propuesta para reiniciar nada",
+    "¿Qué propuesta recomendarías para solucionar el error?",
+    "Prepara un diagnóstico de la aplicación",
+    "",
+])
+def test_explicit_proposal_request_gate_rejects_non_proposal_or_negative_requests(message):
+    assert coolify_agent_tools.explicit_proposal_request(message) is False

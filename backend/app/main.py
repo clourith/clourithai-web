@@ -410,9 +410,14 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         # Infrastructure tools are available only in the administrator's chat.
         # The first release is strictly read-only; Coolify mutations are not
         # exposed to the model and will require a separate confirmation flow.
-        from app.coolify_agent_tools import execute_tool_calls, tools_for_user
+        from app.coolify_agent_tools import (
+            execute_tool_calls, explicit_proposal_request, tools_for_user,
+        )
 
-        available_tools = tools_for_user(current_user)
+        available_tools = tools_for_user(
+            current_user,
+            allow_proposal_creation=explicit_proposal_request(payload.message),
+        )
         chat_messages = list(messages)
         if available_tools:
             chat_messages.insert(0, {
