@@ -73,7 +73,8 @@ def test_web_research_search_requires_configured_engine_and_returns_normalized_r
         assert payload["result_count"] == 1
         assert payload["results"][0]["title"] == "Clourith docs"
         assert FakeClient.call[0] == "http://searxng:8080/search"
-        assert FakeClient.call[1]["format"] == "json"\n        assert FakeClient.call[1]["safesearch"] == 1
+        assert FakeClient.call[1]["format"] == "json"
+        assert FakeClient.call[1]["safesearch"] == 1
     finally:
         core.app.dependency_overrides.clear()
 
