@@ -172,6 +172,12 @@ GitHub REST API do not share an atomic transaction; this mechanism prevents
 blind duplicate replays but does not claim distributed exactly-once execution.
 
 
+## 13. Web Research response budgets
+
+- SearXNG search responses are consumed with streaming and a 2,000,000-byte decompressed limit before JSON parsing. Invalid/oversized declared lengths, oversized bodies, malformed JSON and non-object payloads fail closed; only normalized result fields are returned to the user.
+- The configured SearXNG endpoint remains server-managed, redirects are disabled, and returned URLs are filtered for unsafe schemes, credentials and local/private literal IP addresses. Search results remain untrusted external content and are never treated as instructions.
+- Tests cover streamed response normalization, valid JSON, oversized declared size and malformed JSON. Private SearXNG deployment and live staging tests remain outstanding.
+
 ## 12. Integration Hub external response budgets
 
 - GitHub account and repository reads use streamed response handling with a 2,000,000-byte decompressed body ceiling before JSON parsing. Invalid or oversized responses fail closed with a gateway error; credentials are never included in the error detail.
