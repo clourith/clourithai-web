@@ -104,6 +104,8 @@ async def get_db():
 
 
 async def _ensure_user_storage_quota(db: AsyncSession, user_id: str, incoming_bytes: int) -> dict:
+    # Serialize quota checks for the same account on databases supporting row locks.
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
     limit = settings.max_user_storage_bytes
     used = await db.scalar(
         select(func.coalesce(func.sum(UserFile.size_bytes), 0)).where(UserFile.owner_user_id == user_id)
