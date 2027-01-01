@@ -262,3 +262,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La auditoría registra repositorio, ruta, rama y SHA de commit, nunca el contenido completo ni el token.
 - La interfaz permite crear/actualizar un archivo de texto desde la tarjeta de repositorio, con confirmación antes de escribir.
 - Requiere que el token tenga permiso de escritura de contenidos. La CI debe validar la nueva ruta antes de considerar esta fase terminada; no se ha probado todavía contra un repositorio real de staging.
+
+
+## Agent Hub — evaluación preliminar de repositorios
+
+- Añadido endpoint de revisión preliminar limitado al administrador. Consulta metadatos públicos de repositorio, licencia declarada y última release de GitHub.
+- Clasifica repositorios archivados/deshabilitados como bloqueados y señala licencias no declaradas, falta de actividad reciente o ausencia de releases.
+- Devuelve una lista explícita de comprobaciones manuales para código, dependencias, SBOM, permisos, artefactos, secretos, sandbox y rollback.
+- La interfaz administrativa permite solicitar esta evaluación desde cada tarjeta de agente.
+- La evaluación es solo una clasificación de metadatos públicos; no escanea malware, no audita el código ni habilita instalación. installation_enabled permanece siempre en false.
+- La instalación aislada y el pipeline de escaneo/revisión siguen pendientes.
