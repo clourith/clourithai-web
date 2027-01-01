@@ -812,3 +812,8 @@ app.include_router(agents_router, dependencies=[Depends(require_api_token)])
 # Model Hub: local Ollama inventory, guarded pulls, progress and protected backup.
 from app.model_manager import router as model_hub_router
 app.include_router(model_hub_router, dependencies=[Depends(require_api_token)])
+
+
+# Private Projects & Tasks: all resource access is scoped to the authenticated owner.
+from app.projects import router as projects_router
+app.include_router(projects_router)
