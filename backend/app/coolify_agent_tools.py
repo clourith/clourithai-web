@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from fastapi import HTTPException
@@ -7,9 +8,8 @@ from fastapi import HTTPException
 from app.db import User
 from app.coolify import _coolify_get
 
-# Read-only tools are intentionally the only tools exposed in the first phase.
-# Coolify write operations must be implemented later through a separate,
-# confirmation-backed workflow rather than being added to this registry.
+# Read-only tools are intentionally the only tools exposed in this phase.
+# Coolify write operations require a separate, confirmation-backed workflow.
 COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -35,6 +35,21 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "coolify_diagnose_application",
+            "description": "Realiza un diagnóstico de solo lectura de una aplicación de Coolify usando su UUID exacto. Devuelve estado y despliegues relacionados; no accede a logs ni modifica recursos.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "application_uuid": {"type": "string", "minLength": 1, "maxLength": 128}
+                },
+                "required": ["application_uuid"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 _TOOL_RESOURCES = {
@@ -48,19 +63,58 @@ def tools_for_user(user: User) -> list[dict[str, Any]]:
     """Expose infrastructure tools only to the authenticated administrator."""
     if user.role != "admin":
         return []
-    # Return a fresh structure so callers cannot mutate the module registry.
-    import copy
     return copy.deepcopy(COOLIFY_READ_TOOLS)
 
 
 async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
-    """Execute one allowlisted, read-only Coolify query for an administrator."""
+    """Execute an allowlisted, read-only Coolify query for an administrator."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Administrator permission required")
-    if name not in _TOOL_RESOURCES:
-        raise HTTPException(status_code=400, detail="Coolify tool is not available")
-    if not isinstance(arguments, dict) or arguments:
-        raise HTTPException(status_code=422, detail="Coolify read tools do not accept arguments")
+    if name in _TOOL_RESOURCES:
+        if not isinstance(arguments, dict) or arguments:
+            raise HTTPException(status_code=422, detail="Coolify list tools do not accept arguments")
+        items = await _coolify_get(_TOOL_RESOURCES[name])
+        return {"items": items, "count": len(items), "read_only": True}
 
-    items = await _coolify_get(_TOOL_RESOURCES[name])
-    return {"items": items, "count": len(items), "read_only": True}
+    if name == "coolify_diagnose_application":
+        if (
+            not isinstance(arguments, dict)
+            or set(arguments) != {"application_uuid"}
+            or not isinstance(arguments["application_uuid"], str)
+            or not arguments["application_uuid"].strip()
+            or len(arguments["application_uuid"]) > 128
+        ):
+            raise HTTPException(status_code=422, detail="A valid application_uuid is required")
+        app_uuid = arguments["application_uuid"].strip()
+        applications, deployments = await _coolify_get("applications"), await _coolify_get("deployments")
+        matches = [item for item in applications if item.get("uuid") == app_uuid]
+        if not matches:
+            raise HTTPException(status_code=404, detail="Application was not found in the connected Coolify account")
+        app = matches[0]
+        related = [
+            item for item in deployments
+            if item.get("application_uuid") == app_uuid
+        ]
+        related.sort(key=lambda item: str(item.get("created_at") or item.get("updated_at") or ""), reverse=True)
+        return {
+            "read_only": True,
+            "application": {
+                key: app.get(key) for key in (
+                    "uuid", "name", "application_status", "status", "fqdn",
+                    "git_branch", "git_repository", "updated_at",
+                ) if app.get(key) is not None
+            },
+            "deployment_count": len(related),
+            "recent_deployments": [
+                {
+                    key: item.get(key) for key in (
+                        "deployment_uuid", "status", "created_at", "started_at",
+                        "finished_at", "commit", "commit_message",
+                    ) if item.get(key) is not None
+                }
+                for item in related[:5]
+            ],
+            "diagnostic_scope": "metadata_and_deployment_history_only",
+        }
+
+    raise HTTPException(status_code=400, detail="Coolify tool is not available")
