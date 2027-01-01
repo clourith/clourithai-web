@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.automation as automation
+import app.main as core
+from app.db import AutomationRun, AutomationTemplate, Base, User
+
+
+class FakeResponse:
+    status_code = 202
+
+
+class FakeAsyncClient:
+    def __init__(self, *args, **kwargs):
+        self.timeout = kwargs.get("timeout")
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def post(self, url, content, headers):
+        assert url == "https://n8n.example.test/webhook/approved-workflow"
+        assert headers["X-ClourithAI-Signature"]
+        assert headers["X-ClourithAI-Run-ID"]
+        body = json.loads(content)
+        assert body["workflow_key"] == "approved-workflow"
+        return FakeResponse()
+
+
+def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'automation.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                User(id="user-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="user-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+            ])
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-1", workflow_key="approved-workflow",
+                name="Workflow aprobado", description="Prueba",
+                webhook_path="webhook/approved-workflow", enabled=True,
+                requires_confirmation=True, created_by_user_id="user-a",
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    current = {"id": "user-a", "role": "user"}
+
+    async def override_user():
+        return SimpleNamespace(id=current["id"], role=current["role"])
+
+    core.app.dependency_overrides[automation.get_db] = override_db
+    core.app.dependency_overrides[automation.get_current_user] = override_user
+    monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(automation.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(automation.settings, "n8n_webhook_base_url", "https://n8n.example.test")
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", "s" * 48)
+    monkeypatch.setattr(automation.settings, "automation_timeout_seconds", 10.0)
+
+    try:
+        client = TestClient(core.app)
+        templates = client.get("/api/v1/automations/templates")
+        assert templates.status_code == 200
+        assert len(templates.json()["templates"]) == 1
+        assert "webhook_path" not in templates.json()["templates"][0]
+
+        requested = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "request-0001"},
+            json={"input": {"project": "demo"}},
+        )
+        assert requested.status_code == 202
+        assert requested.json()["status"] == "pending_confirmation"
+        run_id = requested.json()["id"]
+
+        # A different account cannot confirm or inspect the first user's run.
+        current["id"] = "user-b"
+        assert client.post(f"/api/v1/automations/runs/{run_id}/confirm").status_code == 404
+        assert client.get("/api/v1/automations/runs").json()["runs"] == []
+
+        current["id"] = "user-a"
+        confirmed = client.post(f"/api/v1/automations/runs/{run_id}/confirm")
+        assert confirmed.status_code == 200
+        assert confirmed.json()["status"] == "succeeded"
+
+        # Idempotency returns the existing run instead of dispatching it twice.
+        duplicate = client.post(
+            "/api/v1/automations/approved-workflow/runs",
+            headers={"Idempotency-Key": "request-0001"},
+            json={"input": {"project": "demo"}},
+        )
+        assert duplicate.status_code == 202
+        assert duplicate.json()["id"] == run_id
+
+        # A workflow cannot be called using an arbitrary client-provided key.
+        missing = client.post(
+            "/api/v1/automations/unapproved/runs",
+            headers={"Idempotency-Key": "request-0002"},
+            json={"input": {}},
+        )
+        assert missing.status_code == 404
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
