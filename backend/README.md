@@ -70,7 +70,7 @@ La búsqueda actual es textual (`ILIKE`), no vectorial. Embeddings y recuperaci�
 
 ## Migraciones de base de datos
 
-Desde el directorio `backend`, configurar `DATABASE_URL` y ejecutar:
+Desde el directorio `backend`, configurar `DATABASE_URL` y ejecutar en una base de datos nueva/vacía:
 
 ```bash
 alembic upgrade head
@@ -84,7 +84,7 @@ Para generar futuras migraciones:
 alembic revision --autogenerate -m "descripcion"
 ```
 
-Revisar el archivo generado y probar upgrade/downgrade antes de integrarlo.
+Revisar el archivo generado y probar upgrade/downgrade antes de integrarlo. Si una base de desarrollo ya fue creada con `metadata.create_all`, no ejecutar la migración inicial sobre ella: comprobar primero que contiene exactamente el esquema inicial y marcarla una sola vez con `alembic stamp head`. En una base nueva se usa `alembic upgrade head`.
 
 ## Seguridad y despliegue
 - En desarrollo local, `metadata.create_all` crea las tablas automáticamente. En staging/producción no se crean tablas al arrancar: ejecutar primero `alembic upgrade head` desde el directorio `backend`. La migración inicial está en `migrations/versions/0001_initial.py`.
