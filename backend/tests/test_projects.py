@@ -46,11 +46,16 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
         created = client.post("/api/v1/projects", json={"name": "Proyecto privado"})
         assert created.status_code == 201
         project_id = created.json()["id"]
+        assert client.post("/api/v1/projects", json={"name": "   "}).status_code == 422
+        assert client.patch(f"/api/v1/projects/{project_id}",
+                            json={"name": "   "}).status_code == 422
 
         task = client.post(f"/api/v1/projects/{project_id}/tasks",
                            json={"title": "Tarea principal"})
         assert task.status_code == 201
         task_id = task.json()["id"]
+        assert client.post(f"/api/v1/projects/{project_id}/tasks",
+                           json={"title": "   "}).status_code == 422
 
         subtask = client.post(f"/api/v1/projects/{project_id}/tasks",
                               json={"title": "Subtarea", "parent_task_id": task_id})
