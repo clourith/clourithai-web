@@ -850,6 +850,66 @@ async function searchAgentCatalog(query) {
     }
 }
 
+async function loadCodeScaffolds() {
+    const container = document.getElementById('codeScaffoldCatalog');
+    if (!container) return;
+    try {
+        const data = await apiRequest('/api/v1/files/scaffolds');
+        container.replaceChildren();
+        (data.templates || []).forEach(template => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = template.name;
+            const description = document.createElement('small');
+            description.textContent = template.description;
+            info.append(title, description);
+            const state = document.createElement('small');
+            state.textContent = 'Generación de archivos · ejecución desactivada';
+            row.append(info, state);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudieron cargar las plantillas: ' + error.message);
+    }
+}
+
+document.getElementById('codeScaffoldForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const feedback = document.getElementById('codeScaffoldFeedback');
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    feedback.textContent = 'Generando estructura del proyecto…';
+    try {
+        const result = await apiRequest('/api/v1/files/scaffolds', {
+            method: 'POST',
+            body: JSON.stringify({
+                template_id: data.get('template_id'),
+                project_name: data.get('project_name'),
+                description: data.get('description') || ''
+            })
+        });
+        feedback.textContent = result.name + ' creado (' + result.file_count +
+            ' archivos). Se ha guardado en tu espacio privado.';
+        const link = document.createElement('a');
+        link.href = result.download_url;
+        link.className = 'secondary-action';
+        link.textContent = 'Descargar proyecto ZIP';
+        link.style.display = 'inline-flex';
+        link.style.marginTop = '10px';
+        feedback.appendChild(document.createTextNode(' '));
+        feedback.appendChild(link);
+        await loadFiles();
+    } catch (error) {
+        feedback.textContent = 'No se pudo generar el proyecto: ' + error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
 async function runWebResearch(query, language) {
     const results = document.getElementById('webResearchResults');
     const feedback = document.getElementById('webResearchFeedback');
@@ -1277,7 +1337,7 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', research: 'Investigación web', files: 'Archivos' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', research: 'Investigación web', code: 'Code Studio', files: 'Archivos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'calendar') loadCalendar();
@@ -1286,6 +1346,7 @@ function showWorkspaceView(view) {
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
     if (view === 'integrations') loadIntegrationWorkspace();
     if (view === 'agents') loadAgents();
+    if (view === 'code') loadCodeScaffolds();
     if (view === 'files') loadFiles();
 }
 
