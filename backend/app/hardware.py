@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import asyncio
+from datetime import datetime, timezone
 import shutil
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,8 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_admin
 from app.config import settings
+from app.db import SessionLocal
+from sqlalchemy import text
 
 
 router = APIRouter(prefix="/api/v1", tags=["hardware-advisor"])
@@ -260,6 +264,46 @@ async def hardware_status() -> dict[str, Any]:
             "Las métricas reflejan el contenedor cuando hay límites cgroup; el disco refleja el filesystem visible en /.",
             "La temperatura solo aparece si el kernel expone sensores térmicos al contenedor.",
         ],
+    }
+
+
+async def _probe_service(name: str, url: str, path: str = "/healthz") -> dict[str, Any]:
+    if not url:
+        return {"name": name, "status": "not_configured", "latency_ms": None}
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
+            response = await client.get(url.rstrip("/") + path)
+        healthy = 200 <= response.status_code < 400
+        return {
+            "name": name,
+            "status": "healthy" if healthy else "unhealthy",
+            "http_status": response.status_code,
+        }
+    except httpx.HTTPError:
+        return {"name": name, "status": "unavailable"}
+
+
+@router.get("/system/services", dependencies=[Depends(require_admin)])
+async def system_service_health() -> dict[str, Any]:
+    checks = []
+    try:
+        async with SessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+        checks.append({"name": "database", "status": "healthy"})
+    except Exception:
+        checks.append({"name": "database", "status": "unavailable"})
+
+    checks.extend(await asyncio.gather(
+        _probe_service("ollama", settings.ollama_base_url, "/api/tags"),
+        _probe_service("n8n", settings.n8n_webhook_base_url, "/healthz"),
+        _probe_service("voice_worker", settings.voice_worker_url, "/healthz"),
+        _probe_service("searxng", settings.searxng_base_url, "/healthz"),
+    ))
+    return {
+        "services": checks,
+        "healthy_count": sum(item["status"] == "healthy" for item in checks),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": "La disponibilidad no garantiza que las credenciales, workflows o modelos estén configurados correctamente.",
     }
 
 
