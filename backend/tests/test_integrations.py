@@ -179,6 +179,8 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
 
         revoked = client.delete(f"/api/v1/integrations/connections/{connection_id}")
         assert revoked.status_code == 204
+        repeated_revoke = client.delete(f"/api/v1/integrations/connections/{connection_id}")
+        assert repeated_revoke.status_code == 204
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
 
         reconnected = client.post("/api/v1/integrations/github/connect",
