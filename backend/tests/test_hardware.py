@@ -1,0 +1,55 @@
+from app.hardware import GIB, classify_model, read_cgroup_limits
+
+
+def test_cgroup_v2_limits_are_read_and_cpu_quota_is_applied(monkeypatch):
+    values = {
+        "/sys/fs/cgroup/memory.max": str(8 * GIB),
+        "/sys/fs/cgroup/memory.current": str(3 * GIB),
+        "/sys/fs/cgroup/cpu.max": "150000 100000",
+    }
+    monkeypatch.setattr("app.hardware._read_text", lambda path: values.get(path))
+    limits = read_cgroup_limits()
+    assert limits["memory_limit_bytes"] == 8 * GIB
+    assert limits["memory_current_bytes"] == 3 * GIB
+    assert limits["cpu_quota_cores"] == 1
+
+
+def test_cgroup_unlimited_memory_and_cpu_returns_none(monkeypatch):
+    values = {
+        "/sys/fs/cgroup/memory.max": "max",
+        "/sys/fs/cgroup/memory.current": str(2 * GIB),
+        "/sys/fs/cgroup/cpu.max": "max 100000",
+    }
+    monkeypatch.setattr("app.hardware._read_text", lambda path: values.get(path))
+    limits = read_cgroup_limits()
+    assert limits["memory_limit_bytes"] is None
+    assert limits["cpu_quota_cores"] is None
+
+
+def test_model_advisor_keeps_approximate_estimate_and_blocks_insufficient_disk():
+    result = classify_model(
+        model_size_bytes=5 * GIB,
+        total_ram_bytes=16 * GIB,
+        available_ram_bytes=12 * GIB,
+        cpu_cores=8,
+        disk_free_bytes=2 * GIB,
+    )
+    assert result["status"] == "incompatible"
+    assert result["estimate_is_approximate"] is True
+
+
+def test_hardware_endpoints_require_admin():
+    from app.hardware import router
+
+    protected = {
+        "/api/v1/system/hardware",
+        "/api/v1/models/advisor",
+        "/api/v1/models/advisor/evaluate",
+        "/api/v1/models/advisor/simulate",
+    }
+    for route in router.routes:
+        if route.path in protected:
+            assert any(
+                getattr(dependency.call, "__name__", "") == "require_admin"
+                for dependency in route.dependencies
+            )
