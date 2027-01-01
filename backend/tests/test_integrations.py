@@ -80,6 +80,10 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
 
     try:
         client = TestClient(core.app)
+        blank_label = client.post("/api/v1/integrations/github/connect", json={
+            "credential_id": "00000000-0000-0000-0000-0000000000aa", "label": "   "
+        })
+        assert blank_label.status_code == 422
         connected = client.post("/api/v1/integrations/github/connect",
                                 json={"credential_id": "00000000-0000-0000-0000-0000000000aa", "label": "Mi GitHub"})
         assert connected.status_code == 201, connected.text
