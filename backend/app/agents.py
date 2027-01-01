@@ -148,6 +148,14 @@ def classify_agent_tree(tree: list[dict[str, Any]], truncated: bool = False) -> 
     }
 
 
+def extract_commit_tree_sha(commit_payload: dict[str, Any], expected_commit_sha: str) -> str:
+    returned_sha = str(commit_payload.get("sha") or "").lower()
+    tree_sha = str((commit_payload.get("commit") or {}).get("tree", {}).get("sha") or "").lower()
+    if returned_sha != expected_commit_sha.lower() or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise ValueError("GitHub commit response does not contain the expected immutable tree")
+    return tree_sha
+
+
 def assess_agent_metadata(repository: dict[str, Any], license_payload: dict[str, Any] | None,
                          release_payload: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
@@ -382,7 +390,17 @@ async def inspect_agent_supply_chain(
     }
     try:
         async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=False) as client:
-            response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{sha}",
+            commit_response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/commits/{sha}")
+            if commit_response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Pinned commit was not found")
+            if commit_response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
+            commit_payload = commit_response.json()
+            try:
+                tree_sha = extract_commit_tree_sha(commit_payload, sha)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=502, detail="GitHub returned an invalid pinned commit tree")
+            response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{tree_sha}",
                                         params={"recursive": "1"})
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail="Pinned commit tree was not found")
