@@ -31,4 +31,5 @@ volumes:
 
 networks:
   searxng-internal:
-    driver: bridge
+    external: true
+    name: clourithai-private
