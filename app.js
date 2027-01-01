@@ -850,6 +850,48 @@ async function searchAgentCatalog(query) {
     }
 }
 
+async function runWebResearch(query, language) {
+    const results = document.getElementById('webResearchResults');
+    const feedback = document.getElementById('webResearchFeedback');
+    if (!results) return;
+    addEmptyState(results, 'Buscando fuentes…');
+    if (feedback) feedback.textContent = '';
+    try {
+        const data = await apiRequest(
+            '/api/v1/research/search?q=' + encodeURIComponent(query) +
+            '&language=' + encodeURIComponent(language) + '&limit=10'
+        );
+        results.replaceChildren();
+        if (!data.results?.length) addEmptyState(results, 'No se encontraron resultados para esta consulta.');
+        data.results.forEach((result, index) => {
+            const row = document.createElement('article');
+            row.className = 'research-result';
+            const title = document.createElement('a');
+            title.href = result.url;
+            title.target = '_blank';
+            title.rel = 'noopener noreferrer';
+            title.textContent = (index + 1) + '. ' + result.title;
+            const snippet = document.createElement('p');
+            snippet.textContent = result.content || 'Sin resumen disponible.';
+            const meta = document.createElement('small');
+            meta.textContent = [result.engine, result.category, result.published_date].filter(Boolean).join(' · ') || 'Fuente externa';
+            row.append(title, snippet, meta);
+            results.appendChild(row);
+        });
+        if (feedback) feedback.textContent = data.result_count + ' resultados · Motor: ' + data.engine;
+    } catch (error) {
+        addEmptyState(results, 'No se pudo completar la búsqueda: ' + error.message);
+        if (feedback) feedback.textContent = 'Comprueba que SearXNG esté configurado y disponible.';
+    }
+}
+
+document.getElementById('webResearchForm')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const query = String(data.get('query') || '').trim();
+    if (query.length >= 2) runWebResearch(query, String(data.get('language') || 'es-ES'));
+});
+
 document.getElementById('agentSearchForm')?.addEventListener('submit', event => {
     event.preventDefault();
     const query = String(new FormData(event.currentTarget).get('query') || '').trim();
@@ -1235,7 +1277,7 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', files: 'Archivos' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', research: 'Investigación web', files: 'Archivos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'calendar') loadCalendar();
