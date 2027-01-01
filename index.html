@@ -355,6 +355,15 @@
           </form>
         </div>
         <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Crear archivo de texto o código</h3></div>
+          <form class="generated-file-form" id="generatedFileForm">
+            <label>Nombre del archivo<input name="filename" required maxlength="255" placeholder="notas.md o script.py"></label>
+            <label>Contenido<textarea name="content" required rows="6" maxlength="5000000" placeholder="Escribe el contenido que quieres guardar…"></textarea></label>
+            <button class="primary-action" type="submit">Crear y guardar</button>
+            <p class="form-feedback" id="generatedFileFeedback">Admite texto, Markdown, JSON, CSV y varios formatos de código. No ejecuta el contenido.</p>
+          </form>
+        </div>
+        <div class="panel-card module-panel">
           <div class="panel-title"><h3>Archivos de esta cuenta</h3><span class="tiny-count" id="fileCount">0</span></div>
           <div id="myFiles" class="file-list"><div class="empty-state">Cargando tus archivos…</div></div>
         </div>
