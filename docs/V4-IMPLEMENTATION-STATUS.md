@@ -416,3 +416,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Añadida prueba de integración con PostgreSQL 16 que lanza dos workers simultáneamente y verifica que reclaman dos ejecuciones diferentes, sin duplicados, y que ambas se despachan en paralelo.
 - CI 53151989463 y 53151997899 completadas correctamente, incluidas las pruebas generales, la prueba PostgreSQL de límites de modelos y la nueva prueba PostgreSQL de concurrencia de automatizaciones.
 - Esto valida el mecanismo de reclamación concurrente en PostgreSQL; no sustituye la prueba de n8n real en staging ni habilita todavía escalado de workers en producción.
+
+
+## Voice Worker — instalación de modelos controlada por administrador
+
+- Corregido un comportamiento importante: faster-whisper ya no recibe un nombre de modelo remoto (por ejemplo, tiny) que pudiera provocar una descarga automática al primer dictado de cualquier usuario.
+- El worker solo carga un directorio local configurado mediante VOICE_MODEL_PATH (por defecto /models/<VOICE_MODEL_SIZE>). Si el modelo no está provisionado, rechaza la carga; /healthz informa model_installed=false y la API indica model_not_installed.
+- Añadidas pruebas que verifican que un modelo ausente no se descarga y que, cuando existe, el worker carga exactamente la ruta local provisionada.
+- La provisión/actualización del modelo debe realizarla el administrador mediante el volumen privado del worker. La ruta no se expone a usuarios y el audio temporal sigue eliminándose tras la transcripción.
