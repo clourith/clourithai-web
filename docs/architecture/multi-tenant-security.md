@@ -172,6 +172,12 @@ GitHub REST API do not share an atomic transaction; this mechanism prevents
 blind duplicate replays but does not claim distributed exactly-once execution.
 
 
+## 14. Model Hub registry manifest budget
+
+- Ollama registry manifests used for model-size preflight are fetched with redirects disabled and streamed with a 1,000,000-byte decompressed response ceiling before JSON parsing. The manifest envelope and `layers` collection must have the expected types; malformed or oversized manifests are treated as unavailable and cannot silently approve a download size.
+- The administrator must still explicitly confirm a fallback size estimate when the official manifest cannot be verified. No model is downloaded by this preflight.
+- Regression coverage checks a valid manifest, oversized declared body and malformed JSON. Live registry and model-pull staging remain separate checks.
+
 ## 13. Web Research response budgets
 
 - SearXNG search responses are consumed with streaming and a 2,000,000-byte decompressed limit before JSON parsing. Decoded JSON is capped at 100 nesting levels and 100,000 nodes. Invalid/oversized declared lengths, oversized bodies, malformed JSON and non-object/over-complex payloads fail closed; only normalized result fields are returned to the user.
