@@ -253,6 +253,22 @@ async function loadCollaborationModels() {
         if (models.length > 1 && (!reviewer.value || reviewer.value === primary.value)) {
             reviewer.value = models.find(name => name !== primary.value) || '';
         }
+        const modeSelect = document.getElementById('collaborationMode');
+        const availability = document.getElementById('collaborationAvailability');
+        const canCollaborate = models.length > 1;
+        if (modeSelect) {
+            [...modeSelect.options].filter(option => option.value !== 'direct')
+                .forEach(option => { option.disabled = !canCollaborate; });
+            if (!canCollaborate && modeSelect.value !== 'direct') {
+                modeSelect.value = 'direct';
+                document.getElementById('reviewerModelField')?.classList.add('hidden');
+            }
+        }
+        if (availability) {
+            availability.textContent = canCollaborate
+                ? 'Puedes combinar dos modelos locales distintos. Las llamadas se ejecutan por turnos para cuidar la RAM.'
+                : 'Solo hay un modelo local autorizado. Instala o autoriza otro modelo para activar la doble revisión y el modo equipo.';
+        }
     } catch (error) {
         console.warn('No se pudo cargar el inventario de modelos para colaboración:', error);
     }
