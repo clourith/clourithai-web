@@ -492,6 +492,14 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Planner output is normalized for whitespace and duplicate tasks (case-insensitive) are rejected before worker calls, preventing the planner from wasting model execution on repeated subtasks. A regression test covers normalized duplicates.
 
 
+## Historial privado de conversaciones
+
+- Añadidos endpoints autenticados para listar las conversaciones recientes del usuario y recuperar hasta 200 mensajes por conversación.
+- Ambas consultas verifican propiedad en el servidor; una conversación de otra cuenta se responde como 404. La lista se limita a 100 conversaciones y devuelve título derivado del primer mensaje de usuario y una vista previa del último mensaje.
+- La barra lateral de chat sustituye las entradas de ejemplo por el historial real, permite reabrir conversaciones y marca la conversación activa. La selección se mantiene por cuenta en `sessionStorage`.
+- El endpoint de colaboración guarda los mensajes de usuario y asistente con atribución de modelo y orden cronológico. No se exponen mensajes de sistema ni contenido de otras cuentas.
+- Cobertura de regresión: aislamiento entre dos usuarios, límites de consulta, historial ordenado y rechazo de IDs ajenos. El historial es paginado por límite, no ofrece aún búsqueda ni eliminación individual de conversaciones.
+
 ## Multi-agent context budget
 
 - The collaboration endpoint caps serialized recent conversation history at 16,000 characters before adding the current request and retrieved private knowledge context. When the history exceeds the cap, the oldest portion is omitted and the most recent content is retained.
