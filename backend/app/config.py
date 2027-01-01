@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     n8n_webhook_base_url: str = ""
     automation_webhook_secret: str = ""
     automation_timeout_seconds: float = 20.0
+    automation_callback_timeout_seconds: float = 3600.0
     automation_worker_poll_seconds: float = 1.0
     file_storage_path: str = "/data/clourithai/files"
     max_upload_bytes: int = 26214400
