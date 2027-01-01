@@ -274,6 +274,39 @@ async function loadCollaborationModels() {
     }
 }
 
+async function searchPrivateKnowledge(query) {
+    const container = document.getElementById('knowledgeResults');
+    if (!container) return;
+    addEmptyState(container, 'Buscando en tus documentos…');
+    try {
+        const data = await apiRequest('/api/v1/knowledge/search?q=' + encodeURIComponent(query));
+        container.replaceChildren();
+        if (!data.results?.length) {
+            addEmptyState(container, 'No se encontraron coincidencias en tus archivos indexados.');
+            return;
+        }
+        data.results.forEach(result => {
+            const row = document.createElement('article');
+            row.className = 'knowledge-result';
+            const link = document.createElement('a');
+            link.href = '/api/v1/files/' + encodeURIComponent(result.file_id) + '/download';
+            link.textContent = result.filename;
+            const snippet = document.createElement('p');
+            snippet.textContent = result.snippet;
+            row.append(link, snippet);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudo buscar: ' + error.message);
+    }
+}
+
+document.getElementById('knowledgeSearchForm')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const query = String(new FormData(event.currentTarget).get('query') || '').trim();
+    if (query.length >= 2) searchPrivateKnowledge(query);
+});
+
 async function loadFiles() {
     const container = document.getElementById('myFiles');
     const count = document.getElementById('fileCount');
