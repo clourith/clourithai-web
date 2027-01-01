@@ -1555,6 +1555,34 @@ document.getElementById('newWorkspaceFile')?.addEventListener('click', () => {
 });
 document.getElementById('deleteWorkspaceFile')?.addEventListener('click', deleteWorkspaceFile);
 
+document.getElementById('exportWorkspace')?.addEventListener('click', async () => {
+    const projectId = document.getElementById('workspaceProjectSelect')?.value;
+    if (!projectId) return setWorkspaceFeedback('Selecciona un proyecto para exportar.', true);
+    const button = document.getElementById('exportWorkspace');
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/v1/projects/' + encodeURIComponent(projectId) + '/workspace/export', {
+            credentials: 'include',
+            headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {}
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = 'clourithai-workspace.zip';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(objectUrl);
+        setWorkspaceFeedback('Workspace exportado a ZIP.');
+    } catch (error) {
+        setWorkspaceFeedback('No se pudo exportar el workspace: ' + error.message, true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
 
 async function loadProjects() {
     try {
