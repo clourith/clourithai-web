@@ -119,7 +119,7 @@ async def list_installed(current_user: User = Depends(require_admin)) -> dict[st
     return {"models": models, "count": len(models), "backup_model": BACKUP_MODEL}
 
 
-@router.get("/installed/{name:path}/details")
+@router.get("/installed/{name:path}/details", dependencies=[Depends(require_admin)])
 async def model_details(name: str) -> dict[str, Any]:
     name = validate_model_ref(name)
     try:
