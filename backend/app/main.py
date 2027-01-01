@@ -30,6 +30,8 @@ async def lifespan(_: FastAPI):
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
     from app.model_manager import recover_interrupted_pull_jobs
+    from app.auth import bootstrap_first_admin
+    await bootstrap_first_admin()
     await recover_interrupted_pull_jobs(SessionLocal)
     yield
     await engine.dispose()
@@ -45,8 +47,9 @@ app.add_middleware(
 )
 
 
-from app.auth import router as auth_router
+from app.auth import router as auth_router, admin_router
 app.include_router(auth_router)
+app.include_router(admin_router)
 
 
 class ChatRequest(BaseModel):
