@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,18 @@ from app.db import SessionLocal, User, UserFile
 
 router = APIRouter(prefix="/api/v1/files", tags=["private-file-manager"])
 MAX_ABSOLUTE_UPLOAD_BYTES = 100 * 1024 * 1024
+GENERATED_EXTENSIONS = {
+    ".txt", ".md", ".json", ".csv", ".html", ".css", ".js", ".mjs",
+    ".py", ".yaml", ".yml", ".xml", ".sql", ".sh", ".log", ".toml",
+    ".ini", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".php",
+    ".rb", ".c", ".cpp", ".h", ".hpp",
+}
+
+
+class GeneratedFileRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(max_length=5_000_000)
+
 
 
 async def get_db():
@@ -83,6 +96,50 @@ async def upload_private_file(
         media_type=(file.content_type or "application/octet-stream")[:160],
         size_bytes=len(data),
         sha256=hashlib.sha256(data).hexdigest(),
+    )
+    try:
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+    except Exception:
+        await asyncio.to_thread(target.unlink, missing_ok=True)
+        raise
+    return {"id": row.id, "name": row.original_name, "media_type": row.media_type,
+            "size_bytes": row.size_bytes, "sha256": row.sha256,
+            "created_at": row.created_at.isoformat() if row.created_at else None}
+
+
+@router.post("/generated", status_code=201)
+async def create_generated_text_file(
+    payload: GeneratedFileRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    filename = _safe_filename(payload.filename)
+    extension = Path(filename).suffix.lower()
+    if extension not in GENERATED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="File extension is not enabled for text artifact creation")
+    data = payload.content.encode("utf-8")
+    configured_limit = settings.max_upload_bytes
+    if configured_limit <= 0 or len(data) > min(configured_limit, MAX_ABSOLUTE_UPLOAD_BYTES):
+        raise HTTPException(status_code=413, detail="Generated file exceeds the configured size limit")
+    file_id = str(uuid4())
+    storage_key = f"{user.id}/{file_id}.blob"
+    target = _storage_target(storage_key)
+    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(target.write_bytes, data)
+    media_types = {
+        ".json": "application/json", ".csv": "text/csv", ".html": "text/html",
+        ".css": "text/css", ".js": "text/javascript", ".md": "text/markdown",
+        ".xml": "application/xml", ".yaml": "text/yaml", ".yml": "text/yaml",
+        ".py": "text/x-python", ".sql": "application/sql",
+    }
+    row = UserFile(
+        id=file_id, owner_user_id=user.id, original_name=filename,
+        storage_key=storage_key, media_type=media_types.get(extension, "text/plain"),
+        size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
     )
     try:
         db.add(row)
