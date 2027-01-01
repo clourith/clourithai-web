@@ -5,7 +5,7 @@ on the `v4-architecture` branch. It does not modify production workflows.
 
 ## Endpoint
 
-`POST {CLourithAI_API_BASE}/api/v1/automation-progress/{run_id}`
+`POST {CLOURITHAI_API_BASE}/api/v1/automation-progress/{run_id}`
 
 Required headers:
 
