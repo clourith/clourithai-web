@@ -3,15 +3,33 @@ from __future__ import annotations
 import re
 import asyncio
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.auth import require_admin
-from app.db import User
+from app.db import AgentReview, AuditEvent, SessionLocal, User
 
 router = APIRouter(prefix="/api/v1/agents", tags=["agent-hub"])
+
+class AgentReviewCreate(BaseModel):
+    repository: str = Field(min_length=3, max_length=201)
+    commit_sha: str = Field(pattern=r"^[0-9a-fA-F]{40}$")
+    decision: Literal["review_required", "blocked", "approved_for_sandbox"] = "review_required"
+    license_id: str = Field(default="NO_DECLARED_LICENSE", min_length=1, max_length=120)
+    review_notes: str = Field(default="", max_length=4000)
+
+
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
 
 GITHUB_API = "https://api.github.com"
 SAFE_QUERY = re.compile(r"^[a-zA-Z0-9 ._:+-]{2,100}$")
@@ -194,4 +212,95 @@ async def curated_agent_shortlist() -> dict[str, Any]:
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "results": results,
         "disclaimer": "Lista inicial de candidatos, no recomendación de instalación. Verificar compatibilidad local, licencia, actividad, dependencias y permisos.",
+    }
+
+
+@router.get("/reviews")
+async def list_agent_reviews(
+    decision: Literal["review_required", "blocked", "approved_for_sandbox"] | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(AgentReview).order_by(AgentReview.updated_at.desc()).limit(limit)
+    if decision:
+        stmt = stmt.where(AgentReview.decision == decision)
+    rows = list((await db.execute(stmt)).scalars().all())
+    return {"reviews": [
+        {
+            "id": row.id, "repository": row.repository, "commit_sha": row.commit_sha,
+            "decision": row.decision, "license_id": row.license_id,
+            "review_notes": row.review_notes, "reviewer_user_id": row.reviewer_user_id,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            "installation_enabled": False,
+        }
+        for row in rows
+    ], "installation_enabled": False}
+
+
+@router.post("/reviews", status_code=201)
+async def save_agent_review(
+    payload: AgentReviewCreate,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", payload.repository):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, name = payload.repository.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    commit_sha = payload.commit_sha.lower()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ClourithAI-AgentHub/0.1",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0, headers=headers, follow_redirects=False) as client:
+            response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/commits/{commit_sha}")
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail="Pinned commit was not found in this repository")
+        if response.status_code != 200:
+            raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
+        remote = response.json()
+        if str(remote.get("sha", "")).lower() != commit_sha:
+            raise HTTPException(status_code=409, detail="GitHub returned a different commit than the requested pin")
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
+    row = (await db.execute(select(AgentReview).where(
+        AgentReview.repository == payload.repository,
+        AgentReview.commit_sha == commit_sha,
+    ))).scalar_one_or_none()
+    if row is None:
+        row = AgentReview(
+            repository=payload.repository,
+            commit_sha=commit_sha,
+            reviewer_user_id=admin.id,
+        )
+        db.add(row)
+    row.decision = payload.decision
+    row.license_id = payload.license_id.strip()
+    row.review_notes = payload.review_notes.strip()
+    row.metadata_json = json.dumps({
+        "verified_commit": commit_sha,
+        "github_commit_url": f"https://github.com/{owner}/{name}/commit/{commit_sha}",
+        "review_scope": "metadata_and_admin_decision_only",
+    })
+    db.add(AuditEvent(
+        actor_user_id=admin.id,
+        action="agent.review.saved",
+        resource_type="agent_repository",
+        resource_id=payload.repository,
+        details_json=json.dumps({"commit_sha": commit_sha, "decision": payload.decision}),
+    ))
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id, "repository": row.repository, "commit_sha": row.commit_sha,
+        "decision": row.decision, "license_id": row.license_id,
+        "review_notes": row.review_notes, "installation_enabled": False,
+        "message": "Review decision stored. This does not authorize code execution or installation.",
     }
