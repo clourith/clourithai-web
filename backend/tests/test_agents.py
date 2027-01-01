@@ -157,7 +157,7 @@ def test_agent_supply_chain_rejects_mismatched_commit_or_invalid_tree():
 def test_agent_security_inventory_extracts_exact_versions_from_supported_lockfiles():
     requirements = parse_locked_dependencies(
         "requirements.txt",
-        "# ignored\\nfastapi==0.115.6\\nhttpx[http2]==0.28.1\\n-e git+https://example.test/repo.git\\n",
+        "# ignored\nfastapi==0.115.6\nhttpx[http2]==0.28.1\n-e git+https://example.test/repo.git\n",
     )
     assert {item["name"]: item["version"] for item in requirements} == {
         "fastapi": "0.115.6",
@@ -175,7 +175,7 @@ def test_agent_security_inventory_extracts_exact_versions_from_supported_lockfil
 
     cargo = parse_locked_dependencies(
         "Cargo.lock",
-        'version = 3\\n[[package]]\\nname = "serde"\\nversion = "1.0.200"\\n',
+        'version = 3\n[[package]]\nname = "serde"\nversion = "1.0.200"\n',
     )
     assert cargo == [{"ecosystem": "Cargo", "name": "serde", "version": "1.0.200"}]
 
