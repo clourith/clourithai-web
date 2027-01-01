@@ -155,3 +155,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - No se accede al socket Docker, no se ejecutan comandos privilegiados y no se guarda un histórico de métricas.
 - Límites conocidos: no se mide el porcentaje instantáneo de CPU, la VRAM no se detecta de forma fiable, la temperatura depende de sensores expuestos por el kernel y el disco representa el filesystem visible en `/`. Las cifras son métricas del entorno del backend, no necesariamente del host completo.
 - Tests añadidos para cgroups, estimaciones conservadoras y protección admin. La validación CI de este commit debe completarse antes de considerar esta fase verificada.
+
+- La vista Model Hub muestra ahora también carga media, uptime, límites/uso de cgroup y sensores térmicos disponibles; los campos no expuestos se presentan como no disponibles, sin inventar mediciones.
