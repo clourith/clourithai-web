@@ -103,8 +103,10 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert repos.json()["repositories"][0]["private"] is True
         assert repos.json()["write_enabled"] == "requires_token_permission_and_confirmation"
 
+        pr_idempotency_headers = {"Idempotency-Key": "github-pr-test-key-0001"}
         not_confirmed = client.post(
             f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers=pr_idempotency_headers,
             json={"repository": "alice/private-project", "title": "Feature", "head": "feature",
                   "base": "main", "confirm": False},
         )
@@ -118,11 +120,27 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         monkeypatch.setattr(integrations, "github_create_pull_request", fake_create_pr)
         created_pr = client.post(
             f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers=pr_idempotency_headers,
             json={"repository": "alice/private-project", "title": "Feature", "head": "feature",
                   "base": "main", "confirm": True},
         )
         assert created_pr.status_code == 201
         assert created_pr.json()["number"] == 7
+        replayed_pr = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers=pr_idempotency_headers,
+            json={"repository": "alice/private-project", "title": "Feature", "head": "feature",
+                  "base": "main", "confirm": True},
+        )
+        assert replayed_pr.status_code == 201
+        assert replayed_pr.json() == created_pr.json()
+        changed_payload = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers=pr_idempotency_headers,
+            json={"repository": "alice/private-project", "title": "Different", "head": "feature",
+                  "base": "main", "confirm": True},
+        )
+        assert changed_payload.status_code == 409
 
         async def fake_commit_file(given_token, repository, payload):
             assert given_token == token
@@ -131,8 +149,10 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                     "commit_url": "https://github.com/alice/private-project/commit/" + "b" * 40,
                     "content_sha": "c" * 40}
         monkeypatch.setattr(integrations, "github_commit_file", fake_commit_file)
+        file_idempotency_headers = {"Idempotency-Key": "github-file-test-key-0001"}
         unconfirmed_commit = client.post(
             f"/api/v1/integrations/{connection_id}/github/files",
+            headers=file_idempotency_headers,
             json={"repository": "alice/private-project", "path": "src/hello.py",
                   "content": "print('hello')", "message": "Add hello", "branch": "feature",
                   "confirm": False},
@@ -140,6 +160,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert unconfirmed_commit.status_code == 409
         committed_file = client.post(
             f"/api/v1/integrations/{connection_id}/github/files",
+            headers=file_idempotency_headers,
             json={"repository": "alice/private-project", "path": "src/hello.py",
                   "content": "print('hello')", "message": "Add hello", "branch": "feature",
                   "confirm": True},
