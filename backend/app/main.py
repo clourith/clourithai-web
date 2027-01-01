@@ -817,3 +817,8 @@ app.include_router(model_hub_router, dependencies=[Depends(require_api_token)])
 # Private Projects & Tasks: all resource access is scoped to the authenticated owner.
 from app.projects import router as projects_router
 app.include_router(projects_router)
+
+
+# Automation Center: only administrator-approved fixed n8n webhook paths can run.
+from app.automation import router as automation_router
+app.include_router(automation_router)
