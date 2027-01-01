@@ -181,9 +181,6 @@ class ModelAccessGrant(Base):
 
 class ModelExecutionLease(Base):
     __tablename__ = "model_execution_leases"
-    __table_args__ = (
-        UniqueConstraint("id", name="uq_model_execution_lease_id"),
-    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
