@@ -384,3 +384,65 @@ def test_recurring_schedule_worker_creates_one_run_and_skips_missed_intervals(tm
         asyncio.run(verify())
     finally:
         asyncio.run(engine.dispose())
+
+
+def test_user_can_create_and_pause_only_eligible_recurring_automation(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'recurring-api.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="admin-schedule", username="admin-schedule",
+                username_normalized="admin-schedule", password_hash="unused",
+                role="admin", is_active=True,
+            ))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-schedule", workflow_key="safe-report",
+                name="Informe", description="Scheduled test",
+                webhook_path="webhook/safe-report", enabled=True,
+                requires_confirmation=False, created_by_user_id="admin-schedule",
+            ))
+            await db.commit()
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+    async def override_user():
+        return SimpleNamespace(id="admin-schedule", role="admin")
+
+    core.app.dependency_overrides[automation.get_db] = override_db
+    core.app.dependency_overrides[automation.get_current_user] = override_user
+    monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(automation.settings, "n8n_webhook_base_url", "https://n8n.example.test")
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", "s" * 48)
+    try:
+        client = TestClient(core.app)
+        denied = client.post(
+            "/api/v1/automations/safe-report/schedules",
+            json={"interval_seconds": 900, "confirm": False, "input": {}},
+        )
+        assert denied.status_code == 409
+        created = client.post(
+            "/api/v1/automations/safe-report/schedules",
+            json={"interval_seconds": 900, "confirm": True, "input": {"kind": "daily"}},
+        )
+        assert created.status_code == 201, created.text
+        schedule_id = created.json()["id"]
+        assert created.json()["active"] is True
+        assert created.json()["interval_seconds"] == 900
+        listed = client.get("/api/v1/automations/schedules")
+        assert len(listed.json()["schedules"]) == 1
+        paused = client.patch(
+            f"/api/v1/automations/schedules/{schedule_id}",
+            json={"active": False},
+        )
+        assert paused.status_code == 200
+        assert paused.json()["active"] is False
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
