@@ -34,7 +34,7 @@ def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
                        role="user", content="Primer mensaje privado", created_at=created),
                 Message(conversation_id="00000000-0000-0000-0000-000000000101",
                        role="assistant", content="Respuesta privada", model="qwen2.5:3b",
-                       created_at=created + timedelta(microseconds=1)),
+                       created_at=created + timedelta(seconds=1)),
                 Message(conversation_id="00000000-0000-0000-0000-000000000102",
                        role="user", content="No debe verse", created_at=created),
             ])
