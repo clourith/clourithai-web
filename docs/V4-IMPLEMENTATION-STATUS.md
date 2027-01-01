@@ -470,4 +470,4 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Recurring schedules are capped at 20 active schedules per account.
 - Creation and reactivation both enforce the cap; the account row is locked before counting active schedules so concurrent PostgreSQL requests cannot exceed the limit.
 - Accounts are re-checked for active status, and non-admin users must retain an explicit automation grant.
-- CI coverage includes the account cap and reactivation-above-cap rejection. The latest callback-ordering race test is tracked separately until its workflow completes.
+- CI coverage includes the account cap and reactivation-above-cap rejection. Worker recovery uses PostgreSQL `FOR UPDATE SKIP LOCKED` so it does not overwrite a run currently locked by a completion callback. Callback-before-webhook-response ordering has a dedicated regression test.
