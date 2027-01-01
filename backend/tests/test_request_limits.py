@@ -3,7 +3,7 @@ import asyncio
 from app.request_limits import RequestBodyLimitMiddleware
 
 
-def _run_middleware(headers, messages, limit=8):
+def _run_middleware(headers, messages, limit=8, path="/test", route_limits=None):
     received_messages = list(messages)
     sent = []
     downstream_calls = []
@@ -29,11 +29,11 @@ def _run_middleware(headers, messages, limit=8):
         })
         await inner_send({"type": "http.response.body", "body": b"ok"})
 
-    middleware = RequestBodyLimitMiddleware(app, max_body_bytes=limit)
+    middleware = RequestBodyLimitMiddleware(app, max_body_bytes=limit, route_limits=route_limits)
     scope = {
         "type": "http",
         "method": "POST",
-        "path": "/test",
+        "path": path,
         "headers": headers,
     }
     asyncio.run(middleware(scope, receive, send))
@@ -90,3 +90,37 @@ def test_request_body_limit_ignores_non_http_scopes():
     asyncio.run(middleware({"type": "websocket", "headers": []}, receive, send))
     assert called == ["websocket"]
     assert sent == []
+
+
+
+def test_request_body_limit_supports_explicit_upload_route_budget():
+    sent, _ = _run_middleware(
+        [(b"content-length", b"10")],
+        [{"type": "http.request", "body": b"0123456789", "more_body": False}],
+        limit=8,
+        path="/api/v1/files",
+        route_limits={("POST", "/api/v1/files"): 12},
+    )
+    assert sent[0]["status"] == 200
+
+
+def test_request_body_limit_still_rejects_upload_above_route_budget():
+    sent, _ = _run_middleware(
+        [(b"content-length", b"13")],
+        [],
+        limit=8,
+        path="/api/v1/files",
+        route_limits={("POST", "/api/v1/files"): 12},
+    )
+    assert sent[0]["status"] == 413
+
+
+def test_request_body_limit_does_not_apply_upload_budget_to_other_routes():
+    sent, _ = _run_middleware(
+        [(b"content-length", b"10")],
+        [],
+        limit=8,
+        path="/api/v1/chat",
+        route_limits={("POST", "/api/v1/files"): 12},
+    )
+    assert sent[0]["status"] == 413
