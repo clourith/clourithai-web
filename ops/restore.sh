@@ -20,6 +20,10 @@ fi
   cd "$BACKUP_PATH"
   sha256sum -c SHA256SUMS
 )
+if ! docker inspect "$DB_CONTAINER" >/dev/null 2>&1; then
+  echo "Database container not found." >&2
+  exit 2
+fi
 mkdir -p "$FILES_PATH"
 if find "$FILES_PATH" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
   echo "FILES_PATH must be empty. Move the current files directory aside first." >&2
@@ -38,10 +42,8 @@ else
   cp "$BACKUP_PATH/files.tar.gz" "$WORK_DIR/files.tar.gz"
 fi
 
-if tar -tzf "$WORK_DIR/files.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-  echo "Archive contains an unsafe path; refusing extraction." >&2
-  exit 2
-fi
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+python3 "$SCRIPT_DIR/validate_archive.py" "$WORK_DIR/files.tar.gz"
 
 docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$WORK_DIR/database.dump"
 tar -xzf "$WORK_DIR/files.tar.gz" -C "$FILES_PATH"
