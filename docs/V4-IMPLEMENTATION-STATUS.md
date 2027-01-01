@@ -446,3 +446,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - No agent runner, subprocess execution, Docker socket integration or sandbox launch path is currently implemented in Agent Hub. This is intentional: third-party agent code must not execute inside the Core API or worker containers.
 - A future sandbox runner remains a separate module and must use isolated disposable execution, non-root identity, no host mounts or Docker socket, no production secrets, restricted egress, CPU/RAM/time/disk quotas, immutable commit pinning, administrator approval and teardown verification before it can be enabled.
 - Current status: static review and security metadata only; agent installation and execution are not yet implemented.
+
+
+
+## Automation callback idempotency hardening
+
+- Signed n8n completion callbacks now lock the target automation run row with a database `FOR UPDATE` before checking terminal state and writing the result.
+- This serializes concurrent valid callback deliveries on PostgreSQL, preventing two simultaneous callbacks from both observing a non-terminal run and creating duplicate completion notifications.
+- Added a replay test: submitting the same valid callback after completion returns the terminal result without creating a second notification.
+- CI for the callback-lock and replay-test commits must be checked to completion before treating this change as verified.
