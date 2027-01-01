@@ -334,3 +334,8 @@ La especificación detallada de propiedad, privacidad, entidades, API, integraci
 
 
 La especificación del protocolo local, emparejamiento, permisos por capacidad, confirmaciones, parada de emergencia, privacidad y actualizaciones del companion está en [docs/DESKTOP-COMPANION-SECURITY-SPEC.md](DESKTOP-COMPANION-SECURITY-SPEC.md). La aplicación no debe instalarse ni habilitarse hasta completar sus pruebas de aceptación.
+
+
+## Estado real de implementación
+
+La matriz viva de módulos, lo implementado frente a lo pendiente, las pruebas CI y los bloqueos antes de staging se mantiene en [V4-IMPLEMENTATION-STATUS.md](./V4-IMPLEMENTATION-STATUS.md). No interpretar esta arquitectura como una declaración de que todos los módulos ya están construidos.
