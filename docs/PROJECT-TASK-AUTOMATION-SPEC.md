@@ -119,3 +119,12 @@ Una ejecución automática no debe convertir texto de una tarea, comentario, rep
 5. Calendario, notificaciones y programación después de pruebas de seguridad.
 
 No habilitar compartición ni ejecuciones programadas hasta completar las pruebas de aislamiento y revocación.
+
+## Refuerzo de ejecución en cola — enero 2027
+
+- Todas las ejecuciones asociadas a tareas se persisten y se despachan mediante `app.automation_worker`; la ruta HTTP ya no llama directamente a n8n.
+- Antes de reclamar una ejecución, el worker comprueba que la cuenta propietaria sigue activa y que el grant de la plantilla sigue permitido. Una revocación en cola produce `failed` con `owner_disabled` o `permission_revoked`, sin petición externa.
+- El worker reclama filas con `SELECT … FOR UPDATE SKIP LOCKED` para permitir varios workers cuando se utiliza PostgreSQL. SQLite no ofrece la misma garantía de bloqueo concurrente y no debe usarse para escalar workers.
+- Se añade `backend/Dockerfile.worker` como imagen/servicio separado. En Coolify debe crearse un segundo servicio desde el mismo repositorio y contexto `backend`, usando ese Dockerfile. Debe compartir exactamente `DATABASE_URL`, `N8N_WEBHOOK_BASE_URL`, `AUTOMATION_WEBHOOK_SECRET` y `AUTOMATION_TIMEOUT_SECONDS` con Core; no debe publicar puertos. El worker debe arrancar solo después de aplicar migraciones y confirmar la conectividad a PostgreSQL y n8n.
+- El endpoint confirma que n8n aceptó la petición HTTP; no representa la finalización de pasos posteriores del workflow. Para seguimiento real, el workflow debe llamar a un callback autenticado de resultado que se implementará en una fase posterior.
+- La cancelación solo es garantizable antes de que el worker reclame/despache la ejecución. Una vez enviada a n8n, la cancelación remota requiere soporte explícito del workflow y todavía no se ofrece.
