@@ -373,9 +373,13 @@
             <input name="query" required minlength="2" maxlength="200" placeholder="Busca palabras en tus archivos de texto y código">
             <button class="primary-action" type="submit">Buscar</button>
           </form>
+          <div class="knowledge-index-controls">
+            <button class="secondary-action" id="reindexKnowledge" type="button">Indexar mis documentos para el chat</button>
+            <p class="form-feedback" id="knowledgeIndexFeedback">La indexación semántica usa un modelo local de embeddings instalado por el administrador.</p>
+          </div>
           <div id="knowledgeResults" class="knowledge-results"><div class="empty-state">La búsqueda textual estará disponible para tus archivos indexables.</div></div>
         </div>
-        <p class="module-note">Los archivos se almacenan fuera del directorio público y cada cuenta solo puede consultar, descargar o borrar sus propios archivos. El backend no ejecuta archivos subidos.</p>
+        <p class="module-note">Los archivos se almacenan fuera del directorio público y cada cuenta solo puede consultar, descargar o borrar sus propios archivos. Puedes indexarlos para que el chat recupere fragmentos relevantes; el backend no ejecuta archivos subidos.</p>
       </section>
 
       <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
