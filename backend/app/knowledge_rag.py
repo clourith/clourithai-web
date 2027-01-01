@@ -55,10 +55,25 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 
 async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[list[float]]:
+    base_url = settings.ollama_base_url.rstrip("/")
     response = await client.post(
-        f"{settings.ollama_base_url.rstrip('/')}/api/embed",
+        f"{base_url}/api/embed",
         json={"model": EMBEDDING_MODEL, "input": inputs},
     )
+    if response.status_code == 404:
+        # Compatibility with older Ollama releases that expose /api/embeddings.
+        vectors = []
+        for value in inputs:
+            legacy = await client.post(
+                f"{base_url}/api/embeddings",
+                json={"model": EMBEDDING_MODEL, "prompt": value},
+            )
+            legacy.raise_for_status()
+            vector = legacy.json().get("embedding")
+            if not isinstance(vector, list) or not vector:
+                raise ValueError("Ollama returned an empty legacy embedding")
+            vectors.append([float(item) for item in vector])
+        return vectors
     response.raise_for_status()
     payload = response.json()
     vectors = payload.get("embeddings")
