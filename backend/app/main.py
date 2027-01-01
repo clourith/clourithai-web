@@ -16,7 +16,7 @@ from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal, AuthSession, User
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal, AuthSession, User, ModelAccessGrant
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
@@ -199,13 +199,28 @@ async def readyz() -> dict[str, Any]:
 
 
 @app.get("/api/v1/models", dependencies=[Depends(require_api_token)])
-async def list_models() -> dict[str, Any]:
+async def list_models(current_user: User = Depends(require_api_token), db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             response.raise_for_status()
             payload = response.json()
-        return {"models": payload.get("models", [])}
+        models = payload.get("models", [])
+        if current_user.role != "admin":
+            grants = list((await db.execute(select(ModelAccessGrant).where(
+                ModelAccessGrant.user_id == current_user.id,
+                ModelAccessGrant.allowed.is_(True),
+            ))).scalars().all())
+            exact = {g.resource_id for g in grants if g.resource_type == "model"}
+            local_all = any(g.resource_type == "local_models" and g.resource_id == "*" for g in grants)
+            denied = {g.resource_id for g in await db.execute(select(ModelAccessGrant).where(
+                ModelAccessGrant.user_id == current_user.id,
+                ModelAccessGrant.resource_type == "model",
+                ModelAccessGrant.allowed.is_(False),
+            )).scalars().all()}
+            models = [item for item in models if isinstance(item, dict) and
+                      (local_all or item.get("name") in exact) and item.get("name") not in denied]
+        return {"models": models}
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not retrieve local model inventory")
 
@@ -447,7 +462,7 @@ def validate_scope(scope: str, scope_id: str | None) -> None:
 
 
 @app.post("/api/v1/memories", response_model=MemoryResponse, status_code=201,
-          dependencies=[Depends(require_api_token)])
+          dependencies=[Depends(require_admin)])
 async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> Memory:
     validate_scope(payload.scope, payload.scope_id)
@@ -460,7 +475,7 @@ async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db
 
 
 @app.get("/api/v1/memories/search", response_model=list[MemoryResponse],
-         dependencies=[Depends(require_api_token)])
+         dependencies=[Depends(require_admin)])
 async def search_memories(
     q: str | None = Query(default=None, max_length=500),
     scope: MemoryScope | None = None,
@@ -490,7 +505,7 @@ async def search_memories(
 
 
 @app.get("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
-         dependencies=[Depends(require_api_token)])
+         dependencies=[Depends(require_admin)])
 async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
                     current_user: User = Depends(require_api_token)) -> Memory:
     memory = (await db.execute(select(Memory).where(
@@ -502,7 +517,7 @@ async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
 
 
 @app.patch("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
-           dependencies=[Depends(require_api_token)])
+           dependencies=[Depends(require_admin)])
 async def update_memory(memory_id: UUID, payload: MemoryUpdate,
                         db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> Memory:
@@ -523,7 +538,7 @@ async def update_memory(memory_id: UUID, payload: MemoryUpdate,
 
 
 @app.delete("/api/v1/memories/{memory_id}", status_code=204,
-            dependencies=[Depends(require_api_token)])
+            dependencies=[Depends(require_admin)])
 async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> None:
     memory = (await db.execute(select(Memory).where(
@@ -536,7 +551,7 @@ async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
 
 
 @app.post("/api/v1/learning/runs", response_model=LearningRunResponse, status_code=201,
-          dependencies=[Depends(require_api_token)])
+          dependencies=[Depends(require_admin)])
 async def create_learning_run(payload: LearningRunCreate, db: AsyncSession = Depends(get_db)):
     validate_scope(payload.scope, payload.scope_id)
     run = LearningRun(**payload.model_dump(), status="collecting")
@@ -547,7 +562,7 @@ async def create_learning_run(payload: LearningRunCreate, db: AsyncSession = Dep
 
 
 @app.get("/api/v1/learning/runs", response_model=list[LearningRunResponse],
-         dependencies=[Depends(require_api_token)])
+         dependencies=[Depends(require_admin)])
 async def list_learning_runs(
     status_filter: Literal["collecting", "review", "completed", "archived"] | None = Query(default=None, alias="status"),
     limit: int = Query(default=20, ge=1, le=100),
@@ -562,7 +577,7 @@ async def list_learning_runs(
 
 
 @app.get("/api/v1/learning/runs/{run_id}", response_model=LearningRunDetail,
-         dependencies=[Depends(require_api_token)])
+         dependencies=[Depends(require_admin)])
 async def get_learning_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
     run = await db.get(LearningRun, str(run_id))
     if run is None:
@@ -577,7 +592,7 @@ async def get_learning_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
 
 
 @app.patch("/api/v1/learning/runs/{run_id}", response_model=LearningRunResponse,
-           dependencies=[Depends(require_api_token)])
+           dependencies=[Depends(require_admin)])
 async def update_learning_run(
     run_id: UUID, payload: LearningRunUpdate, db: AsyncSession = Depends(get_db)
 ):
@@ -598,7 +613,7 @@ async def update_learning_run(
 
 
 @app.post("/api/v1/learning/runs/{run_id}/execute",
-          dependencies=[Depends(require_api_token)])
+          dependencies=[Depends(require_admin)])
 async def execute_learning_run(
     run_id: UUID, payload: LearningExecuteRequest, db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
@@ -697,7 +712,7 @@ async def execute_learning_run(
 
 @app.post("/api/v1/learning/runs/{run_id}/observations",
           response_model=LearningObservationResponse, status_code=201,
-          dependencies=[Depends(require_api_token)])
+          dependencies=[Depends(require_admin)])
 async def add_learning_observation(
     run_id: UUID, payload: LearningObservationCreate, db: AsyncSession = Depends(get_db)
 ):
@@ -725,7 +740,7 @@ async def add_learning_observation(
 
 @app.patch("/api/v1/learning/observations/{observation_id}",
            response_model=LearningObservationResponse,
-           dependencies=[Depends(require_api_token)])
+           dependencies=[Depends(require_admin)])
 async def review_learning_observation(
     observation_id: UUID, payload: LearningReview, db: AsyncSession = Depends(get_db)
 ):
@@ -748,7 +763,7 @@ async def review_learning_observation(
 
 @app.post("/api/v1/learning/runs/{run_id}/candidates",
           response_model=MemoryResponse, status_code=201,
-          dependencies=[Depends(require_api_token)])
+          dependencies=[Depends(require_admin)])
 async def create_learning_candidate(
     run_id: UUID, payload: LearningCandidateCreate, db: AsyncSession = Depends(get_db)
 ):
