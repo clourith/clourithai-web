@@ -185,6 +185,19 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     headers={"X-CSRF-Token": friend_csrf},
                 )
                 assert friend_revoke.status_code == 204
+                credential_audit = client.get("/api/v1/admin/audit-events")
+                assert credential_audit.status_code == 200
+                credential_events = [
+                    event for event in credential_audit.json()["events"]
+                    if event["resource_id"] == credential_id
+                ]
+                assert {event["action"] for event in credential_events} == {
+                    "credential.created", "credential.revoked"
+                }
+                assert all(event["details"] == {
+                    "provider": "openai", "label": "Personal key"
+                } for event in credential_events)
+                assert "sk-test-personal-secret" not in credential_audit.text
 
                 # The public model picker must expose only explicitly granted
                 # models; hiding a model in the UI is not the security boundary.
