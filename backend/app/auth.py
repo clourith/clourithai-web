@@ -396,7 +396,10 @@ async def review_admin_action_proposal(
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="Only pending proposals can be reviewed")
     now = datetime.now(timezone.utc)
-    if row.expires_at <= now:
+    expires_at = row.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= now:
         row.status = "expired"
         await db.commit()
         raise HTTPException(status_code=409, detail="Proposal has expired")
