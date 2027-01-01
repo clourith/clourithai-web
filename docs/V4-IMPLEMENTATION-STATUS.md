@@ -649,3 +649,9 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Las respuestas de `/api/embed` ahora se consumen mediante streaming con un máximo de 8 MB descomprimidos; la ruta de compatibilidad `/api/embeddings` y el inventario `/api/tags` usado por RAG quedan limitados a 1 MB.
 - El lector JSON permite presupuestos estructurales configurables. Para lotes RAG usa hasta 300.000 nodos, suficiente para 16 vectores de hasta 16.384 dimensiones, sin relajar el presupuesto predeterminado de otros metadatos Ollama.
 - Se añadieron pruebas de respuestas transmitidas excesivas y del lote de máxima dimensionalidad admitida. CI de implementación, pruebas y documentación: `53175553520`, `53175567377`, `53175590240`, `53175645476`, `53175653348`, `53175660875` y `53175669925`; permanecen en curso y no se registran como éxito.
+
+### Projects & Tasks — endurecimiento de importación ZIP
+
+- Se amplió la cobertura del workspace privado para comprobar que las importaciones ZIP con ratios de compresión sospechosos se rechazan antes de extraer contenido, y que las rutas Windows/UNC y nombres de archivos sensibles siguen bloqueados.
+- Se mantienen los límites existentes de 10 MiB comprimidos y descomprimidos, 512 KiB por archivo, 500 archivos por workspace, y la prohibición de enlaces simbólicos, archivos especiales, entradas cifradas y colisiones de rutas.
+- La nueva ejecución CI `53175804750` está en curso; no se considera validada hasta que termine con `completed/success`.
