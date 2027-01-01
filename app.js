@@ -2316,6 +2316,19 @@ async function loadAutomations() {
                 detail.textContent = detailText;
                 info.appendChild(detail);
             }
+            if (run.status === 'running' && Number.isInteger(run.progress_percent)) {
+                const progress = document.createElement('div');
+                progress.className = 'job-progress run-progress-bar';
+                progress.setAttribute('role', 'progressbar');
+                progress.setAttribute('aria-label', 'Progreso comunicado por n8n');
+                progress.setAttribute('aria-valuemin', '0');
+                progress.setAttribute('aria-valuemax', '100');
+                progress.setAttribute('aria-valuenow', String(run.progress_percent));
+                const fill = document.createElement('span');
+                fill.style.width = Math.max(0, Math.min(99, run.progress_percent)) + '%';
+                progress.appendChild(fill);
+                info.appendChild(progress);
+            }
             if (run.status === 'pending_confirmation') {
                 const confirm = document.createElement('button');
                 confirm.className = 'small-action';
