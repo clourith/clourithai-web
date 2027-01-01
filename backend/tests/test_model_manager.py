@@ -100,3 +100,70 @@ def test_model_pull_preflight_blocks_unsafe_estimates_and_requires_confirmation(
     result = manager.assess_model_pull(approved)
     assert result["status"] == "limited"
     assert result["estimate_is_approximate"] is True
+
+
+def test_model_size_uses_official_ollama_manifest(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "config": {"size": 10},
+                "layers": [{"size": 20}, {"size": 30}],
+            }
+
+    class FakeClient:
+        last_url = None
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers):
+            type(self).last_url = url
+            return FakeResponse()
+
+    monkeypatch.setattr(manager.httpx, "AsyncClient", FakeClient)
+    payload = manager.PullRequest(name="qwen2.5:7b", estimated_size_bytes=999999)
+    size, source = asyncio.run(manager.resolve_model_size(payload))
+    assert size == 60
+    assert source == "ollama_registry_manifest"
+    assert FakeClient.last_url == "https://registry.ollama.ai/v2/library/qwen2.5/manifests/7b"
+
+
+def test_unverified_model_size_requires_explicit_admin_confirmation(monkeypatch):
+    import asyncio
+    import app.model_manager as manager
+
+    class MissingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers):
+            return type("Response", (), {"status_code": 404})()
+
+    monkeypatch.setattr(manager.httpx, "AsyncClient", MissingClient)
+    payload = manager.PullRequest(name="hf.co/example/model:Q4_K_M", estimated_size_bytes=2 * 1024**3)
+    with pytest.raises(HTTPException) as confirmation:
+        asyncio.run(manager.resolve_model_size(payload))
+    assert confirmation.value.status_code == 409
+    assert confirmation.value.detail["requires_size_confirmation"] is True
+
+    approved = payload.model_copy(update={"confirm_size_estimate": True})
+    size, source = asyncio.run(manager.resolve_model_size(approved))
+    assert size == 2 * 1024**3
+    assert source == "administrator_estimate_confirmed"
