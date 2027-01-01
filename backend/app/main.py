@@ -252,6 +252,69 @@ async def list_models(current_user: User = Depends(require_api_token), db: Async
         raise HTTPException(status_code=502, detail="Could not retrieve local model inventory")
 
 
+@app.get("/api/v1/conversations", dependencies=[Depends(require_api_token)])
+async def list_conversations(
+    limit: int = Query(default=40, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_api_token),
+):
+    """Return only the authenticated user's recent conversations."""
+    conversations = (await db.execute(
+        select(Conversation)
+        .where(Conversation.user_id == current_user.id)
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        .limit(limit)
+    )).scalars().all()
+    results = []
+    for conversation in conversations:
+        first_user = (await db.execute(
+            select(Message.content)
+            .where(Message.conversation_id == conversation.id, Message.role == "user")
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .limit(1)
+        )).scalar_one_or_none()
+        latest = (await db.execute(
+            select(Message)
+            .where(Message.conversation_id == conversation.id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+        )).scalars().first()
+        results.append({
+            "id": conversation.id,
+            "title": (first_user or "Nueva conversación").strip()[:100],
+            "preview": (latest.content if latest else "")[:180],
+            "updated_at": conversation.updated_at.isoformat() if conversation.updated_at else None,
+        })
+    return {"conversations": results}
+
+
+@app.get("/api/v1/conversations/{conversation_id}/messages", dependencies=[Depends(require_api_token)])
+async def get_conversation_messages(
+    conversation_id: UUID,
+    limit: int = Query(default=200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_api_token),
+):
+    """Return a bounded message page after verifying conversation ownership."""
+    conversation = await db.get(Conversation, str(conversation_id))
+    if conversation is None or conversation.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    rows = (await db.execute(
+        select(Message)
+        .where(Message.conversation_id == str(conversation_id))
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(limit)
+    )).scalars().all()
+    messages = [{
+        "id": item.id,
+        "role": item.role,
+        "content": item.content,
+        "model": item.model,
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+    } for item in reversed(rows) if item.role in {"user", "assistant"}]
+    return {"conversation_id": str(conversation_id), "messages": messages}
+
+
 @app.post("/api/v1/chat", response_model=ChatResponse, dependencies=[Depends(require_api_token)])
 async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depends(get_db),
               current_user: User = Depends(require_api_token)) -> ChatResponse:
