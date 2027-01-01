@@ -2080,3 +2080,32 @@ footer span {
   .file-item { align-items: flex-start; flex-direction: column; }
   .file-actions { width: 100%; }
 }
+
+.generated-file-form {
+  display: grid;
+  gap: 12px;
+}
+.generated-file-form label {
+  display: grid;
+  gap: 6px;
+  color: #a7b6d5;
+  font-size: 11px;
+}
+.generated-file-form input,
+.generated-file-form textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid rgba(116,139,219,.32);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #eaf0ff;
+  background: #101a31;
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+.generated-file-form .form-feedback {
+  margin: 0;
+  color: #91a1c4;
+  font-size: 10px;
+}
