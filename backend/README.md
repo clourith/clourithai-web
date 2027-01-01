@@ -250,3 +250,23 @@ Implemented on the isolated `v4-architecture` branch; not deployed:
 - Migration: `migrations/versions/0006_project_tasks.py`.
 
 Not yet implemented: project sharing, hard deletion/export, task-run endpoints/workers, n8n workflow bridge, calendar, notifications, scheduled automation, and the Projects/Tasks frontend. The `TaskRun` table is a schema placeholder only; no task execution is advertised until an isolated executor and permission/confirmation flow exist. Admins do not get silent access to private project content.
+
+
+## Automation Center (initial n8n bridge)
+
+Implemented on the isolated `v4-architecture` branch; not deployed:
+- Administrator-managed templates are registered by a stable `workflow_key`.
+- Only fixed n8n webhook paths (`webhook/<slug>` or `webhook-test/<slug>`) are accepted; users cannot supply URLs, hosts, ports, or webhook paths.
+- Users can list enabled templates, request runs, confirm templates that require confirmation, inspect their own run history, and cancel runs before dispatch.
+- Each run is owned by the requesting user. Other users receive 404 for its confirmation/cancellation and never see it in their run list.
+- `Idempotency-Key` prevents duplicate dispatches per user.
+- The bridge sends a timestamped HMAC-SHA256 signature and stable run ID to n8n. Redirects are disabled; raw upstream response bodies and secrets are not stored.
+- Payload size is limited to 32 KB; bridge timeout is capped at 30 seconds.
+- Migration: `migrations/versions/0007_automation_center.py`.
+
+Required server-side settings (never put these in frontend code or Git):
+- `N8N_WEBHOOK_BASE_URL`: trusted n8n base URL, e.g. the internal service URL or the HTTPS n8n domain.
+- `AUTOMATION_WEBHOOK_SECRET`: random secret of at least 32 characters, shared with the n8n verification workflow.
+- `AUTOMATION_TIMEOUT_SECONDS`: optional timeout (default 20, hard cap 30 seconds).
+
+This is a synchronous first bridge, not yet a durable worker/queue. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Scheduled triggers, durable retries, live progress, per-action scopes, and a UI remain pending. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
