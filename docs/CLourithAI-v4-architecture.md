@@ -81,6 +81,10 @@ La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda l
 - Detección de contradicciones y caducidad; no convertir una respuesta aislada en hecho confirmado.
 
 ### Learning Pipeline
+- Primera fase implementada en la API: expedientes de aprendizaje, recogida secuencial de hasta tres modelos locales Ollama instalados, observaciones con procedencia, revisión manual y creación de recuerdos candidatos.
+- Cada respuesta se almacena como observación pendiente; no se promociona automáticamente a conocimiento verificado.
+- La ejecución usa `keep_alive: 0` para liberar el modelo tras cada turno y reducir la presión de memoria del VPS.
+- Las puntuaciones manuales de relevancia, factualidad y utilidad sirven como rúbrica de revisión, no como garantía de verdad.
 1. Capturar una salida o resultado con su fuente y versión del modelo.
 2. Clasificar tema, sensibilidad, tipo de tarea y nivel de confianza.
 3. Comparar con fuentes independientes o pruebas reproducibles.
@@ -164,7 +168,7 @@ No introducir todos los servicios desde el primer despliegue. Empezar con Postgr
 - Integrar Hermes solo después de comprobar versión, licencia, dependencias y modo local.
 
 ### Etapa 4 — Aprendizaje
-- Centro de aprendizaje, evaluación multi-modelo, procedencia y datasets.
+- Completar pruebas automatizadas del Learning Pipeline y añadir evaluación de contradicciones, verificación documental y datasets versionados.
 - Benchmark de regresión para impedir que un fine-tune empeore tareas importantes.
 - Fine-tuning/LoRA únicamente cuando haya datos suficientes y hardware apropiado.
 
