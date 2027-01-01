@@ -300,3 +300,57 @@ def test_agent_github_tree_inventory_rejects_malformed_and_excessive_trees():
     assert malformed_entry.value.status_code == 422
 
     assert validate_github_tree([{"path": "README.md"}]) == [{"path": "README.md"}]
+
+
+def test_agent_lockfile_parser_is_bounded_and_handles_malformed_roots():
+    import json
+    from app.agents import parse_locked_dependencies, MAX_LOCKED_DEPENDENCIES
+
+    requirements = "\\n".join(f"package{i}==1.0.{i}" for i in range(20))
+    bounded = parse_locked_dependencies("requirements.txt", requirements, max_dependencies=3)
+    assert len(bounded) == 3
+    assert len(parse_locked_dependencies(
+        "requirements.txt",
+        "\\n".join(f"package{i}==1.0.{i}" for i in range(MAX_LOCKED_DEPENDENCIES + 10)),
+    )) == MAX_LOCKED_DEPENDENCIES
+    assert parse_locked_dependencies("package-lock.json", json.dumps(["not", "an", "object"])) == []
+    assert parse_locked_dependencies("package-lock.json", json.dumps({
+        "dependencies": {
+            "parent": {
+                "version": "1.0.0",
+                "dependencies": {
+                    "child": {"version": "2.0.0"},
+                },
+            },
+        },
+    }), max_dependencies=1) == [
+        {"ecosystem": "npm", "name": "parent", "version": "1.0.0"}
+    ]
+
+
+def test_agent_static_finding_budget_also_caps_secret_file_metadata():
+    from app.agents import append_static_finding, MAX_STATIC_FINDINGS
+
+    findings = []
+    for index in range(MAX_STATIC_FINDINGS):
+        assert append_static_finding(findings, {
+            "path": f"secrets/key-{index}.pem",
+            "line": None,
+            "rule": "secret_file_present",
+            "severity": "high",
+        })
+    assert not append_static_finding(findings, {
+        "path": "secrets/overflow.pem",
+        "line": None,
+        "rule": "secret_file_present",
+        "severity": "high",
+    })
+    assert len(findings) == MAX_STATIC_FINDINGS
+
+
+def test_agent_sbom_escapes_scoped_npm_package_names_in_purls():
+    sbom = make_cyclonedx_sbom(
+        "example/agent", "a" * 40,
+        [{"ecosystem": "npm", "name": "@scope/tool", "version": "2.1.0"}],
+    )
+    assert sbom["components"][0]["purl"] == "pkg:npm/%40scope/tool@2.1.0"
