@@ -263,6 +263,23 @@ def make_cyclonedx_sbom(repository: str, commit_sha: str,
     }
 
 
+def decode_github_file_content(payload: Any, max_bytes: int) -> bytes | None:
+    """Decode bounded GitHub Contents API base64 without accepting malformed input."""
+    if not isinstance(payload, dict) or payload.get("encoding") != "base64":
+        return None
+    encoded = payload.get("content")
+    if not isinstance(encoded, str):
+        return None
+    # Reject oversized encoded content before allocating the decoded byte buffer.
+    if len(encoded) > ((max_bytes + 2) // 3) * 4 + 8:
+        return None
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error):
+        return None
+    return raw if len(raw) <= max_bytes else None
+
+
 def extract_commit_tree_sha(commit_payload: dict[str, Any], expected_commit_sha: str) -> str:
     returned_sha = str(commit_payload.get("sha") or "").lower()
     tree_sha = str((commit_payload.get("commit") or {}).get("tree", {}).get("sha") or "").lower()
@@ -590,10 +607,8 @@ async def scan_agent_locked_dependencies(
                 if content_response.status_code != 200:
                     continue
                 content_payload = content_response.json()
-                if content_payload.get("encoding") != "base64" or not isinstance(content_payload.get("content"), str):
-                    continue
-                raw = base64.b64decode(content_payload["content"], validate=False)
-                if len(raw) > 1_000_000:
+                raw = decode_github_file_content(content_payload, 1_000_000)
+                if raw is None:
                     continue
                 try:
                     parsed = parse_locked_dependencies(path, raw.decode("utf-8"))
@@ -725,10 +740,7 @@ async def scan_agent_source_code(
                 if content_response.status_code != 200:
                     return None
                 content_payload = content_response.json()
-                if content_payload.get("encoding") != "base64" or not isinstance(content_payload.get("content"), str):
-                    return None
-                raw_content = base64.b64decode(content_payload["content"], validate=False)
-                return raw_content if len(raw_content) <= 256_000 else None
+                return decode_github_file_content(content_payload, 256_000)
 
             fetched = await asyncio.gather(
                 *(fetch_source(path) for path in candidates),
