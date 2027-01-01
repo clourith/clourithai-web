@@ -357,3 +357,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Extrae versiones exactas de `requirements.txt`, `package-lock.json`, `Cargo.lock` y `poetry.lock` cuando son parseables, con límites de tamaño y cantidad.
 - Genera un SBOM CycloneDX 1.5 y consulta OSV en lote para esas versiones; muestra IDs de avisos y estado del servicio. No ejecuta scripts ni instala paquetes.
 - Cobertura parcial: no detecta dependencias sin pin, todos los formatos, binarios, vulnerabilidades privadas o problemas de código. Un resultado sin alertas no equivale a aprobación de seguridad. La instalación continúa desactivada.
+
+
+### Code Studio — workspace editable por proyecto
+
+- Cada proyecto puede contener archivos de texto/código privados en base de datos, con rutas relativas, SHA-256, control de concurrencia optimista y aislamiento por propietario.
+- Límites: 512 KiB por archivo, 10 MiB y 500 archivos por proyecto. Se bloquean rutas de traversal, el directorio `.git`, archivos `.env` y claves privadas. Los eventos guardan solo ruta y tamaño, no contenido.
+- La UI permite crear, abrir, editar, guardar y eliminar archivos. La ejecución de código permanece desactivada; todavía no hay IDE avanzado, terminal ni preview ejecutable.
