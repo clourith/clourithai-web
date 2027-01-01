@@ -46,6 +46,7 @@
         <a class="nav-item" href="#" data-view="home"><span class="nav-icon">◉</span> Chat IA</a>
         <a class="nav-item" href="#" data-view="projects"><span class="nav-icon">▣</span> Proyectos</a>
         <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
+        <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
         <a class="nav-item" href="#"><span class="nav-icon">✧</span> Agentes</a>
         <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
@@ -267,7 +268,41 @@
         </div>
       </section>
 
-      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
+
+      <section class="module-view hidden" id="integrationsView">
+        <div class="module-header">
+          <div><div class="eyebrow">INTEGRATION HUB · CONEXIONES PERSONALES</div><h2>Conexiones externas</h2><p>Vincula servicios con tus propias credenciales. Cada cuenta mantiene sus conexiones aisladas.</p></div>
+          <button class="secondary-action" id="refreshIntegrations" type="button">↻ Actualizar</button>
+        </div>
+        <div class="module-columns">
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Conectar GitHub · solo lectura</h3></div>
+            <form class="stacked-form" id="githubConnectForm">
+              <label>Nombre para esta conexión<input name="label" required maxlength="120" value="Mi GitHub" placeholder="Mi GitHub personal"></label>
+              <label>Personal Access Token<input name="api_key" type="password" required minlength="8" maxlength="4096" autocomplete="off" placeholder="ghp_… o github_pat_…"></label>
+              <button class="primary-action" type="submit">Guardar credencial y conectar</button>
+              <p class="form-feedback" id="githubConnectFeedback"></p>
+            </form>
+            <p class="module-note">Usa un token de mínimo privilegio con permisos de lectura de metadatos de repositorios. El token se cifra en el servidor y no vuelve a mostrarse. Para usuarios normales, el administrador debe habilitar primero el proveedor GitHub.</p>
+          </div>
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Mis conexiones</h3></div>
+            <div id="integrationConnections" class="module-list"><div class="empty-state">Cargando conexiones…</div></div>
+          </div>
+        </div>
+        <div class="module-columns">
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Mis credenciales guardadas</h3></div>
+            <div id="integrationCredentials" class="module-list"><div class="empty-state">Cargando credenciales…</div></div>
+          </div>
+          <div class="panel-card module-panel">
+            <div class="panel-title"><h3>Repositorios de GitHub</h3></div>
+            <div id="githubRepositories" class="module-list"><div class="empty-state">Selecciona una conexión para consultar sus repositorios.</div></div>
+          </div>
+        </div>
+        <p class="module-note">En esta primera fase solo se consultan la identidad y los metadatos de repositorios. No se crean ramas, commits, incidencias ni pull requests desde ClourithAI.</p>
+      </section>
+\n      <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
     </main>
   </div>
   <script src="/app.js"></script>
