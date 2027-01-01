@@ -254,7 +254,7 @@ async def task_calendar(
     end_at = end or (now + timedelta(days=30))
     if start_at.tzinfo is None or end_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Calendar range must include timezone information")
-    if end_at <= start_at or (end_at - start_at).days > 366:
+    if end_at <= start_at or (end_at - start_at) > timedelta(days=366):
         raise HTTPException(status_code=422, detail="Calendar range must be positive and no longer than 366 days")
     rows = (await db.execute(
         select(Task, Project.name)
