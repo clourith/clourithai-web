@@ -134,7 +134,10 @@ async def owned_connection(db: AsyncSession, user: User, connection_id: str) -> 
 async def github_create_pull_request(token: str, repository: str, payload: GitHubPullRequestCreate) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
         raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
-    if any(char in payload.head + payload.base for char in "\r\n"):
+    owner, repo_name = repository.split("/", 1)
+    if owner in {".", ".."} or repo_name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    if any(ord(char) < 32 for char in payload.head + payload.base):
         raise HTTPException(status_code=422, detail="Invalid branch name")
     headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
     body = {"title": payload.title.strip(), "head": payload.head.strip(),
