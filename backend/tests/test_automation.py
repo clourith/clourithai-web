@@ -178,3 +178,42 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_worker_blocks_queued_run_after_grant_revocation(tmp_path, monkeypatch):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'revoked.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(id="user-a", username="alice", username_normalized="alice",
+                        password_hash="unused", role="user", is_active=True))
+            db.add(AutomationTemplate(
+                id="template-1", workflow_key="approved-workflow",
+                name="Workflow aprobado", webhook_path="webhook/approved-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="user-a",
+            ))
+            await db.flush()
+            db.add(AutomationAccessGrant(user_id="user-a", template_id="template-1", allowed=False))
+            from app.db import AutomationRun
+            db.add(AutomationRun(
+                id="run-1", template_id="template-1", user_id="user-a",
+                idempotency_key="queued-run-0001", input_json="{}", status="queued",
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+    try:
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+
+        async def verify():
+            from app.db import AutomationRun
+            async with sessions() as db:
+                row = await db.get(AutomationRun, "run-1")
+                assert row.status == "failed"
+                assert row.error_code == "permission_revoked"
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
