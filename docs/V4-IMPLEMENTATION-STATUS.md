@@ -342,3 +342,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La UI permite crear repeticiones, consultar próxima ejecución y pausar/reanudar. Las ejecuciones siguen pasando por callback firmado para confirmar el resultado real de n8n.
 
 - Code Studio añade también una plantilla inicial de videojuego 2D Godot 4 con proyecto, escena principal y script de movimiento del personaje. Se descarga como ZIP; no ejecuta el motor ni scripts.
+
+
+## System Monitor — estado de servicios
+
+- Añadido endpoint administrativo `/api/v1/system/services` que comprueba conectividad con la base de datos, Ollama, n8n, worker de voz y SearXNG configurado.
+- La vista de hardware/modelos muestra disponibilidad, no configurado o no disponible. Las comprobaciones tienen timeout corto y no exponen credenciales ni respuestas completas de servicios.
+- La disponibilidad HTTP no garantiza que un workflow, modelo o permiso concreto esté listo; la comprobación no sustituye pruebas funcionales.
