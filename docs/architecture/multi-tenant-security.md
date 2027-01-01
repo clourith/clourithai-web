@@ -1,6 +1,6 @@
 # ClourithAI v4 — aislamiento multiusuario y seguridad de datos
 
-Estado: diseño normativo para la implementación del backend.  
+Estado: contrato normativo con implementación parcial en backend y pruebas de regresión en curso.  
 Ámbito: rama `v4-architecture`. No modifica producción ni la rama `main`.
 
 ## 1. Objetivo y regla principal
@@ -97,3 +97,25 @@ Este módulo solo se puede marcar como implementado cuando:
 5. la documentación de despliegue y migración está actualizada.
 
 **Importante:** este documento define el contrato de seguridad. No afirma que los controles estén ya implementados. El repositorio inspeccionado contiene actualmente el frontend estático y referencias a una API externa; la implementación del backend debe localizarse o incorporarse antes de declarar el aislamiento multiusuario como terminado.
+
+
+## 9. Estado de implementación verificado en la rama v4-architecture
+
+La base de backend ya existe en `backend/app/`; este documento no sustituye al código. La revisión de la rama confirma:
+
+- Sesiones opacas almacenadas como hash, cookie de sesión `HttpOnly; Secure; SameSite=Strict`, CSRF vinculado mediante HMAC y limitación persistente de intentos de login.
+- Alta de cuentas exclusivamente mediante endpoint administrativo; desactivación de cuenta revoca sus sesiones activas.
+- Autorización de modelos locales mediante concesiones explícitas por usuario; las operaciones del catálogo y los trabajos de descarga están reservados al administrador.
+- Conversaciones y mensajes se consultan mediante una conversación propiedad del usuario autenticado; memoria, proyectos, tareas, archivos, workspace, integraciones y automatizaciones aplican filtros de propiedad.
+- El worker de automatizaciones y sus resultados mantienen un propietario de usuario y permisos específicos.
+
+Se ha añadido una prueba de regresión en `backend/tests/test_auth.py` que crea una conversación perteneciente a otra cuenta y verifica que el intento de añadir mensajes con una sesión distinta responde 404. La prueba se ejecuta en el workflow `Backend tests` de GitHub Actions.
+
+### Pendiente antes de considerar el aislamiento completo
+
+- Ejecutar y revisar el resultado de CI del commit que incorpora la nueva prueba.
+- Ampliar pruebas negativas entre dos cuentas para cada recurso, incluidos resultados de workers, RAG, notificaciones y exportaciones.
+- Revisar la revocación de permisos durante trabajos ya encolados y la aplicación efectiva de límites/cuotas de proveedores.
+- Completar la verificación de despliegue en staging, migraciones, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
+
+La existencia de código y pruebas no equivale a una certificación de seguridad ni demuestra que el entorno de producción esté protegido; el despliegue v4 permanece separado.
