@@ -20,6 +20,8 @@ def upgrade() -> None:
         sa.Column("user_id", sa.String(36), sa.ForeignKey("users.id", ondelete="CASCADE"),
                   nullable=False),
         sa.Column("model", sa.String(200), nullable=False),
+        sa.Column("grant_resource_type", sa.String(32), nullable=False),
+        sa.Column("grant_resource_id", sa.String(200), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
                   server_default=sa.text("CURRENT_TIMESTAMP")),
