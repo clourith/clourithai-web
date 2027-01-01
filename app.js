@@ -274,6 +274,180 @@ async function loadCollaborationModels() {
     }
 }
 
+async function loadIntegrationWorkspace() {
+    const connectionsEl = document.getElementById('integrationConnections');
+    const credentialsEl = document.getElementById('integrationCredentials');
+    if (!connectionsEl || !credentialsEl || !currentUser) return;
+    try {
+        const [connectionData, credentialData] = await Promise.all([
+            apiRequest('/api/v1/integrations/connections'),
+            apiRequest('/api/v1/auth/credentials')
+        ]);
+        connectionsEl.replaceChildren();
+        const connections = connectionData.connections || [];
+        if (!connections.length) {
+            addEmptyState(connectionsEl, 'Todavía no tienes conexiones externas.');
+        } else {
+            connections.forEach(connection => {
+                const card = document.createElement('article');
+                card.className = 'integration-item';
+                const title = document.createElement('b');
+                title.textContent = connection.label + ' · ' + connection.external_username;
+                const meta = document.createElement('small');
+                meta.textContent = 'GitHub · ' + connection.status + ' · Permisos: ' +
+                    ((connection.scopes || []).join(', ') || 'no declarados');
+                const actions = document.createElement('div');
+                actions.className = 'integration-actions';
+                const repos = document.createElement('button');
+                repos.type = 'button';
+                repos.className = 'secondary-action';
+                repos.textContent = 'Ver repositorios';
+                repos.disabled = connection.status !== 'active';
+                repos.addEventListener('click', () => loadGitHubRepositories(connection.id));
+                const disconnect = document.createElement('button');
+                disconnect.type = 'button';
+                disconnect.className = 'secondary-action';
+                disconnect.textContent = 'Desconectar';
+                disconnect.disabled = connection.status !== 'active';
+                disconnect.addEventListener('click', () => disconnectIntegration(connection.id));
+                actions.append(repos, disconnect);
+                card.append(title, meta, actions);
+                connectionsEl.appendChild(card);
+            });
+        }
+
+        credentialsEl.replaceChildren();
+        const credentials = credentialData.credentials || [];
+        if (!credentials.length) {
+            addEmptyState(credentialsEl, 'No hay credenciales guardadas.');
+        } else {
+            credentials.forEach(credential => {
+                const card = document.createElement('article');
+                card.className = 'integration-item';
+                const title = document.createElement('b');
+                title.textContent = credential.label + ' · ' + credential.provider;
+                const meta = document.createElement('small');
+                meta.textContent = credential.is_active
+                    ? 'Activa · termina en ' + (credential.masked_suffix || '••••')
+                    : 'Revocada';
+                const actions = document.createElement('div');
+                actions.className = 'integration-actions';
+                if (credential.provider === 'github' && credential.is_active) {
+                    const connect = document.createElement('button');
+                    connect.type = 'button';
+                    connect.className = 'secondary-action';
+                    connect.textContent = 'Conectar';
+                    connect.addEventListener('click', () => connectGithubCredential(credential.id, credential.label));
+                    actions.appendChild(connect);
+                    const revoke = document.createElement('button');
+                    revoke.type = 'button';
+                    revoke.className = 'secondary-action';
+                    revoke.textContent = 'Revocar clave';
+                    revoke.addEventListener('click', () => revokeIntegrationCredential(credential.id));
+                    actions.appendChild(revoke);
+                }
+                card.append(title, meta, actions);
+                credentialsEl.appendChild(card);
+            });
+        }
+    } catch (error) {
+        addEmptyState(connectionsEl, 'No se pudieron cargar las conexiones: ' + error.message);
+        addEmptyState(credentialsEl, 'No se pudieron cargar las credenciales.');
+    }
+}
+
+async function connectGithubCredential(credentialId, label) {
+    const feedback = document.getElementById('githubConnectFeedback');
+    try {
+        await apiRequest('/api/v1/integrations/github/connect', {
+            method: 'POST',
+            body: JSON.stringify({ credential_id: credentialId, label })
+        });
+        if (feedback) feedback.textContent = 'GitHub conectado correctamente en modo solo lectura.';
+        await loadIntegrationWorkspace();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo conectar GitHub: ' + error.message;
+    }
+}
+
+async function loadGitHubRepositories(connectionId) {
+    const container = document.getElementById('githubRepositories');
+    addEmptyState(container, 'Consultando repositorios de GitHub…');
+    try {
+        const data = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/repos');
+        container.replaceChildren();
+        if (!data.repositories?.length) {
+            addEmptyState(container, 'No se encontraron repositorios en esta página.');
+            return;
+        }
+        data.repositories.forEach(repository => {
+            const row = document.createElement('div');
+            row.className = 'integration-item';
+            const link = document.createElement('a');
+            link.href = repository.url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = repository.full_name || repository.name || 'Repositorio';
+            const meta = document.createElement('small');
+            meta.textContent = (repository.private ? 'Privado' : 'Público') +
+                (repository.archived ? ' · Archivado' : '') +
+                (repository.description ? ' · ' + repository.description : '');
+            row.append(link, meta);
+            container.appendChild(row);
+        });
+    } catch (error) {
+        addEmptyState(container, 'No se pudieron consultar los repositorios: ' + error.message);
+    }
+}
+
+async function disconnectIntegration(connectionId) {
+    if (!window.confirm('¿Desconectar esta cuenta de GitHub? La credencial guardada no se eliminará.')) return;
+    try {
+        await apiRequest('/api/v1/integrations/connections/' + encodeURIComponent(connectionId), { method: 'DELETE' });
+        await loadIntegrationWorkspace();
+        addEmptyState(document.getElementById('githubRepositories'), 'Conexión desconectada.');
+    } catch (error) {
+        window.alert('No se pudo desconectar: ' + error.message);
+    }
+}
+
+async function revokeIntegrationCredential(credentialId) {
+    if (!window.confirm('¿Revocar esta credencial? Las conexiones que dependan de ella también quedarán revocadas.')) return;
+    try {
+        await apiRequest('/api/v1/auth/credentials/' + encodeURIComponent(credentialId), { method: 'DELETE' });
+        await loadIntegrationWorkspace();
+    } catch (error) {
+        window.alert('No se pudo revocar la credencial: ' + error.message);
+    }
+}
+
+const githubConnectForm = document.getElementById('githubConnectForm');
+githubConnectForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const formData = new FormData(githubConnectForm);
+    const label = String(formData.get('label') || '').trim();
+    const apiKey = String(formData.get('api_key') || '');
+    const feedback = document.getElementById('githubConnectFeedback');
+    const submit = githubConnectForm.querySelector('button[type="submit"]');
+    if (!label || !apiKey) return;
+    submit.disabled = true;
+    if (feedback) feedback.textContent = 'Guardando credencial cifrada y verificando GitHub…';
+    try {
+        const credential = await apiRequest('/api/v1/auth/credentials', {
+            method: 'POST',
+            body: JSON.stringify({ provider: 'github', label, api_key: apiKey })
+        });
+        githubConnectForm.querySelector('[name="api_key"]').value = '';
+        await connectGithubCredential(credential.id, label);
+        await loadIntegrationWorkspace();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo guardar o conectar la credencial: ' + error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
+document.getElementById('refreshIntegrations')?.addEventListener('click', loadIntegrationWorkspace);
+
 document.getElementById('collaborationMode')?.addEventListener('change', event => {
     const reviewerField = document.getElementById('reviewerModelField');
     reviewerField?.classList.toggle('hidden', event.target.value === 'direct');
