@@ -48,6 +48,41 @@ async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
     return recovered
 
 
+async def expire_stale_runs(session_factory=SessionLocal) -> int:
+    """Fail runs that never receive an n8n completion callback within the configured window."""
+    timeout_seconds = max(60.0, min(float(settings.automation_callback_timeout_seconds), 86_400.0))
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=timeout_seconds)
+    expired = 0
+    async with session_factory() as db:
+        rows = (await db.execute(
+            select(AutomationRun)
+            .where(
+                AutomationRun.status == "running",
+                AutomationRun.started_at.is_not(None),
+                AutomationRun.started_at <= cutoff,
+            )
+            .with_for_update(skip_locked=True)
+        )).scalars().all()
+        now = datetime.now(timezone.utc)
+        for row in rows:
+            row.status = "failed"
+            row.error_code = "callback_timeout"
+            row.finished_at = now
+            row.response_summary = "n8n did not send a completion callback before the deadline"
+            _add_failure_notification(db, row)
+            if row.task_run_id:
+                task_run = await db.get(TaskRun, row.task_run_id)
+                if task_run is not None and task_run.status == "running":
+                    task_run.status = "failed"
+                    task_run.error_code = "callback_timeout"
+                    task_run.summary = row.response_summary
+                    task_run.finished_at = now
+            expired += 1
+        if expired:
+            await db.commit()
+    return expired
+
+
 async def process_due_schedule(session_factory=SessionLocal) -> bool:
     """Materialize at most one due recurring schedule into a durable queued run."""
     async with session_factory() as db:
@@ -227,6 +262,7 @@ async def run_worker(session_factory=SessionLocal) -> None:
     poll = max(0.25, min(float(settings.automation_worker_poll_seconds), 10.0))
     logger.info("Automation worker started (poll %.2fs)", poll)
     while True:
+        await expire_stale_runs(session_factory)
         did_schedule = await process_due_schedule(session_factory)
         did_work = await process_one_run(session_factory)
         if not did_work and not did_schedule:
