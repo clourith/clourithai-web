@@ -137,6 +137,40 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     item["resource_id"] == "qwen2.5:3b" and item["allowed"] is False
                     for item in after_revoke.json()["grants"]
                 )
+
+                # The actual chat endpoint must enforce the revoked grant too,
+                # not just hide the model from the model picker.
+                class FakeTagsResponse:
+                    def raise_for_status(self):
+                        return None
+
+                    def json(self):
+                        return {"models": [{"name": "qwen2.5:3b"}]}
+
+                class FakeTagsClient:
+                    def __init__(self, *args, **kwargs):
+                        pass
+
+                    async def __aenter__(self):
+                        return self
+
+                    async def __aexit__(self, *args):
+                        return False
+
+                    async def get(self, url):
+                        return FakeTagsResponse()
+
+                monkeypatch.setattr(core.httpx, "AsyncClient", FakeTagsClient)
+                denied_chat_after_revoke = friend_client.post(
+                    "/api/v1/chat",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={
+                        "sessionId": "00000000-0000-0000-0000-000000000098",
+                        "message": "No debería poder utilizar el modelo revocado",
+                        "model": "qwen2.5:3b",
+                    },
+                )
+                assert denied_chat_after_revoke.status_code == 403
                 friend_memory = friend_client.post(
                     "/api/v1/memories",
                     headers={"X-CSRF-Token": friend_csrf},
