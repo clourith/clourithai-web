@@ -17,7 +17,8 @@
 | Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
-| Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |\n| Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
+| Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
+| Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
 | TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
