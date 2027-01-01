@@ -211,8 +211,16 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         )
         assert binary.status_code == 422
 
+        events = client.get(f"/api/v1/projects/{project_id}/events")
+        assert events.status_code == 200
+        event_types = {item["event_type"] for item in events.json()["events"]}
+        assert "project.created" in event_types
+        assert "workspace.file.created" in event_types
+        assert "workspace.archive.imported" in event_types
+
         current["id"] = "workspace-b"
         assert client.get(f"/api/v1/projects/{project_id}/workspace/files").status_code == 404
+        assert client.get(f"/api/v1/projects/{project_id}/events").status_code == 404
         assert client.get(f"{base}/{file_id}").status_code == 404
         assert client.put(f"{base}/{file_id}", json={
             "content": "intrusion", "expected_sha256": updated.json()["sha256"],
