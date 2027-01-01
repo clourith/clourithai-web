@@ -664,6 +664,9 @@ async def review_learning_observation(
     observation = await db.get(LearningObservation, str(observation_id))
     if observation is None:
         raise HTTPException(status_code=404, detail="Learning observation not found")
+    parent_run = await db.get(LearningRun, observation.run_id)
+    if parent_run is None or parent_run.status in {"completed", "archived"}:
+        raise HTTPException(status_code=409, detail="The parent learning run is closed")
     observation.review_status = payload.review_status
     observation.relevance_score = payload.relevance_score
     observation.factuality_score = payload.factuality_score
@@ -684,6 +687,8 @@ async def create_learning_candidate(
     run = await db.get(LearningRun, str(run_id))
     if run is None:
         raise HTTPException(status_code=404, detail="Learning run not found")
+    if run.status == "archived":
+        raise HTTPException(status_code=409, detail="Archived learning runs cannot create candidates")
     ids = [str(item) for item in payload.observation_ids]
     if len(set(ids)) != len(ids):
         raise HTTPException(status_code=422, detail="Duplicate observation IDs are not allowed")
