@@ -85,7 +85,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert connected.status_code == 201, connected.text
         result = connected.json()
         assert result["external_username"] == "alice-gh"
-        assert result["write_enabled"] is False
+        assert result["write_enabled"] == "requires_token_permission_and_confirmation"
         assert "token" not in connected.text.lower()
         connection_id = result["id"]
 
@@ -97,7 +97,7 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         repos = client.get(f"/api/v1/integrations/{connection_id}/github/repos")
         assert repos.status_code == 200
         assert repos.json()["repositories"][0]["private"] is True
-        assert repos.json()["write_enabled"] is False
+        assert repos.json()["write_enabled"] == "requires_token_permission_and_confirmation"
 
         current["id"] = "user-b"
         assert client.get("/api/v1/integrations/connections").json()["connections"] == []
