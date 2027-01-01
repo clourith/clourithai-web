@@ -654,6 +654,16 @@ def test_github_json_reader_enforces_response_budget():
             await _read_bounded_github_json(malformed, max_bytes=100)
         assert exc.value.status_code == 502
 
+        class ChunkStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"login":'
+                yield b'"alice"}'
+
+        streamed = httpx.Response(200, stream=ChunkStream())
+        with pytest.raises(integrations.HTTPException) as exc:
+            await _read_bounded_github_json(streamed, max_bytes=8)
+        assert exc.value.status_code == 502
+
     asyncio.run(run_checks())
 
 
