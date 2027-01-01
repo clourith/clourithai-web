@@ -24,7 +24,7 @@
 | Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados, prioridades, fechas, agenda de vencimientos, workspace privado de archivos de proyecto con edición, import/export ZIP y preview HTML estática aislada; eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso | Worker/bridge/callback reales en Coolify, retries/backoff y ejecución real en staging pendientes |
 | TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
-| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
+| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo, Consejo de tres modelos y Planificador de tres modelos con descomposición, workers secuenciales e integración; selección de modelos, grants por usuario, historial privado y UI integrada | Debate iterativo, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
 ## Especificado, pero todavía no implementado
 
