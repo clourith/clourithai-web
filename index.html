@@ -47,7 +47,7 @@
         <a class="nav-item" href="#" data-view="projects"><span class="nav-icon">▣</span> Proyectos</a>
         <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
-        <a class="nav-item" href="#"><span class="nav-icon">✧</span> Agentes</a>
+        <a class="nav-item" href="#" data-view="agents"><span class="nav-icon">✧</span> Agentes</a>
         <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
         <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
@@ -313,6 +313,31 @@
           </div>
         </div>
         <p class="module-note">En esta primera fase solo se consultan la identidad y los metadatos de repositorios. No se crean ramas, commits, incidencias ni pull requests desde ClourithAI.</p>
+      </section>
+
+
+      <section class="module-view hidden" id="agentsView">
+        <div class="module-header">
+          <div><div class="eyebrow">AGENT HUB · CATÁLOGO DE CÓDIGO ABIERTO</div><h2>Agentes IA</h2><p>Descubre agentes y herramientas de código abierto para ampliar ClourithAI.</p></div>
+          <button class="secondary-action" id="refreshAgents" type="button">↻ Actualizar</button>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Buscar agentes en GitHub</h3></div>
+          <form class="agent-search-form" id="agentSearchForm">
+            <input name="query" minlength="2" maxlength="100" required placeholder="Ej. coding agent, autonomous agent, research agent">
+            <button class="primary-action" type="submit">Buscar</button>
+          </form>
+          <p class="module-note">El catálogo es una herramienta de descubrimiento, no una auditoría de seguridad. Las estrellas o popularidad no garantizan calidad ni seguridad.</p>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Selección inicial de proyectos</h3></div>
+          <div id="agentShortlist" class="agent-grid"><div class="empty-state">Consultando proyectos conocidos…</div></div>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Resultados de búsqueda</h3></div>
+          <div id="agentSearchResults" class="agent-grid"><div class="empty-state">Busca un agente para ver resultados.</div></div>
+        </div>
+        <p class="module-note">La instalación de agentes permanece desactivada hasta completar revisión de licencia, dependencias, actividad, permisos, requisitos y aislamiento. Solo el administrador podrá instalar o eliminar agentes aprobados.</p>
       </section>
 
       <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
