@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -586,6 +587,72 @@ async def get_learning_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
         .order_by(LearningObservation.created_at, LearningObservation.id)
     )).scalars().all())
     return {**summary, "observations": [observation_to_response(item) for item in observations]}
+
+
+@app.get("/api/v1/learning/runs/{run_id}/quality",
+         dependencies=[Depends(require_admin)])
+async def learning_run_quality(run_id: UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    run = await db.get(LearningRun, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Learning run not found")
+    observations = list((await db.execute(
+        select(LearningObservation).where(LearningObservation.run_id == run.id)
+        .order_by(LearningObservation.created_at, LearningObservation.id)
+    )).scalars().all())
+    fingerprints: dict[str, list[str]] = {}
+    for item in observations:
+        normalized = " ".join(item.content.casefold().split())
+        if normalized:
+            digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+            fingerprints.setdefault(digest, []).append(item.id)
+    duplicate_groups = [
+        {"observation_ids": ids, "count": len(ids)}
+        for ids in fingerprints.values() if len(ids) > 1
+    ]
+    reviewed = [item for item in observations if item.review_status == "reviewed"]
+    pending = sum(item.review_status == "pending" for item in observations)
+    rejected = sum(item.review_status == "rejected" for item in observations)
+    source_counts: dict[str, int] = {}
+    for item in observations:
+        source = item.model or item.source_ref or item.source_type
+        source_counts[source] = source_counts.get(source, 0) + 1
+    warnings = []
+    if duplicate_groups:
+        warnings.append("duplicate_observations")
+    if pending:
+        warnings.append("unreviewed_observations")
+    if len(source_counts) < 2 and len(observations) > 1:
+        warnings.append("low_source_diversity")
+    score_items = [
+        item for item in reviewed
+        if item.relevance_score is not None and item.factuality_score is not None
+        and item.usefulness_score is not None
+    ]
+    averages = None
+    if score_items:
+        count = len(score_items)
+        averages = {
+            "relevance": round(sum(item.relevance_score for item in score_items) / count, 2),
+            "factuality": round(sum(item.factuality_score for item in score_items) / count, 2),
+            "usefulness": round(sum(item.usefulness_score for item in score_items) / count, 2),
+        }
+    return {
+        "run_id": run.id,
+        "observation_count": len(observations),
+        "reviewed_count": len(reviewed),
+        "pending_count": pending,
+        "rejected_count": rejected,
+        "duplicate_groups": duplicate_groups,
+        "source_counts": source_counts,
+        "average_review_scores": averages,
+        "warnings": warnings,
+        "automatic_fact_verification": False,
+        "recommendation": (
+            "Revisar duplicados y observaciones pendientes antes de crear conocimiento candidato."
+            if warnings else "No se detectaron duplicados exactos ni observaciones pendientes."
+        ),
+        "disclaimer": "El análisis detecta duplicados exactos y cobertura de revisión; no demuestra veracidad ni detecta contradicciones semánticas.",
+    }
 
 
 @app.patch("/api/v1/learning/runs/{run_id}", response_model=LearningRunResponse,
