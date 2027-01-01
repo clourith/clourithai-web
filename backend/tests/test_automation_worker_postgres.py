@@ -153,3 +153,81 @@ def test_postgres_recovery_skips_run_locked_by_callback(monkeypatch):
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state():
+    database_url = os.getenv("CL_POSTGRES_TEST_URL")
+    if not database_url:
+        pytest.skip("CL_POSTGRES_TEST_URL is not configured")
+
+    async def scenario():
+        engine = create_async_engine(database_url, pool_size=5, max_overflow=0)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        suffix = uuid4().hex[:10]
+        user_id = f"cancel-race-{suffix}"
+        template_id = str(uuid4())
+        run_id = str(uuid4())
+        worker_locked = asyncio.Event()
+        cancel_result: list[str] = []
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            async with sessions() as db:
+                db.add(User(
+                    id=user_id, username=f"cancel-race-{suffix}",
+                    username_normalized=f"cancel-race-{suffix}",
+                    password_hash="unused", role="admin", is_active=True,
+                ))
+                await db.flush()
+                db.add(AutomationTemplate(
+                    id=template_id, workflow_key=f"cancel-race-{suffix}",
+                    name="Cancel race test", webhook_path="webhook/cancel-race",
+                    enabled=True, requires_confirmation=False, created_by_user_id=user_id,
+                ))
+                await db.flush()
+                db.add(AutomationRun(
+                    id=run_id, template_id=template_id, user_id=user_id,
+                    idempotency_key=f"cancel-race-{run_id}", input_json="{}", status="queued",
+                ))
+                await db.commit()
+
+            async def cancellation_request():
+                await worker_locked.wait()
+                async with sessions() as cancel_db:
+                    row = (await cancel_db.execute(
+                        select(AutomationRun).where(
+                            AutomationRun.id == run_id, AutomationRun.user_id == user_id
+                        ).with_for_update()
+                    )).scalar_one()
+                    cancel_result.append(row.status)
+                    if row.status in {"pending_confirmation", "queued"}:
+                        row.status = "cancelled"
+                    await cancel_db.commit()
+
+            async with sessions() as worker_db:
+                await worker_db.begin()
+                row = (await worker_db.execute(
+                    select(AutomationRun).where(
+                        AutomationRun.id == run_id, AutomationRun.status == "queued"
+                    ).with_for_update(skip_locked=True)
+                )).scalar_one()
+                worker_locked.set()
+                cancel_task = asyncio.create_task(cancellation_request())
+                await asyncio.sleep(0.1)
+                row.status = "dispatching"
+                await worker_db.commit()
+                await cancel_task
+
+            assert cancel_result == ["dispatching"]
+            async with sessions() as db:
+                row = await db.get(AutomationRun, run_id)
+                assert row.status == "dispatching"
+        finally:
+            async with sessions() as db:
+                await db.execute(AutomationRun.__table__.delete().where(AutomationRun.id == run_id))
+                await db.execute(AutomationTemplate.__table__.delete().where(AutomationTemplate.id == template_id))
+                await db.execute(User.__table__.delete().where(User.id == user_id))
+                await db.commit()
+            await engine.dispose()
+
+    asyncio.run(scenario())
