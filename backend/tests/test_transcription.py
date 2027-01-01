@@ -39,6 +39,23 @@ class FakeVoiceClient:
         return FakeVoiceResponse()
 
 
+class FakeVoiceStatusClient:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def get(self, url):
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"status": "ok", "model_size": "tiny", "model_installed": False},
+        )
+
+
 def test_authenticated_transcription_proxies_audio_to_local_worker(monkeypatch):
     async def current_user():
         return SimpleNamespace(id="user-a", role="user")
@@ -82,5 +99,23 @@ def test_transcription_rejects_unsupported_audio_format(monkeypatch):
             data={"language": "es"},
         )
         assert response.status_code == 415
+    finally:
+        core.app.dependency_overrides.clear()
+
+
+def test_transcription_status_reports_missing_admin_provisioned_model(monkeypatch):
+    async def current_user():
+        return SimpleNamespace(id="user-a", role="user")
+
+    core.app.dependency_overrides[transcription.get_current_user] = current_user
+    monkeypatch.setattr(transcription.httpx, "AsyncClient", FakeVoiceStatusClient)
+    monkeypatch.setattr(transcription.settings, "voice_worker_url", "http://voice-worker:8090")
+    monkeypatch.setattr(transcription.settings, "voice_worker_secret", "s" * 48)
+    try:
+        response = TestClient(core.app).get("/api/v1/transcription/status")
+        assert response.status_code == 200
+        assert response.json()["available"] is False
+        assert response.json()["reason"] == "model_not_installed"
+        assert response.json()["model"] == "tiny"
     finally:
         core.app.dependency_overrides.clear()
