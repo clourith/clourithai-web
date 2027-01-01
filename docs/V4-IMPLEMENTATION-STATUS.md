@@ -507,3 +507,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 ### Automation — missing callback deadline
 - The worker periodically expires runs still marked `running` after the configurable `AUTOMATION_CALLBACK_TIMEOUT_SECONDS` window (default 3600 seconds, bounded to 60–86400 seconds). This prevents workflows that never call back from remaining active forever.
 - Expiry records `callback_timeout`, updates the linked task run, and emits one failure notification. Row locking and terminal-state filtering make repeated sweeps idempotent and avoid racing a completion callback.
+
+### Provider credential audit trail — 2027-01-01
+
+- La creación y revocación de credenciales personales registra eventos `credential.created` y `credential.revoked` en la auditoría administrativa, vinculados al ID de credencial.
+- Los metadatos de auditoría contienen únicamente proveedor y etiqueta; nunca incluyen la clave, el ciphertext ni el nonce.
+- La creación exige una concesión explícita del proveedor para cuentas normales. La integración GitHub vuelve a comprobar la concesión y el estado de la credencial en cada operación; revocar cualquiera de ambos bloquea el uso posterior.
+- La prueba de autenticación verifica denegación por defecto, cifrado autenticado ligado a usuario/proveedor, aislamiento entre cuentas, revocación y ausencia de secretos en auditoría. La prueba de Integration Hub verifica también que revocar el grant invalida una conexión existente.
+- La corrección más reciente fuerza el `flush` de la credencial antes de crear el evento para garantizar que el ID generado por la base de datos queda asociado al evento de alta.
+- La inferencia del backend sigue siendo local mediante Ollama. No existe aún una ruta de inferencia API de pago con medición de consumo; `budget_limit_micros` continúa siendo metadato y no debe presentarse como una cuota efectiva.
