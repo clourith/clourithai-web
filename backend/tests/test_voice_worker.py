@@ -90,3 +90,21 @@ def test_voice_worker_loads_only_an_admin_provisioned_local_path(monkeypatch, tm
     assert isinstance(loaded, FakeWhisperModel)
     assert calls[0][0] == str(model_path)
     assert len(calls) == 1
+
+def test_voice_worker_rejects_oversized_stream_before_transcription(monkeypatch):
+    monkeypatch.setattr(voice_worker, "SHARED_SECRET", "s" * 48)
+    monkeypatch.setattr(voice_worker, "MAX_AUDIO_BYTES", 1024)
+    called = {"transcribe": False}
+
+    def unexpected_model():
+        called["transcribe"] = True
+        raise AssertionError("oversized audio must not reach model loading")
+
+    monkeypatch.setattr(voice_worker, "_get_model", unexpected_model)
+    response = TestClient(voice_worker.app).post(
+        "/transcribe",
+        content=b"x" * 1025,
+        headers={"X-ClourithAI-Timestamp": str(int(time.time()))},
+    )
+    assert response.status_code == 413
+    assert called["transcribe"] is False
