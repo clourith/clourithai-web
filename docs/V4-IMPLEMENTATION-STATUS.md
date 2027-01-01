@@ -535,3 +535,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Muestra la duración desde `started_at` cuando existe y explica que una ejecución `running` permanece pendiente del callback firmado de n8n.
 - La vista sigue consultando las ejecuciones cada cinco segundos mientras está abierta, por lo que refleja callbacks y cambios de estado sin actualización manual.
 - No se inventa un porcentaje de progreso: n8n no proporciona todavía eventos de progreso por etapas normalizados. La duración y el estado son datos reales; el progreso interno del workflow queda pendiente de un protocolo explícito.
+
+### Automation Center — eventos de progreso firmados
+
+- Añadido `POST /api/v1/automation-progress/{run_id}` para recibir etapas de n8n autenticadas con HMAC-SHA256, timestamp de cinco minutos y firma ligada al ID de ejecución y al cuerpo canónico.
+- Los eventos requieren secuencia estrictamente creciente; se rechazan replays, eventos fuera de orden, porcentajes descendentes, porcentajes fuera de 0–100 y ejecuciones que ya no están en `running`.
+- Se persiste únicamente la última etapa, porcentaje opcional y secuencia, evitando un historial ilimitado. La interfaz solo muestra porcentaje cuando n8n lo envía; no lo calcula a partir del tiempo transcurrido.
+- La finalización sigue dependiendo del callback firmado terminal; el éxito fija el porcentaje mostrado en 100 %. Las automatizaciones que no emitan eventos conservan el indicador honesto de estado/duración.
+- CI debe validar la nueva migración, la ruta, las pruebas de firma/replay/monotonicidad y los builds. Sigue pendiente conectar un workflow real de n8n en staging; no se ha modificado producción.
