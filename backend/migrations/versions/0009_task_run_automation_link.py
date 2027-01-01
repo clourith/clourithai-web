@@ -14,14 +14,21 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("automation_runs", sa.Column(
-        "task_run_id", sa.String(36),
-        sa.ForeignKey("task_runs.id", ondelete="SET NULL"),
-        nullable=True,
-    ))
+    # Batch mode is required because SQLite cannot ALTER TABLE to add a FK.
+    with op.batch_alter_table("automation_runs") as batch_op:
+        batch_op.add_column(sa.Column("task_run_id", sa.String(36), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_automation_runs_task_run_id_task_runs",
+            "task_runs",
+            ["task_run_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
     op.create_index("ix_automation_runs_task_run_id", "automation_runs", ["task_run_id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_automation_runs_task_run_id", table_name="automation_runs")
-    op.drop_column("automation_runs", "task_run_id")
+    with op.batch_alter_table("automation_runs") as batch_op:
+        batch_op.drop_constraint("fk_automation_runs_task_run_id_task_runs", type_="foreignkey")
+        batch_op.drop_column("task_run_id")
