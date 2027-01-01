@@ -183,3 +183,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - El callback autenticado de n8n crea una notificación privada al terminar una automatización correctamente o con error.
 - La campana de la interfaz abre el buzón y muestra el contador de pendientes.
 - Las notificaciones no incluyen credenciales ni el contenido completo de las conversaciones. Aún faltan notificaciones de fallos anteriores al callback, preferencias por evento, retención y entrega push/email.
+
+
+## Auditoría administrativa
+
+- Añadida tabla append-only `audit_events` y migración Alembic `0016_audit_events`.
+- Se registran creación y activación/desactivación de usuarios, cambios de permisos de modelos/proveedores, creación y actualización de workflows y cambios de grants de automatización.
+- Cada evento guarda actor, usuario afectado cuando corresponde, acción, recurso, fecha y detalles no secretos. No se almacenan contraseñas, API keys, cookies ni tokens.
+- Endpoint `GET /api/v1/admin/audit-events` limitado al administrador y devuelve los últimos 100 eventos.
+- La interfaz de Administración muestra el registro.
+- Es un registro de auditoría de aplicación, no un registro inmutable frente a un administrador de base de datos o un atacante con acceso al servidor. Para mayor garantía futura se necesita exportación remota/WORM y alertas de integridad.
