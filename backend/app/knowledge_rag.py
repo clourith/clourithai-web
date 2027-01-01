@@ -89,7 +89,7 @@ async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[li
                 vectors.append(_validated_vector(payload.get("embedding")))
             return vectors
         response.raise_for_status()
-        payload = await read_bounded_ollama_json(response, max_bytes=8_000_000)
+        payload = await read_bounded_ollama_json(response, max_bytes=8_000_000, max_nodes=300_000)
     vectors = payload.get("embeddings")
     if not isinstance(vectors, list) or len(vectors) != len(inputs):
         raise ValueError("Ollama returned an unexpected embedding response")
