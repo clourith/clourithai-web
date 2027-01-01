@@ -59,3 +59,41 @@ def make_database(database_url: str):
     engine = create_async_engine(database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     return engine, sessions
+
+
+class LearningRun(Base):
+    __tablename__ = "learning_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    objective: Mapped[str] = mapped_column(Text)
+    task_type: Mapped[str] = mapped_column(String(80), index=True, default="general")
+    scope: Mapped[str] = mapped_column(String(16), index=True, default="global")
+    scope_id: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), index=True, default="collecting")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    observations: Mapped[list["LearningObservation"]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="(LearningObservation.created_at, LearningObservation.id)",
+    )
+
+
+class LearningObservation(Base):
+    __tablename__ = "learning_observations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(ForeignKey("learning_runs.id", ondelete="CASCADE"), index=True)
+    source_type: Mapped[str] = mapped_column(String(40))
+    source_ref: Mapped[str] = mapped_column(String(500))
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    content: Mapped[str] = mapped_column(Text)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    review_status: Mapped[str] = mapped_column(String(16), index=True, default="pending")
+    relevance_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    factuality_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    usefulness_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    run: Mapped[LearningRun] = relationship(back_populates="observations")
