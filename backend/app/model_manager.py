@@ -10,7 +10,8 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app.auth import require_admin
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -132,7 +133,7 @@ async def model_details(name: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail="Could not retrieve model details")
 
 
-@router.get("/catalog/search")
+@router.get("/catalog/search", dependencies=[Depends(require_admin)])
 async def search_catalog(
     q: str = Query(min_length=1, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
@@ -244,7 +245,7 @@ async def run_pull(job_id: str, name: str) -> None:
         job_tasks.pop(job_id, None)
 
 
-@router.post("/pull", status_code=202)
+@router.post("/pull", status_code=202, dependencies=[Depends(require_admin)])
 async def start_pull(payload: PullRequest) -> dict[str, Any]:
     name = validate_model_ref(payload.name)
     async with jobs_lock:
@@ -274,7 +275,7 @@ async def start_pull(payload: PullRequest) -> dict[str, Any]:
     return {"job_id": job_id, "status": "queued", "duplicate": False}
 
 
-@router.get("/jobs")
+@router.get("/jobs", dependencies=[Depends(require_admin)])
 async def list_pull_jobs(limit: int = Query(default=30, ge=1, le=100)) -> dict[str, Any]:
     async with SessionLocal() as db:
         result = await db.execute(
@@ -284,7 +285,7 @@ async def list_pull_jobs(limit: int = Query(default=30, ge=1, le=100)) -> dict[s
     return {"jobs": [job_to_response(job) for job in jobs], "count": len(jobs)}
 
 
-@router.get("/jobs/{job_id}")
+@router.get("/jobs/{job_id}", dependencies=[Depends(require_admin)])
 async def get_pull_job(job_id: str) -> dict[str, Any]:
     async with SessionLocal() as db:
         job = await db.get(ModelPullJob, job_id)
@@ -293,7 +294,7 @@ async def get_pull_job(job_id: str) -> dict[str, Any]:
         return job_to_response(job)
 
 
-@router.post("/jobs/{job_id}/cancel")
+@router.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_admin)])
 async def cancel_pull_job(job_id: str) -> dict[str, Any]:
     async with SessionLocal() as db:
         job = await db.get(ModelPullJob, job_id)
@@ -318,7 +319,7 @@ async def cancel_pull_job(job_id: str) -> dict[str, Any]:
     return {"job_id": job_id, "status": "cancelling"}
 
 
-@router.delete("/installed/{name:path}")
+@router.delete("/installed/{name:path}", dependencies=[Depends(require_admin)])
 async def delete_installed(name: str, payload: DeleteRequest) -> dict[str, str]:
     name = validate_model_ref(name)
     if not payload.confirm:
