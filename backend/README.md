@@ -295,4 +295,19 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - The reviewer is instructed to treat the first model's draft as untrusted content and not to reveal private step-by-step reasoning.
 - Peer review is not factual verification. External evidence, code tests, and a durable multi-agent planner are future work.
 - No external API provider is called by this module. Direct Ollama calls are made only to the configured local endpoint.
-- CI and real Ollama staging verification are still pending for this initial implementation.
+- CI run `53089092110` passed 27 tests, Alembic migrations, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
+
+
+## Integration Hub — GitHub read-only (initial implementation)
+
+- `GET /api/v1/integrations/providers`: lists supported and planned providers.
+- `GET /api/v1/integrations/connections`: lists only the authenticated user's connections.
+- `POST /api/v1/integrations/github/connect`: verifies a previously stored personal GitHub credential and links the account.
+- `GET /api/v1/integrations/{connection_id}/github/repos`: lists repository metadata for that user's linked account.
+- `DELETE /api/v1/integrations/connections/{connection_id}`: disconnects a single connection.
+- The frontend can save credentials through `/api/v1/auth/credentials`, connect them, browse repositories, disconnect and revoke credentials.
+- Revoking a credential also revokes dependent connections. A revoked credential can be replaced using the same label, then explicitly reconnected.
+- GitHub requests use a fixed API origin and a fixed allowlist of read-only endpoints; no user-controlled URL is accepted.
+- Credential ciphertext is AES-GCM encrypted with the user's provider as associated data; the token is never returned to the frontend.
+- Normal users need an explicit administrator grant for provider `github`; each user can only access their own credentials and connections.
+- No repository writes are enabled. GitHub token testing against a real account and staging deployment remain pending.
