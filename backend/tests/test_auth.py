@@ -120,8 +120,6 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 # and remain visible/revocable only by their owning account.
                 import base64
                 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-                from sqlalchemy import select
-                from app.db import UserApiCredential
                 monkeypatch.setattr(
                     core.settings, "credentials_encryption_key",
                     base64.urlsafe_b64encode(b"k" * 32).decode("ascii"),
@@ -146,15 +144,15 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 assert len(friend_credentials.json()["credentials"]) == 1
                 assert friend_credentials.json()["credentials"][0]["masked_suffix"] == "cret"
                 assert client.get("/api/v1/auth/credentials").json()["credentials"] == []
-                async def read_credential_row():
-                    async with test_sessions() as session:
-                        return await session.scalar(select(UserApiCredential).where(
-                            UserApiCredential.id == credential_id
-                        ))
-                import asyncio
-                stored_credential = asyncio.run(read_credential_row())
-                ciphertext = base64.urlsafe_b64decode(stored_credential.encrypted_secret)
-                nonce = base64.urlsafe_b64decode(stored_credential.nonce)
+                import sqlite3
+                with sqlite3.connect(tmp_path / "auth-test.db") as connection:
+                    stored_credential = connection.execute(
+                        "SELECT encrypted_secret, nonce FROM user_api_credentials WHERE id = ?",
+                        (credential_id,),
+                    ).fetchone()
+                assert stored_credential is not None
+                ciphertext = base64.urlsafe_b64decode(stored_credential[0])
+                nonce = base64.urlsafe_b64decode(stored_credential[1])
                 assert ciphertext != b"sk-test-personal-secret"
                 assert AESGCM(b"k" * 32).decrypt(
                     nonce, ciphertext, f"{friend_id}:openai".encode("utf-8")
