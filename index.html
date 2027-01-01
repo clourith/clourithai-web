@@ -306,18 +306,10 @@
             <label>Tipo de recurso
               <select name="resource_type" required>
                 <option value="coolify_application">Aplicación de Coolify</option>
-                <option value="coolify_service">Servicio de Coolify</option>
               </select>
             </label>
             <label>UUID o identificador del recurso<input name="resource_id" maxlength="200" required placeholder="Identificador visible en Coolify"></label>
-            <label>Riesgo estimado
-              <select name="risk_level" required>
-                <option value="medium">Medio</option>
-                <option value="high">Alto</option>
-                <option value="critical">Crítico</option>
-                <option value="low">Bajo</option>
-              </select>
-            </label>
+            <p class="module-note">El nivel de riesgo lo determina automáticamente el servidor según la operación.</p>
             <label>Motivo y resumen<input name="summary" required minlength="5" maxlength="500" placeholder="Explica por qué se propone esta operación"></label>
             <button class="primary-action" type="submit">Crear propuesta (sin ejecutar)</button>
             <p class="form-feedback" id="adminProposalFeedback" aria-live="polite"></p>

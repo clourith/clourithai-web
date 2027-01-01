@@ -264,8 +264,36 @@ class AdminActionProposalCreate(BaseModel):
     resource_id: str | None = Field(default=None, max_length=200)
     parameters: dict = Field(default_factory=dict)
     summary: str = Field(min_length=5, max_length=500)
-    risk_level: str = Field(default="medium", pattern=r"^(low|medium|high|critical)$")
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+
+    @field_validator("action_name")
+    @classmethod
+    def allowlisted_action(cls, value: str) -> str:
+        allowed = {
+            "coolify.start_application", "coolify.restart_application",
+            "coolify.redeploy_application", "coolify.stop_application",
+            "coolify.delete_application",
+        }
+        if value not in allowed:
+            raise ValueError("Unsupported administrative action")
+        return value
+
+    @field_validator("resource_type")
+    @classmethod
+    def supported_resource_type(cls, value: str) -> str:
+        if value != "coolify_application":
+            raise ValueError("This action currently supports Coolify applications only")
+        return value
+
+    @field_validator("resource_id")
+    @classmethod
+    def clean_resource_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Resource identifier cannot be blank")
+        return value
 
     @field_validator("summary")
     @classmethod
@@ -331,7 +359,15 @@ async def create_admin_action_proposal(
         id=str(uuid4()), created_by_user_id=admin.id, action_name=payload.action_name,
         resource_type=payload.resource_type, resource_id=payload.resource_id,
         parameters_json=json.dumps(payload.parameters, separators=(",", ":"), ensure_ascii=False),
-        summary=payload.summary, risk_level=payload.risk_level, status="pending",
+        summary=payload.summary,
+        risk_level={
+            "coolify.start_application": "medium",
+            "coolify.restart_application": "high",
+            "coolify.redeploy_application": "high",
+            "coolify.stop_application": "high",
+            "coolify.delete_application": "critical",
+        }[payload.action_name],
+        status="pending",
         idempotency_key=payload.idempotency_key, execution_enabled=False,
         expires_at=now + timedelta(hours=24),
     )

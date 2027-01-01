@@ -2977,7 +2977,6 @@ document.getElementById('createAdminProposalForm')?.addEventListener('submit', a
                 resource_type: data.get('resource_type'),
                 resource_id: String(data.get('resource_id') || '').trim(),
                 summary: String(data.get('summary') || '').trim(),
-                risk_level: data.get('risk_level'),
                 parameters: {},
                 idempotency_key: idempotencyKey
             })
