@@ -58,8 +58,13 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
         file_id = item["id"]
 
         assert len(client.get("/api/v1/files").json()["files"]) == 1
+        knowledge = client.get("/api/v1/knowledge/search", params={"q": "private"})
+        assert knowledge.status_code == 200
+        assert knowledge.json()["count"] == 1
+        assert knowledge.json()["results"][0]["filename"] == "secret.txt"
         current["id"] = "user-b"
         assert client.get("/api/v1/files").json()["files"] == []
+        assert client.get("/api/v1/knowledge/search", params={"q": "private"}).json()["results"] == []
         assert client.get(f"/api/v1/files/{file_id}/download").status_code == 404
         assert client.delete(f"/api/v1/files/{file_id}").status_code == 404
 
@@ -79,6 +84,9 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
         generated_download = client.get(f"/api/v1/files/{generated_id}/download")
         assert generated_download.status_code == 200
         assert generated_download.content.startswith(b"# Archivo generado")
+        generated_search = client.get("/api/v1/knowledge/search", params={"q": "Archivo"})
+        assert generated_search.status_code == 200
+        assert generated_search.json()["results"][0]["filename"] == "quick-note.md"
         unsupported = client.post("/api/v1/files/generated", json={
             "filename": "payload.exe", "content": "not executable here"
         })
@@ -91,7 +99,9 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
         assert too_large.status_code == 413
 
         assert client.delete(f"/api/v1/files/{generated_id}").status_code == 204
+        assert client.get("/api/v1/knowledge/search", params={"q": "Archivo"}).json()["results"] == []
         deleted = client.delete(f"/api/v1/files/{file_id}")
+        assert client.get("/api/v1/knowledge/search", params={"q": "private"}).json()["results"] == []
         assert deleted.status_code == 204
         assert client.get(f"/api/v1/files/{file_id}/download").status_code == 404
 
