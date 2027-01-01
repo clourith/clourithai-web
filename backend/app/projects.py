@@ -438,7 +438,7 @@ async def create_workspace_file(
     relative_path = safe_workspace_path(payload.relative_path)
     await db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     encoded = payload.content.encode("utf-8")
-    if b"\\x00" in encoded:
+    if b"\x00" in encoded:
         raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
     size = len(encoded)
     if size > WORKSPACE_FILE_MAX_BYTES:
@@ -508,7 +508,7 @@ async def update_workspace_file(
     if item.sha256 != payload.expected_sha256:
         raise HTTPException(status_code=409, detail="Workspace file changed; reload before saving")
     encoded = payload.content.encode("utf-8")
-    if b"\\x00" in encoded:
+    if b"\x00" in encoded:
         raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
     size = len(encoded)
     if size > WORKSPACE_FILE_MAX_BYTES:
@@ -623,7 +623,7 @@ async def import_project_workspace_zip(
                 if total_bytes > WORKSPACE_TOTAL_MAX_BYTES:
                     raise HTTPException(status_code=413, detail="Workspace ZIP exceeds the 10 MiB expanded limit")
                 content = archive.read(info).decode("utf-8")
-                if "\\x00" in content:
+                if "\x00" in content:
                     raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
                 normalized = relative_path.casefold()
                 if normalized in normalized_paths:
