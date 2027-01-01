@@ -81,3 +81,21 @@ def test_semantic_retrieval_is_scoped_to_current_user(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+
+def test_embedding_validation_rejects_non_finite_and_oversized_vectors():
+    import pytest
+
+    with pytest.raises(ValueError):
+        rag._validated_vector([1.0, float("nan")])
+    with pytest.raises(ValueError):
+        rag._validated_vector([1.0, float("inf")])
+    with pytest.raises(ValueError):
+        rag._validated_vector([0.0] * (rag.MAX_EMBEDDING_DIMENSIONS + 1))
+
+
+def test_cosine_similarity_rejects_non_finite_vectors():
+    assert rag._cosine([1.0, float("nan")], [1.0, 0.0]) == -1.0
+    assert rag._cosine([1.0, 0.0], [1.0, float("inf")]) == -1.0
+    assert rag._cosine([1.0, 0.0], [1.0]) == -1.0
