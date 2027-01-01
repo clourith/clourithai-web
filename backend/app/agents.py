@@ -698,7 +698,7 @@ async def scan_agent_source_code(
                     continue
                 path = str(item.get("path") or "")
                 basename = path.rsplit("/", 1)[-1].lower()
-                if basename in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"} or basename.endswith((".pem", ".key", ".p12", ".pfx")):
+                if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example") or basename in {"id_rsa", "id_ed25519"} or basename.endswith((".pem", ".key", ".p12", ".pfx")):
                     findings.append({"path": path, "line": None, "rule": "secret_file_present", "severity": "high"})
                     continue
                 extension = ".dockerfile" if basename.startswith("dockerfile") else "." + basename.rsplit(".", 1)[-1] if "." in basename else ""
