@@ -212,4 +212,4 @@ TOKEN = "abcdefghijklmnopqrstuvwxyz123456"
 
 
 def test_agent_static_source_scan_does_not_flag_basic_safe_python():
-    assert scan_source_text("agent/main.py", "def add(a, b):\\n    return a + b\\n") == []
+    assert scan_source_text("agent/main.py", "def add(a, b):\n    return a + b\n") == []
