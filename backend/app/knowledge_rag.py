@@ -72,6 +72,69 @@ async def _require_embedding_model(client: httpx.AsyncClient) -> None:
         )
 
 
+async def retrieve_context_for_prompt(
+    client: httpx.AsyncClient,
+    db: AsyncSession,
+    owner_user_id: str,
+    query: str,
+    limit: int = 5,
+) -> tuple[list[dict], str]:
+    """Return private, semantically ranked excerpts for one authenticated owner."""
+    try:
+        rows = (await db.execute(
+            text("""
+                SELECT e.embedding_json, c.content, c.chunk_index, f.id AS file_id,
+                       f.original_name AS filename
+                FROM file_chunk_embeddings e
+                JOIN file_text_chunks c ON c.id = e.chunk_id
+                JOIN user_files f ON f.id = c.file_id
+                WHERE e.owner_user_id = :owner
+                  AND c.owner_user_id = :owner
+                  AND f.owner_user_id = :owner
+                  AND e.embedding_model = :model
+                LIMIT 5000
+            """),
+            {"owner": owner_user_id, "model": EMBEDDING_MODEL},
+        )).mappings().all()
+    except Exception:
+        # A missing migration/index must never break ordinary chat.
+        return [], "index_unavailable"
+    if not rows:
+        return [], "not_indexed"
+    try:
+        await _require_embedding_model(client)
+        query_vector = (await _ollama_embed(client, [query]))[0]
+    except (HTTPException, httpx.HTTPError, ValueError, TypeError):
+        return [], "embedding_unavailable"
+
+    ranked = []
+    for row in rows:
+        try:
+            score = _cosine(query_vector, json.loads(row["embedding_json"]))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if score >= 0:
+            ranked.append((score, row))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    selected = ranked[:max(1, min(limit, 8))]
+    context = []
+    sources = []
+    for score, row in selected:
+        context.append({
+            "filename": row["filename"],
+            "chunk_index": row["chunk_index"],
+            "similarity": round(score, 4),
+            "excerpt": row["content"][:1200],
+        })
+        sources.append({
+            "file_id": row["file_id"],
+            "filename": row["filename"],
+            "chunk_index": row["chunk_index"],
+            "similarity": round(score, 4),
+        })
+    return context, "used" if context else "no_match"
+
+
 @knowledge_router.post("/reindex")
 async def reindex_private_knowledge(
     request: Request,
