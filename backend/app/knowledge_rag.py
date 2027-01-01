@@ -21,6 +21,7 @@ from app.files import get_db, knowledge_router
 EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
 EMBED_BATCH_SIZE = 16
 MAX_REINDEX_CHUNKS = 2500
+MIN_SIMILARITY = 0.25
 
 # Register the table in SQLAlchemy metadata as well as in Alembic so local
 # development/test databases created with Base.metadata.create_all stay aligned.
@@ -123,7 +124,7 @@ async def retrieve_context_for_prompt(
             score = _cosine(query_vector, json.loads(row["embedding_json"]))
         except (ValueError, TypeError, json.JSONDecodeError):
             continue
-        if score >= 0:
+        if score >= MIN_SIMILARITY:
             ranked.append((score, row))
     ranked.sort(key=lambda item: item[0], reverse=True)
     selected = ranked[:max(1, min(limit, 8))]
@@ -182,8 +183,8 @@ async def reindex_private_knowledge(
         raise HTTPException(status_code=502, detail="No se pudo generar el índice local de embeddings.")
 
     await db.execute(
-        text("DELETE FROM file_chunk_embeddings WHERE owner_user_id = :owner AND embedding_model = :model"),
-        {"owner": user.id, "model": EMBEDDING_MODEL},
+        text("DELETE FROM file_chunk_embeddings WHERE owner_user_id = :owner"),
+        {"owner": user.id},
     )
     for chunk, vector in vectors:
         await db.execute(
