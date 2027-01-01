@@ -96,7 +96,7 @@ Este módulo solo se puede marcar como implementado cuando:
 4. una revisión confirma que no hay rutas alternativas que omitan el control;
 5. la documentación de despliegue y migración está actualizada.
 
-**Importante:** este documento define el contrato de seguridad. No afirma que los controles estén ya implementados. El repositorio inspeccionado contiene actualmente el frontend estático y referencias a una API externa; la implementación del backend debe localizarse o incorporarse antes de declarar el aislamiento multiusuario como terminado.
+**Importante:** este documento define el contrato de seguridad. No afirma que todos los controles estén ya implementados. La rama contiene frontend, Core API y workers; la presencia de estos componentes no demuestra por sí sola que todos los controles estén completos ni que la rama esté desplegada.
 
 
 ## 9. Estado de implementación verificado en la rama v4-architecture
@@ -115,6 +115,7 @@ Se ha añadido una prueba de regresión en `backend/tests/test_auth.py` que crea
 
 - Ejecutar y revisar el resultado de CI del commit que incorpora la nueva prueba.
 - Ampliar pruebas negativas entre dos cuentas para cada recurso, incluidos resultados de workers, RAG, notificaciones y exportaciones.
+- Implementar y probar la aplicación efectiva de `max_concurrent` y `budget_limit_micros`: actualmente los campos se guardan en las concesiones, pero la ruta de chat no los aplica ni registra consumo presupuestario.
 - Revisar la revocación de permisos durante trabajos ya encolados y la aplicación efectiva de límites/cuotas de proveedores.
 - Completar la verificación de despliegue en staging, migraciones, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
 
