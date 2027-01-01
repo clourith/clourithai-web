@@ -281,6 +281,44 @@ def test_github_file_commit_helper_encodes_text_and_rejects_unsafe_paths(monkeyp
         asyncio.run(integrations.github_commit_file("ghp-secret", "acme/demo", unsafe))
 
 
+def test_github_file_commit_updates_existing_file_with_current_sha(monkeypatch):
+    import base64
+
+    class LookupResponse:
+        status_code = 200
+        def json(self):
+            return {"sha": "a" * 40}
+
+    class WriteResponse:
+        status_code = 200
+        def json(self):
+            return {"commit": {"sha": "b" * 40, "html_url": "https://github.com/acme/demo/commit/" + "b" * 40},
+                    "content": {"sha": "c" * 40}}
+
+    class FakeClient:
+        body = None
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, headers, params):
+            assert params == {"ref": "main"}
+            return LookupResponse()
+        async def put(self, url, headers, json):
+            type(self).body = json
+            return WriteResponse()
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", FakeClient)
+    payload = integrations.GitHubFileCommitCreate(
+        repository="acme/demo", path="README.md", content="updated",
+        message="Update readme", branch="main", confirm=True,
+    )
+    result = asyncio.run(integrations.github_commit_file("ghp-secret", "acme/demo", payload))
+    assert result["commit_sha"] == "b" * 40
+    assert FakeClient.body["sha"] == "a" * 40
+    assert base64.b64decode(FakeClient.body["content"]).decode() == "updated"
+
+
 def test_github_branch_helper_resolves_base_and_creates_branch(monkeypatch):
     import pytest
     from fastapi import HTTPException
