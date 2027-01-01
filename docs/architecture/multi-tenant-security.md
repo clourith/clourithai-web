@@ -128,7 +128,10 @@ La existencia de código y pruebas no equivale a una certificación de seguridad
 
 GitHub connection creation/reactivation and disconnection create owner-attributed
 audit events (`integration.connected` and `integration.disconnected`) tied to the
-connection ID. The event metadata is limited to provider, external account name,
-label and granted scopes; access tokens, encrypted credential material and
-authorization headers must never be copied into audit details. Branch creation,
-file commits and pull-request creation retain their separate action audit events.
+connection ID. Disconnect locks the owner-scoped connection row and records only
+the first transition to `revoked`; repeated or concurrent disconnect requests
+are idempotent and do not duplicate audit events. The event metadata is limited
+to provider, external account name, label and granted scopes; access tokens,
+encrypted credential material and authorization headers must never be copied
+into audit details. Branch creation, file commits and pull-request creation
+retain their separate action audit events.
