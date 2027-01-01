@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
 from app.db import User, UserFile
-from app.files import _add_text_chunks, _safe_filename, _storage_target, get_db, router
+from app.files import _add_text_chunks, _ensure_user_storage_quota, _safe_filename, _storage_target, get_db, router
 
 
 class ArchiveEntry(BaseModel):
@@ -186,6 +186,7 @@ async def create_structured_artifact(
     limit = min(settings.max_upload_bytes, 25 * 1024 * 1024)
     if limit <= 0 or len(data) > limit:
         raise HTTPException(status_code=413, detail="El archivo generado supera el límite configurado")
+    await _ensure_user_storage_quota(db, user.id, len(data))
 
     file_id = str(uuid4())
     storage_key = f"{user.id}/{file_id}.blob"
