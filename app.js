@@ -64,9 +64,13 @@ function showApp(user, token) {
 async function parseResponse(response) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-        const message = data.detail || data.message || `Error HTTP ${response.status}`;
+        const detail = data.detail;
+        const message = typeof detail === 'string'
+            ? detail
+            : (detail?.message || data.message || `Error HTTP ${response.status}`);
         const error = new Error(message);
         error.status = response.status;
+        error.detail = detail;
         throw error;
     }
     return data;
@@ -893,13 +897,42 @@ document.getElementById('pullModelForm').addEventListener('submit', async event 
     const form = event.currentTarget;
     const data = new FormData(form);
     const feedback = document.getElementById('pullModelFeedback');
+    const payload = {
+        name: data.get('name').trim(),
+        estimated_size_bytes: Math.round(Number(data.get('estimated_size_gib')) * (1024 ** 3)),
+        context_length: Number(data.get('context_length')),
+        quantization: data.get('quantization') || null,
+        reserve_ram_gib: 4.0,
+        confirm_limited: false
+    };
+    const start = confirmLimited => apiRequest('/api/v1/model-hub/pull', {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, confirm_limited: confirmLimited })
+    });
     try {
-        const result = await apiRequest('/api/v1/model-hub/pull', {
-            method: 'POST', body: JSON.stringify({ name: data.get('name').trim() })
-        });
-        feedback.textContent = result.duplicate ? 'La descarga ya estaba en curso.' : 'Descarga añadida a la cola.';
+        let result;
+        try {
+            result = await start(false);
+        } catch (error) {
+            if (error.status === 409 && error.detail?.requires_confirmation) {
+                const assessment = error.detail.assessment || {};
+                const question = `${error.message}\nRAM estimada: ${formatBytes(assessment.estimated_runtime_ram_bytes)}\nEspacio estimado: ${formatBytes(assessment.estimated_disk_bytes)}\n\n¿Confirmas la descarga con estos límites?`;
+                if (!window.confirm(question)) {
+                    feedback.textContent = 'Descarga no iniciada. Puedes elegir un modelo más pequeño.';
+                    return;
+                }
+                result = await start(true);
+            } else {
+                throw error;
+            }
+        }
+        feedback.textContent = result.duplicate
+            ? 'La descarga ya estaba en curso.'
+            : `Descarga en cola. Evaluación: ${result.assessment?.status || 'correcta'}.`;
         loadModelHub();
-    } catch (error) { feedback.textContent = error.message; }
+    } catch (error) {
+        feedback.textContent = error.message;
+    }
 });
 
 document.getElementById('modelSearchForm').addEventListener('submit', async event => {
