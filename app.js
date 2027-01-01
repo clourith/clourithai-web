@@ -1209,7 +1209,7 @@ async function loadAutomations() {
     } finally {
         // Refresh active runs while this view is open so signed n8n callbacks
         // become visible without requiring the user to press Refresh.
-        if (!document.getElementById('automationsView')?.classList.contains('hidden')) {
+        if (currentUser && !document.getElementById('automationsView')?.classList.contains('hidden')) {
             automationRefreshTimer = setTimeout(loadAutomations, 5000);
         }
     }
