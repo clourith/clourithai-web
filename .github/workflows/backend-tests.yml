@@ -13,6 +13,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clourith
+          POSTGRES_PASSWORD: ci-postgres-password
+          POSTGRES_DB: clourithai_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clourith -d clourithai_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -25,6 +39,10 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: PYTHONPATH=. pytest -q
+      - name: Verify model concurrency reservations on PostgreSQL
+        run: PYTHONPATH=. pytest -q tests/test_model_limits_postgres.py
+        env:
+          CL_POSTGRES_TEST_URL: postgresql+asyncpg://clourith:ci-postgres-password@127.0.0.1:5432/clourithai_ci
       - name: Validate private semantic knowledge and automation callback routes
         run: PYTHONPATH=. python -c "from app.main import app; paths = app.openapi()['paths']; assert '/api/v1/knowledge/reindex' in paths and '/api/v1/knowledge/retrieve' in paths and '/api/v1/automation-callback/{run_id}' in paths and '/api/v1/transcription' in paths and '/api/v1/transcription/status' in paths and '/api/v1/notifications' in paths and '/api/v1/admin/audit-events' in paths"
       - name: Validate database migrations
