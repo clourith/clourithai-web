@@ -718,3 +718,8 @@ async def create_learning_candidate(
     await db.commit()
     await db.refresh(memory)
     return memory
+
+
+# Hardware Advisor: host telemetry and conservative model-fit estimates.
+from app.hardware import router as hardware_router
+app.include_router(hardware_router, dependencies=[Depends(require_api_token)])
