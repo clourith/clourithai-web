@@ -220,6 +220,30 @@ async def _read_bounded_github_json(response: httpx.Response, max_bytes: int = 2
     return payload
 
 
+async def _github_read_request(
+    client: httpx.AsyncClient, url: str, **kwargs: Any
+) -> tuple[int, Any]:
+    """Read GitHub preflight metadata under a decompressed response budget."""
+    stream = getattr(client, "stream", None)
+    if stream is None:
+        response = await client.get(url, **kwargs)
+        if response.status_code != 200:
+            return response.status_code, None
+        payload = response.json()
+        status_code = response.status_code
+    else:
+        async with stream("GET", url, **kwargs) as response:
+            status_code = response.status_code
+            if status_code != 200:
+                return status_code, None
+            payload = await _read_bounded_github_json(response, max_bytes=256_000)
+    if not isinstance(payload, dict) or not _github_json_within_limits(
+        payload, max_depth=50, max_nodes=20_000
+    ):
+        raise HTTPException(status_code=502, detail="GitHub returned invalid or overly complex preflight metadata")
+    return status_code, payload
+
+
 async def _github_write_request(
     client: httpx.AsyncClient, method: str, url: str, **kwargs: Any
 ) -> tuple[int, Any]:
@@ -341,19 +365,19 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
     write_started = False
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
-            base_response = await client.get(
-                f"{GITHUB_API}/repos/{repository}/git/ref/heads/{base_name}", headers=headers
+            base_status, base_data = await _github_read_request(
+                client, f"{GITHUB_API}/repos/{repository}/git/ref/heads/{base_name}",
+                headers=headers,
             )
-            if base_response.status_code == 401:
+            if base_status == 401:
                 raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-            if base_response.status_code == 403:
+            if base_status == 403:
                 raise HTTPException(status_code=403, detail="GitHub denied branch access; check repository permissions")
-            if base_response.status_code == 404:
+            if base_status == 404:
                 raise HTTPException(status_code=404, detail="Base branch was not found")
-            if base_response.status_code >= 400:
+            if base_status >= 400:
                 raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
-            base_data = base_response.json()
-            sha = (base_data.get("object") or {}).get("sha")
+                        sha = (base_data.get("object") or {}).get("sha")
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
             write_started = True
@@ -409,19 +433,18 @@ async def github_commit_file(token: str, repository: str, payload: GitHubFileCom
     try:
         async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
             contents_url = f"{GITHUB_API}/repos/{repository}/contents/{path}"
-            existing = await client.get(contents_url, headers=headers, params={"ref": branch})
-            if existing.status_code == 200:
-                try:
-                    existing_sha = existing.json().get("sha")
-                except (ValueError, AttributeError):
-                    raise HTTPException(status_code=502, detail="GitHub returned invalid existing-file metadata")
+            existing_status, existing_data = await _github_read_request(
+                client, contents_url, headers=headers, params={"ref": branch}
+            )
+            if existing_status == 200:
+                existing_sha = existing_data.get("sha")
                 if not isinstance(existing_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", existing_sha):
                     raise HTTPException(status_code=502, detail="GitHub returned an invalid existing-file SHA")
                 body["sha"] = existing_sha
-            elif existing.status_code != 404:
-                if existing.status_code == 401:
+            elif existing_status != 404:
+                if existing_status == 401:
                     raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
-                if existing.status_code == 403:
+                if existing_status == 403:
                     raise HTTPException(status_code=403, detail="GitHub denied repository file access")
                 raise HTTPException(status_code=502, detail="GitHub could not inspect the target file")
             write_started = True
