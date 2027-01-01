@@ -170,6 +170,31 @@ def decrypt_user_credential(row: UserApiCredential, user_id: str) -> str:
         raise HTTPException(status_code=503, detail="Credential could not be decrypted; check the encryption key")
 
 
+def _github_json_within_limits(value: Any, max_depth: int = 100, max_nodes: int = 100_000) -> bool:
+    """Iteratively cap the shape of untrusted GitHub JSON."""
+    stack: list[tuple[Any, int]] = [(iter([value]), 0)]
+    visited = 0
+    while stack:
+        iterator, depth = stack[-1]
+        try:
+            current = next(iterator)
+        except StopIteration:
+            stack.pop()
+            continue
+        visited += 1
+        if visited > max_nodes:
+            return False
+        if isinstance(current, dict):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current.values()), depth + 1))
+        elif isinstance(current, list):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current), depth + 1))
+    return True
+
+
 async def _read_bounded_github_json(response: httpx.Response, max_bytes: int = 2_000_000) -> Any:
     """Read GitHub JSON with a hard decompressed response budget."""
     content_length = response.headers.get("content-length")
@@ -216,8 +241,8 @@ async def github_request(token: str, endpoint: str, params: dict[str, Any] | Non
         raise
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
-    if not isinstance(payload, (dict, list)):
-        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+    if not isinstance(payload, (dict, list)) or not _github_json_within_limits(payload):
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid or overly complex response")
     return payload, response_headers
 
 
