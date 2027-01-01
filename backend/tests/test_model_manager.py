@@ -182,6 +182,8 @@ def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatc
     # Exercise the real require_admin dependency, replacing only the authenticated
     # principal so this test fails if a model route drops its admin dependency.
     core.app.dependency_overrides[auth.get_current_user] = normal_user
+    # The API's session dependency is separate from get_current_user.
+    core.app.dependency_overrides[core.require_api_token] = normal_user
     monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
     try:
         client = TestClient(core.app)
