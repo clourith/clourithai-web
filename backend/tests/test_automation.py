@@ -816,25 +816,30 @@ def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeyp
         assert second.status_code == 200
         assert second.json()["progress_percent"] == 55
 
-        replay = send({"stage": "Evento repetido", "percent": 60, "sequence": 2})
+        stage_only = send({"stage": "Esperando revisión", "sequence": 3})
+        assert stage_only.status_code == 200
+        assert stage_only.json()["progress_percent"] == 55
+        assert stage_only.json()["progress_sequence"] == 3
+
+        replay = send({"stage": "Evento repetido", "percent": 60, "sequence": 3})
         assert replay.status_code == 409
-        backwards = send({"stage": "Retroceso", "percent": 40, "sequence": 3})
+        backwards = send({"stage": "Retroceso", "percent": 40, "sequence": 4})
         assert backwards.status_code == 409
         forged = send(
-            {"stage": "Falso", "percent": 70, "sequence": 3},
+            {"stage": "Falso", "percent": 70, "sequence": 4},
             signature_override="0" * 64,
         )
         assert forged.status_code == 401
-        invalid = send({"stage": "<script>", "percent": 70, "sequence": 3})
+        invalid = send({"stage": "<script>", "percent": 70, "sequence": 4})
         assert invalid.status_code == 422
 
         async def verify():
             async with sessions() as db:
                 row = await db.get(AutomationRun, run_id)
                 assert row.status == "running"
-                assert row.progress_stage == "Generando informe"
+                assert row.progress_stage == "Esperando revisión"
                 assert row.progress_percent == 55
-                assert row.progress_sequence == 2
+                assert row.progress_sequence == 3
         asyncio.run(verify())
     finally:
         core.app.dependency_overrides.clear()
