@@ -2829,27 +2829,42 @@ async function loadCoolifyAdminWorkspace() {
         services: document.getElementById('coolifyServices'),
         deployments: document.getElementById('coolifyDeployments')
     };
-    Object.values(targets).forEach(list => addEmptyState(list, 'Consultando Coolify…'));
+    Object.values(targets).forEach(list => addEmptyState(list, 'Esperando conexión con Coolify…'));
     addEmptyState(statusList, 'Comprobando conexión con Coolify…');
 
     try {
-        const [status, applications, services, deployments] = await Promise.all([
-            apiRequest('/api/v1/admin/coolify/status'),
-            apiRequest('/api/v1/admin/coolify/applications'),
-            apiRequest('/api/v1/admin/coolify/services'),
-            apiRequest('/api/v1/admin/coolify/deployments')
-        ]);
+        // Check readiness first. Avoid three guaranteed 503 requests when no token exists.
+        const status = await apiRequest('/api/v1/admin/coolify/status');
         const statusRow = document.createElement('article');
         statusRow.className = 'template-admin-row';
         const statusInfo = document.createElement('div');
         const statusTitle = document.createElement('b');
-        statusTitle.textContent = status.connected ? 'Coolify conectado' : 'Coolify no disponible';
+        statusTitle.textContent = status.connected ? 'Coolify conectado' : 'Coolify pendiente de conexión';
         const statusMeta = document.createElement('small');
-        statusMeta.textContent = 'Modo: solo lectura · Aplicaciones visibles: ' + (status.applications_visible ?? applications.count ?? 0);
+        const reasons = {
+            api_token_not_configured: 'Falta guardar COOLIFY_API_TOKEN como secreto en el servicio core de staging.',
+            coolify_api_rejected_or_unavailable: 'Coolify ha rechazado el token o la API no está disponible. Comprueba permisos read y conectividad.',
+            coolify_endpoint_misconfigured: 'El endpoint privado de Coolify no coincide con la configuración esperada.',
+            coolify_api_timeout: 'Coolify no ha respondido dentro del tiempo permitido.',
+            coolify_connection_failed: 'No se pudo completar la comprobación de conexión.'
+        };
+        statusMeta.textContent = status.connected
+            ? 'Modo: solo lectura · Aplicaciones visibles: ' + (status.applications_visible ?? 0)
+            : (reasons[status.reason] || 'La conexión todavía no está disponible.') + ' · No se ha modificado ningún recurso.';
         statusInfo.append(statusTitle, statusMeta);
         statusRow.appendChild(statusInfo);
         statusList.replaceChildren(statusRow);
 
+        if (!status.connected) {
+            Object.values(targets).forEach(list => addEmptyState(list, 'Los recursos aparecerán aquí cuando se configure y valide la conexión de solo lectura.'));
+            return;
+        }
+
+        const [applications, services, deployments] = await Promise.all([
+            apiRequest('/api/v1/admin/coolify/applications'),
+            apiRequest('/api/v1/admin/coolify/services'),
+            apiRequest('/api/v1/admin/coolify/deployments')
+        ]);
         const definitions = [
             ['applications', applications.items || [], item => item.name || item.uuid || 'Aplicación',
                 item => [item.application_status || item.status, item.git_branch, item.fqdn].filter(Boolean).join(' · ')],
