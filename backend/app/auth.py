@@ -4,18 +4,20 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db import AuthSession, LoginAttempt, SessionLocal
+from app.db import AuthSession, LoginAttempt, SessionLocal, User
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+admin_router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
 password_hasher = PasswordHasher()
 SESSION_COOKIE = "clourithai_session"
 CSRF_COOKIE = "clourithai_csrf"
@@ -24,7 +26,25 @@ LOGIN_LIMIT = 10
 
 
 class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=1024)
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class UserStatusUpdate(BaseModel):
+    is_active: bool
+
+
+class ModelGrantUpdate(BaseModel):
+    resource_type: str = Field(pattern=r"^(local_models|paid_api_models|quota_limited_models|provider|model)$")
+    resource_id: str = Field(default="*", min_length=1, max_length=200)
+    allowed: bool
+    max_concurrent: int | None = Field(default=None, ge=1, le=20)
+    budget_limit_micros: int | None = Field(default=None, ge=0)
 
 
 async def get_auth_db():
@@ -37,68 +57,126 @@ def _peppered_hash(value: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    # X-Real-IP is accepted only because the Core must be private and the
-    # reverse proxy is the sole network peer allowed to reach it.
+    # Core must be private; X-Real-IP is trusted only from its sole reverse proxy.
     return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
 
 
 def _set_auth_cookies(response: Response, session_token: str, csrf_token: str, max_age: int) -> None:
-    response.set_cookie(
-        SESSION_COOKIE, session_token, max_age=max_age, httponly=True,
-        secure=True, samesite="strict", path="/api/",
-    )
-    response.set_cookie(
-        CSRF_COOKIE, csrf_token, max_age=max_age, httponly=False,
-        secure=True, samesite="strict", path="/api/",
-    )
+    response.set_cookie(SESSION_COOKIE, session_token, max_age=max_age, httponly=True,
+                        secure=True, samesite="strict", path="/api/")
+    response.set_cookie(CSRF_COOKIE, csrf_token, max_age=max_age, httponly=False,
+                        secure=True, samesite="strict", path="/api/")
+
+
+def validate_csrf(request: Request) -> None:
+    raw_session = request.cookies.get(SESSION_COOKIE, "")
+    csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
+    csrf_header = request.headers.get("x-csrf-token", "")
+    if not raw_session or not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+        raise HTTPException(status_code=403, detail="CSRF validation failed")
+    try:
+        nonce, signature = csrf_cookie.split(".", 1)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="CSRF validation failed")
+    expected = hmac.new(settings.auth_pepper.encode("utf-8"),
+                        f"{raw_session}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        raise HTTPException(status_code=403, detail="CSRF validation failed")
+
+
+async def get_current_user(request: Request, db: AsyncSession = Depends(get_auth_db)) -> User:
+    raw_session = request.cookies.get(SESSION_COOKIE)
+    if not raw_session:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    token_hash = hashlib.sha256(raw_session.encode("utf-8")).hexdigest()
+    record = (await db.execute(select(AuthSession).where(
+        AuthSession.token_hash == token_hash,
+        AuthSession.revoked_at.is_(None),
+        AuthSession.expires_at > datetime.now(timezone.utc),
+    ))).scalar_one_or_none()
+    if record is None or not record.user_id:
+        raise HTTPException(status_code=401, detail="Session expired or invalid")
+    user = await db.get(User, record.user_id)
+    if user is None or not user.is_active:
+        if record.revoked_at is None:
+            record.revoked_at = datetime.now(timezone.utc)
+            await db.commit()
+        raise HTTPException(status_code=401, detail="Account is disabled")
+    return user
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    return user
+
+
+async def bootstrap_first_admin() -> None:
+    """Create the first admin once; never reset an existing account on restart."""
+    if not settings.auth_pepper:
+        return
+    async with SessionLocal() as db:
+        existing = await db.scalar(select(func.count()).select_from(User))
+        if existing:
+            return
+        username = settings.bootstrap_admin_username.strip()
+        password_hash = settings.admin_password_hash.strip()
+        if not username or not password_hash:
+            return
+        user = User(username=username, username_normalized=username.casefold(),
+                    password_hash=password_hash, role="admin", is_active=True)
+        db.add(user)
+        await db.commit()
 
 
 @router.post("/login")
 async def login(payload: LoginRequest, request: Request, response: Response,
                 db: AsyncSession = Depends(get_auth_db)):
-    if not settings.admin_password_hash or not settings.auth_pepper:
-        raise HTTPException(status_code=503, detail="Initial administrator credentials are not configured")
-
+    if not settings.auth_pepper:
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
     now = datetime.now(timezone.utc)
     ip_hash = _peppered_hash(_client_ip(request))
-    attempts = await db.scalar(
-        select(func.count()).select_from(LoginAttempt).where(
-            LoginAttempt.ip_hash == ip_hash,
-            LoginAttempt.attempted_at >= now - LOGIN_WINDOW,
-        )
-    )
-    if (attempts or 0) >= LOGIN_LIMIT:
+    account_hash = _peppered_hash(payload.username.strip().casefold())
+    attempts = await db.scalar(select(func.count()).select_from(LoginAttempt).where(
+        LoginAttempt.ip_hash == ip_hash,
+        LoginAttempt.attempted_at >= now - LOGIN_WINDOW,
+    ))
+    account_attempts = await db.scalar(select(func.count()).select_from(LoginAttempt).where(
+        LoginAttempt.account_hash == account_hash,
+        LoginAttempt.attempted_at >= now - LOGIN_WINDOW,
+    ))
+    if (attempts or 0) >= LOGIN_LIMIT or (account_attempts or 0) >= LOGIN_LIMIT:
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
 
+    user = (await db.execute(select(User).where(
+        User.username_normalized == payload.username.strip().casefold()
+    ))).scalar_one_or_none()
     valid = False
-    try:
-        valid = password_hasher.verify(settings.admin_password_hash, payload.password)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
-        valid = False
-
-    db.add(LoginAttempt(ip_hash=ip_hash, attempted_at=now, succeeded=valid))
+    if user is not None and user.is_active:
+        try:
+            valid = password_hasher.verify(user.password_hash, payload.password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            valid = False
+    db.add(LoginAttempt(ip_hash=ip_hash, account_hash=account_hash, attempted_at=now, succeeded=valid))
     await db.commit()
-    if not valid:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not valid or user is None:
+        raise HTTPException(status_code=401, detail="Invalid credentials or disabled account")
 
     raw_session = secrets.token_urlsafe(32)
     session_hours = max(1, min(settings.auth_session_hours, 72))
     expires_at = now + timedelta(hours=session_hours)
-    db.add(AuthSession(
+    db.add(AuthSession(user_id=user.id,
         token_hash=hashlib.sha256(raw_session.encode("utf-8")).hexdigest(),
-        expires_at=expires_at,
-    ))
+        expires_at=expires_at))
     await db.commit()
 
     nonce = secrets.token_urlsafe(32)
-    signature = hmac.new(
-        settings.auth_pepper.encode("utf-8"),
-        f"{raw_session}:{nonce}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    signature = hmac.new(settings.auth_pepper.encode("utf-8"),
+                          f"{raw_session}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()
     csrf_token = f"{nonce}.{signature}"
     _set_auth_cookies(response, raw_session, csrf_token, session_hours * 3600)
-    return {"authenticated": True, "csrf_token": csrf_token, "expires_at": expires_at.isoformat()}
+    return {"authenticated": True, "user": {"id": user.id, "username": user.username, "role": user.role},
+            "csrf_token": csrf_token, "expires_at": expires_at.isoformat()}
 
 
 @router.get("/session")
@@ -108,35 +186,23 @@ async def session_status(request: Request, db: AsyncSession = Depends(get_auth_d
         return {"authenticated": False}
     token_hash = hashlib.sha256(raw_session.encode("utf-8")).hexdigest()
     record = (await db.execute(select(AuthSession).where(
-        AuthSession.token_hash == token_hash,
-        AuthSession.revoked_at.is_(None),
+        AuthSession.token_hash == token_hash, AuthSession.revoked_at.is_(None),
         AuthSession.expires_at > datetime.now(timezone.utc),
     ))).scalar_one_or_none()
-    if record is None:
+    if record is None or not record.user_id:
         return {"authenticated": False}
-    csrf_token = request.cookies.get(CSRF_COOKIE)
-    return {"authenticated": True, "csrf_token": csrf_token, "expires_at": record.expires_at.isoformat()}
+    user = await db.get(User, record.user_id)
+    if user is None or not user.is_active:
+        return {"authenticated": False}
+    return {"authenticated": True, "user": {"id": user.id, "username": user.username, "role": user.role},
+            "csrf_token": request.cookies.get(CSRF_COOKIE), "expires_at": record.expires_at.isoformat()}
 
 
 @router.post("/logout")
 async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_auth_db)):
     raw_session = request.cookies.get(SESSION_COOKIE)
     if raw_session:
-        csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
-        csrf_header = request.headers.get("x-csrf-token", "")
-        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
-            raise HTTPException(status_code=403, detail="CSRF validation failed")
-        try:
-            nonce, signature = csrf_cookie.split(".", 1)
-        except ValueError:
-            raise HTTPException(status_code=403, detail="CSRF validation failed")
-        expected_signature = hmac.new(
-            settings.auth_pepper.encode("utf-8"),
-            f"{raw_session}:{nonce}".encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(signature, expected_signature):
-            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        validate_csrf(request)
         token_hash = hashlib.sha256(raw_session.encode("utf-8")).hexdigest()
         record = (await db.execute(select(AuthSession).where(AuthSession.token_hash == token_hash))).scalar_one_or_none()
         if record is not None and record.revoked_at is None:
@@ -145,3 +211,69 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     response.delete_cookie(SESSION_COOKIE, path="/api/", secure=True, httponly=True, samesite="strict")
     response.delete_cookie(CSRF_COOKIE, path="/api/", secure=True, httponly=False, samesite="strict")
     return {"authenticated": False}
+
+
+@admin_router.get("/users")
+async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
+    users = list((await db.execute(select(User).order_by(User.created_at))).scalars().all())
+    return {"users": [{"id": u.id, "username": u.username, "role": u.role,
+                       "is_active": u.is_active, "created_at": u.created_at.isoformat() if u.created_at else None}
+                      for u in users]}
+
+
+@admin_router.post("/users", status_code=201)
+async def create_user(payload: UserCreate, _: User = Depends(require_admin),
+                      db: AsyncSession = Depends(get_auth_db)):
+    normalized = payload.username.casefold()
+    exists = await db.scalar(select(User.id).where(User.username_normalized == normalized))
+    if exists:
+        raise HTTPException(status_code=409, detail="Username already exists")
+    user = User(username=payload.username, username_normalized=normalized,
+                password_hash=password_hasher.hash(payload.password), role="user", is_active=True)
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return {"id": user.id, "username": user.username, "role": user.role, "is_active": user.is_active}
+
+
+@admin_router.patch("/users/{user_id}/status")
+async def set_user_status(user_id: str, payload: UserStatusUpdate, admin: User = Depends(require_admin),
+                          db: AsyncSession = Depends(get_auth_db)):
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id and not payload.is_active:
+        raise HTTPException(status_code=409, detail="The active administrator cannot disable their own account")
+    user.is_active = payload.is_active
+    if not payload.is_active:
+        await db.execute(update(AuthSession).where(
+            AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
+        ).values(revoked_at=datetime.now(timezone.utc)))
+    await db.commit()
+    return {"id": user.id, "username": user.username, "is_active": user.is_active,
+            "sessions_revoked": not payload.is_active}
+
+
+@admin_router.put("/users/{user_id}/model-grants")
+async def set_model_grant(user_id: str, payload: ModelGrantUpdate, _: User = Depends(require_admin),
+                          db: AsyncSession = Depends(get_auth_db)):
+    from app.db import ModelAccessGrant
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    grant = (await db.execute(select(ModelAccessGrant).where(
+        ModelAccessGrant.user_id == user_id,
+        ModelAccessGrant.resource_type == payload.resource_type,
+        ModelAccessGrant.resource_id == payload.resource_id,
+    ))).scalar_one_or_none()
+    if grant is None:
+        grant = ModelAccessGrant(user_id=user_id, resource_type=payload.resource_type,
+                                 resource_id=payload.resource_id, allowed=payload.allowed)
+        db.add(grant)
+    grant.allowed = payload.allowed
+    grant.max_concurrent = payload.max_concurrent
+    grant.budget_limit_micros = payload.budget_limit_micros
+    await db.commit()
+    return {"user_id": user_id, "resource_type": grant.resource_type,
+            "resource_id": grant.resource_id, "allowed": grant.allowed,
+            "max_concurrent": grant.max_concurrent, "budget_limit_micros": grant.budget_limit_micros}
