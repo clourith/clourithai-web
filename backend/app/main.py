@@ -462,8 +462,7 @@ def validate_scope(scope: str, scope_id: str | None) -> None:
         raise HTTPException(status_code=422, detail="scope_id must be empty for global memories")
 
 
-@app.post("/api/v1/memories", response_model=MemoryResponse, status_code=201,
-          dependencies=[Depends(require_admin)])
+@app.post("/api/v1/memories", response_model=MemoryResponse, status_code=201)
 async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> Memory:
     validate_scope(payload.scope, payload.scope_id)
