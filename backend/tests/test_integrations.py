@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import app.auth as auth
 import app.integrations as integrations
 import app.main as core
-from app.db import Base, IntegrationConnection, ModelAccessGrant, User, UserApiCredential
+from app.db import AuditEvent, Base, IntegrationConnection, ModelAccessGrant, User, UserApiCredential
 
 
 def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
@@ -178,6 +178,11 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                 assert row.status == "active"
                 credential = await db.get(UserApiCredential, "00000000-0000-0000-0000-0000000000aa")
                 assert token not in credential.encrypted_secret
+                audit = list((await db.execute(select(AuditEvent).where(
+                    AuditEvent.action == "github.file.committed"
+                ))).scalars().all())
+                assert len(audit) == 1
+                assert '"path": "src/hello.py"' in audit[0].details_json
 
         asyncio.run(verify_persisted())
     finally:
