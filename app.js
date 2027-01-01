@@ -446,6 +446,68 @@ document.getElementById('generatedFileForm')?.addEventListener('submit', async e
         submit.disabled = false;
     }
 });
+
+const structuredFormat = document.getElementById('structuredArtifactFormat');
+const structuredContent = document.getElementById('structuredArtifactContent');
+const structuredHelp = document.getElementById('structuredArtifactHelp');
+
+function updateStructuredArtifactHelp() {
+    if (!structuredFormat || !structuredContent || !structuredHelp) return;
+    const format = structuredFormat.value;
+    const examples = {
+        docx: ['Escribe el documento en Markdown…', 'Word acepta texto, encabezados #, ##, ### y listas con guiones.'],
+        pdf: ['Escribe el contenido del PDF en Markdown…', 'PDF acepta texto, encabezados #, ##, ### y listas con guiones.'],
+        xlsx: ['[["Nombre","Edad"],["Ana","32"],["Luis","28"]]', 'Excel requiere una matriz JSON: cada fila es una lista de celdas. Las celdas se guardan como texto para evitar fórmulas maliciosas.'],
+        zip: ['[{"filename":"README.md","content":"Hola"},{"filename":"config.json","content":"{}"}]', 'ZIP requiere una lista JSON de archivos, cada uno con filename y content. No se admiten rutas ni subdirectorios.']
+    };
+    structuredContent.placeholder = examples[format][0];
+    structuredHelp.textContent = examples[format][1];
+    structuredContent.required = true;
+}
+
+structuredFormat?.addEventListener('change', updateStructuredArtifactHelp);
+updateStructuredArtifactHelp();
+
+document.getElementById('structuredArtifactForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const format = String(data.get('format') || 'docx');
+    const filename = String(data.get('filename') || '').trim();
+    const raw = String(data.get('content') || '');
+    const feedback = document.getElementById('structuredArtifactFeedback');
+    const submit = form.querySelector('button[type="submit"]');
+    if (!filename || !raw.trim()) return;
+    const payload = {
+        format,
+        filename,
+        title: String(data.get('title') || '').trim() || null
+    };
+    try {
+        if (format === 'docx' || format === 'pdf') payload.content = raw;
+        else if (format === 'xlsx') payload.rows = JSON.parse(raw);
+        else if (format === 'zip') payload.files = JSON.parse(raw);
+    } catch (error) {
+        if (feedback) feedback.textContent = 'El contenido no es JSON válido: ' + error.message;
+        return;
+    }
+    submit.disabled = true;
+    if (feedback) feedback.textContent = 'Generando archivo…';
+    try {
+        const result = await apiRequest('/api/v1/files/generated/structured', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        if (feedback) feedback.textContent = result.name + ' creado y guardado en tu espacio privado.';
+        form.reset();
+        updateStructuredArtifactHelp();
+        await loadFiles();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo generar el archivo: ' + error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
 document.getElementById('refreshFiles')?.addEventListener('click', loadFiles);
 
 function renderAgentCards(container, items) {
