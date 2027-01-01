@@ -174,7 +174,7 @@ blind duplicate replays but does not claim distributed exactly-once execution.
 
 ## 13. Web Research response budgets
 
-- SearXNG search responses are consumed with streaming and a 2,000,000-byte decompressed limit before JSON parsing. Invalid/oversized declared lengths, oversized bodies, malformed JSON and non-object payloads fail closed; only normalized result fields are returned to the user.
+- SearXNG search responses are consumed with streaming and a 2,000,000-byte decompressed limit before JSON parsing. Decoded JSON is capped at 100 nesting levels and 100,000 nodes. Invalid/oversized declared lengths, oversized bodies, malformed JSON and non-object/over-complex payloads fail closed; only normalized result fields are returned to the user.
 - The configured SearXNG endpoint remains server-managed, redirects are disabled, and returned URLs are filtered for unsafe schemes, credentials and local/private literal IP addresses. Search results remain untrusted external content and are never treated as instructions.
 - Tests cover streamed response normalization, valid JSON, oversized declared size and malformed JSON. Private SearXNG deployment and live staging tests remain outstanding.
 
