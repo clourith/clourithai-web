@@ -272,3 +272,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La interfaz administrativa permite solicitar esta evaluación desde cada tarjeta de agente.
 - La evaluación es solo una clasificación de metadatos públicos; no escanea malware, no audita el código ni habilita instalación. installation_enabled permanece siempre en false.
 - La instalación aislada y el pipeline de escaneo/revisión siguen pendientes.
+
+
+## ClourithAI Core — control de calidad de evidencias de aprendizaje
+
+- Añadido endpoint administrativo de calidad por ejecución de aprendizaje: cuenta observaciones revisadas, pendientes y rechazadas, diversidad de fuentes, medias de puntuación manual y grupos de duplicados exactos normalizados.
+- Devuelve avisos cuando hay duplicados exactos, observaciones pendientes o diversidad de fuentes baja.
+- El informe no marca hechos como verdaderos, no resuelve contradicciones semánticas y no promociona automáticamente observaciones a memoria. La revisión humana continúa siendo obligatoria.
+- La ruta está protegida para administrador y cuenta con pruebas de duplicados y cobertura de revisión.
