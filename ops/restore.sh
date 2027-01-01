@@ -38,6 +38,11 @@ else
   cp "$BACKUP_PATH/files.tar.gz" "$WORK_DIR/files.tar.gz"
 fi
 
+if tar -tzf "$WORK_DIR/files.tar.gz" | grep -Eq '(^/|(^|/)\\.\\.(/|$))'; then
+  echo "Archive contains an unsafe path; refusing extraction." >&2
+  exit 2
+fi
+
 docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$WORK_DIR/database.dump"
 tar -xzf "$WORK_DIR/files.tar.gz" -C "$FILES_PATH"
 echo "Restore completed. Verify DB, file ownership, health checks and user access before restarting traffic."
