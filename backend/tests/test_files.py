@@ -69,12 +69,28 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
         assert downloaded.content == b"private file contents"
         assert "attachment" in downloaded.headers.get("content-disposition", "")
 
+        generated = client.post("/api/v1/files/generated", json={
+            "filename": "../../quick-note.md",
+            "content": "# Archivo generado\\n\\nContenido privado.",
+        })
+        assert generated.status_code == 201, generated.text
+        generated_id = generated.json()["id"]
+        assert generated.json()["name"] == "quick-note.md"
+        generated_download = client.get(f"/api/v1/files/{generated_id}/download")
+        assert generated_download.status_code == 200
+        assert generated_download.content.startswith(b"# Archivo generado")
+        unsupported = client.post("/api/v1/files/generated", json={
+            "filename": "payload.exe", "content": "not executable here"
+        })
+        assert unsupported.status_code == 415
+
         too_large = client.post(
             "/api/v1/files",
             files={"file": ("large.txt", b"x" * 101, "text/plain")},
         )
         assert too_large.status_code == 413
 
+        assert client.delete(f"/api/v1/files/{generated_id}").status_code == 204
         deleted = client.delete(f"/api/v1/files/{file_id}")
         assert deleted.status_code == 204
         assert client.get(f"/api/v1/files/{file_id}/download").status_code == 404
