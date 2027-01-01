@@ -1405,6 +1405,7 @@ const projectDetail = document.getElementById('projectDetail');
 const createProjectForm = document.getElementById('createProjectForm');
 const createTaskForm = document.getElementById('createTaskForm');
 let selectedProjectId = null;
+let draggedTask = null;
 let selectedTaskForAutomation = null;
 let automationRefreshTimer = null;
 
@@ -1743,6 +1744,10 @@ async function loadTasks() {
             counts.set(column, (counts.get(column) || 0) + 1);
             const card = document.createElement('article');
             card.className = 'task-card' + (task.status === 'done' ? ' done' : '');
+            card.draggable = true;
+            card.dataset.taskId = task.id;
+            card.dataset.taskStatus = task.status;
+            card.title = 'Arrastra para cambiar el estado de la tarea';
             const title = document.createElement('b');
             title.textContent = task.title;
             if (task.parent_task_id) {
@@ -1813,6 +1818,55 @@ async function loadTasks() {
         visibleColumns.forEach(column => addEmptyState(column, 'No se pudieron cargar las tareas: ' + error.message));
     }
 }
+
+const taskBoard = document.getElementById('taskBoard');
+taskBoard?.addEventListener('dragstart', event => {
+    const card = event.target.closest?.('.task-card');
+    if (!card) return;
+    draggedTask = { id: card.dataset.taskId, status: card.dataset.taskStatus };
+    card.classList.add('is-dragging');
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', card.dataset.taskId || '');
+    }
+});
+taskBoard?.addEventListener('dragend', event => {
+    event.target.closest?.('.task-card')?.classList.remove('is-dragging');
+    taskBoard.querySelectorAll('.task-column.is-drop-target').forEach(column => column.classList.remove('is-drop-target'));
+    draggedTask = null;
+});
+taskBoard?.addEventListener('dragover', event => {
+    const column = event.target.closest?.('.task-column[data-task-status]');
+    if (!column || !draggedTask) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    taskBoard.querySelectorAll('.task-column.is-drop-target').forEach(item => item.classList.remove('is-drop-target'));
+    column.classList.add('is-drop-target');
+});
+taskBoard?.addEventListener('dragleave', event => {
+    const column = event.target.closest?.('.task-column.is-drop-target');
+    if (column && !column.contains(event.relatedTarget)) column.classList.remove('is-drop-target');
+});
+taskBoard?.addEventListener('drop', async event => {
+    const column = event.target.closest?.('.task-column[data-task-status]');
+    if (!column || !draggedTask) return;
+    event.preventDefault();
+    const targetStatus = column.dataset.taskStatus;
+    const task = draggedTask;
+    draggedTask = null;
+    taskBoard.querySelectorAll('.task-column.is-drop-target').forEach(item => item.classList.remove('is-drop-target'));
+    if (!task.id || targetStatus === task.status || !selectedProjectId) return;
+    try {
+        await apiRequest('/api/v1/tasks/' + encodeURIComponent(task.id), {
+            method: 'PATCH',
+            body: JSON.stringify({ status: targetStatus })
+        });
+        await loadTasks();
+    } catch (error) {
+        window.alert('No se pudo mover la tarea: ' + error.message);
+        await loadTasks();
+    }
+});
 
 document.getElementById('showProjectForm').addEventListener('click', () => {
     createProjectForm.classList.toggle('hidden');
