@@ -1098,15 +1098,14 @@ async function githubOperationHeaders(operation, connectionId, payload) {
         ? previous.key
         : crypto.randomUUID();
     try { sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key })); } catch (_) {}
-    return { 'Idempotency-Key': key, 'X-ClourithAI-Operation-Storage-Key': storageKey };
+    return { headers: { 'Idempotency-Key': key }, storageKey, key };
 }
 
-function clearGithubOperationKey(headers) {
-    const storageKey = headers?.['X-ClourithAI-Operation-Storage-Key'];
-    if (!storageKey) return;
+function clearGithubOperationKey(operation) {
+    if (!operation?.storageKey) return;
     try {
-        const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-        if (saved?.key === headers['Idempotency-Key']) sessionStorage.removeItem(storageKey);
+        const saved = JSON.parse(sessionStorage.getItem(operation.storageKey) || 'null');
+        if (saved?.key === operation.key) sessionStorage.removeItem(operation.storageKey);
     } catch (_) {}
 }
 
@@ -1140,7 +1139,7 @@ async function createGithubBranch(connectionId, repository) {
         const operationHeaders = await githubOperationHeaders('branch.create', connectionId, payload);
         const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/branches', {
             method: 'POST',
-            headers: operationHeaders,
+            headers: operationHeaders.headers,
             body: JSON.stringify(payload)
         });
         clearGithubOperationKey(operationHeaders);
