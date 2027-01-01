@@ -516,3 +516,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La prueba de autenticación verifica denegación por defecto, cifrado autenticado ligado a usuario/proveedor, aislamiento entre cuentas, revocación y ausencia de secretos en auditoría. La prueba de Integration Hub verifica también que revocar el grant invalida una conexión existente.
 - La corrección más reciente fuerza el `flush` de la credencial antes de crear el evento para garantizar que el ID generado por la base de datos queda asociado al evento de alta.
 - La inferencia del backend sigue siendo local mediante Ollama. No existe aún una ruta de inferencia API de pago con medición de consumo; `budget_limit_micros` continúa siendo metadato y no debe presentarse como una cuota efectiva.
+
+
+### Automation delivery and cancellation safety — 2027-01-01
+
+- Documented the external-delivery contract in `docs/architecture/automation-delivery-semantics.md`: webhook 2xx is acceptance, callback is completion, and ambiguous network outcomes must not be blindly retried.
+- Queued cancellation and worker claims serialize on the same database row. A cancellation accepted before a worker claim removes the run from the worker's queued selection; once the run is `dispatching`, cancellation returns HTTP 409 rather than claiming the external workflow was stopped.
+- Added regression coverage for cancellation of a queued run (worker does not dispatch it) and rejection of cancellation for a dispatching run.
+- Automatic retries and remote n8n cancellation remain disabled until receiver-side idempotency and an authenticated remote-stop protocol are proven in disposable staging.
