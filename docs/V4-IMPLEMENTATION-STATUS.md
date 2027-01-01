@@ -488,3 +488,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Collaboration model attribution
 - Planner mode persists the assistant response against the actual integrator/advisor model, not the worker model. This keeps conversation history and model attribution aligned with the model that generated the final response; a regression test checks the stored assistant message.
+
+- Planner output is normalized for whitespace and duplicate tasks (case-insensitive) are rejected before worker calls, preventing the planner from wasting model execution on repeated subtasks. A regression test covers normalized duplicates.
