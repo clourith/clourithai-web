@@ -239,3 +239,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La interfaz permite seleccionar el tercer modelo y evita selecciones duplicadas.
 - Tests verifican orden de ejecución, participantes y respuesta sintetizada.
 - El planner multiagente con subtareas y workers especializados sigue siendo una fase posterior.
+
+
+## Operaciones — backup y restore
+
+- Añadidos `ops/backup.sh` y `ops/restore.sh` para dump PostgreSQL y volumen privado de archivos.
+- Backup cifra con age cuando se configura `AGE_RECIPIENT`; las copias sin cifrar requieren la opción explícita `ALLOW_UNENCRYPTED_BACKUP=true`.
+- Genera manifiesto y checksums SHA-256.
+- Restore requiere `--confirm`, verifica checksums, rechaza rutas inseguras del archivo y exige un directorio de archivos vacío.
+- Los scripts no detienen servicios ni hacen rollback automático. La restauración DB/archivos no es atómica; probar en staging desechable y mantener servicios parados.
+- Pendiente: ejecutar backup/restore real en staging y documentar retención, almacenamiento remoto y recuperación ante pérdida del VPS.
