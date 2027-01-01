@@ -199,6 +199,13 @@
           <label>Desde<input id="calendarStart" type="date"></label>
           <label>Hasta<input id="calendarEnd" type="date"></label>
         </div>
+        <div class="calendar-month-header">
+          <button class="secondary-action" id="calendarPrevMonth" type="button" aria-label="Mes anterior">←</button>
+          <h3 id="calendarMonthLabel">Este mes</h3>
+          <button class="secondary-action" id="calendarNextMonth" type="button" aria-label="Mes siguiente">→</button>
+        </div>
+        <div id="calendarMonthGrid" class="calendar-month-grid" aria-label="Calendario mensual"></div>
+        <div class="panel-title"><h3>Agenda de vencimientos</h3></div>
         <div id="calendarEvents" class="calendar-events"><div class="empty-state">Cargando vencimientos…</div></div>
       </section>
 
