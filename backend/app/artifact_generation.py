@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from xml.sax.saxutils import escape
 
+from docx import Document
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 from reportlab.lib.pagesizes import A4
