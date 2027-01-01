@@ -210,3 +210,5 @@ The Agent Hub security inventory is a read-only inspection feature. It never exe
 - These limits are availability safeguards, not proof of package safety. The report covers only exact versions found in supported lockfiles and is not a full dependency graph, malware scan, license review or installation approval.
 
 The corresponding regression tests cover lazy lockfile iteration, malformed OSV records, bounded OSV response parsing, and bounded GitHub tree JSON parsing. The last two tests must be confirmed by completed successful GitHub Actions runs before this section is considered CI-verified.
+
+- GitHub branch creation, file commits and pull-request creation now stream successful write responses and cap decompressed JSON at 256,000 bytes and 20,000 nodes (maximum depth 50). Oversized or malformed write responses fail closed; uncertain network outcomes remain non-retryable until reconciled.
