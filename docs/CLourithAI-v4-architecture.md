@@ -14,6 +14,9 @@ Convertir ClourithAI en una plataforma modular de IA autoalojada, ampliable por 
 - Memoria propia: separar memoria de conversación, memoria de usuario/proyecto y base documental.
 - Aprendizaje verificable: recopilar, comparar y evaluar salidas de modelos; conservar procedencia, versión, fecha y evaluación.
 - Ampliación progresiva: inventario de hardware y capacidades detectadas en tiempo de ejecución.
+- Multiusuario: cuentas independientes para administrador, familiares y amigos; chats, memorias, proyectos y archivos privados por propietario.
+- Control administrativo: el administrador puede crear, bloquear y desbloquear cuentas, revocar sesiones y definir permisos individuales.
+- Control de modelos: permisos separados para modelos locales, APIs/modelos de pago y proveedores con cuotas; acceso externo denegado por defecto.
 - Seguridad operativa: conocimientos de doble uso pueden estudiarse y probarse en laboratorios propios y aislados; acciones con impacto real, acceso a secretos, borrado, cambios de infraestructura o interacción con terceros requieren permisos y límites explícitos.
 - No ejecutar automáticamente código o instrucciones procedentes de modelos, repositorios o documentos no confiables.
 
@@ -42,7 +45,7 @@ ClourithAI Core (orquestador)
    +---- Isolated Lab (contenedores efímeros, red restringida, cuotas)
 ```
 
-La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda llamada pasa por la API autenticada para centralizar permisos, límites, sesiones y registros.
+La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda llamada pasa por la API autenticada para centralizar permisos, límites, sesiones y registros. Cada petición se autoriza contra la cuenta activa; los IDs de sesión no sustituyen la comprobación de propietario. El bloqueo de una cuenta debe invalidar sus sesiones activas de inmediato.
 
 ## 4. Componentes
 
@@ -66,6 +69,18 @@ La web no debe llamar directamente a Ollama, n8n ni a servicios internos. Toda l
 - Hermes Agent como integración candidata, no como modelo ni sustituto del Core.
 - Revisar licencia, actividad, releases, dependencias, requisitos, permisos, telemetría y uso de APIs.
 - Instalación aislada, versión fijada, rollback y desinstalación.
+
+### Usuarios, privacidad y permisos
+- Roles iniciales: `admin` y `user`; diseño extensible a operadores u otros roles más adelante.
+- El administrador crea las cuentas, no hay registro público. Puede bloquear/desbloquear cuentas y revocar todas sus sesiones desde el panel.
+- Bloquear una cuenta impide nuevos logins y también invalida sesiones ya abiertas; no elimina automáticamente sus datos.
+- Conversaciones, memorias, proyectos, archivos, credenciales y trabajos privados pertenecen a un usuario. Los datos globales solo se comparten tras aprobación explícita.
+- El administrador conserva la gestión global de VPS, proveedores, modelos y agentes. El usuario normal no puede instalar/eliminar modelos ni cambiar configuración global.
+- Permisos de modelos por usuario: `local_models`, `paid_api_models`, `quota_limited_models` y permisos opcionales por proveedor. Los permisos de pago y cuotas externas están desactivados por defecto.
+- El AI Router verifica permisos y presupuesto antes de llamar a un proveedor; la interfaz solo refleja esos permisos, no los sustituye.
+- Mostrar proveedor, si es local o externo, coste o unidad de facturación, cuotas conocidas y límites antes del uso. Si el proveedor no expone consumo fiable, indicarlo como no medible en vez de inventar saldo.
+- Límites por cuenta: concurrencia, frecuencia, presupuesto y cuota según las métricas que realmente soporte cada proveedor.
+- Claves de API y conexiones externas se guardan por usuario o como credencial global administrada con permiso explícito; nunca se envían al navegador.
 
 ### Memoria y conocimiento
 - Primera implementación en `backend/app/db.py` y `backend/app/main.py`: tabla `memories` y API CRUD/búsqueda.
