@@ -367,6 +367,26 @@ def test_agent_sbom_escapes_scoped_npm_package_names_in_purls():
     assert sbom["components"][0]["purl"] == "pkg:npm/%40scope/tool@2.1.0"
 
 
+def test_agent_osv_malformed_vulnerability_records_force_partial_result():
+    from app.agents import normalize_osv_batch_results
+
+    packages = [{"ecosystem": "PyPI", "name": "alpha", "version": "1.0.0"}]
+    findings, complete = normalize_osv_batch_results(packages, {
+        "results": [{"vulns": [
+            {"aliases": ["CVE-2027-0001"]},
+            {"id": "GHSA-valid", "aliases": ["CVE-2027-0002"]},
+            {"id": " "},
+            {"id": "GHSA-valid-2", "aliases": [None]},
+        ]}],
+    })
+    assert complete is False
+    assert len(findings) == 1
+    assert [item["id"] for item in findings[0]["vulnerabilities"]] == [
+        "GHSA-valid", "GHSA-valid-2",
+    ]
+    assert findings[0]["vulnerabilities"][1]["aliases"] == []
+
+
 def test_agent_osv_batch_mismatch_is_reported_as_partial_not_clean():
     from app.agents import normalize_osv_batch_results
 
