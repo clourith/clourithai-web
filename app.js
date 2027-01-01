@@ -860,6 +860,28 @@ async function connectGithubCredential(credentialId, label) {
     }
 }
 
+async function createGithubBranch(connectionId, repository) {
+    const branchName = window.prompt('Nombre de la nueva rama:');
+    if (!branchName?.trim()) return;
+    const base = window.prompt('Crear desde la rama:', 'main');
+    if (!base?.trim()) return;
+    const approved = window.confirm(
+        'Vas a crear la rama ' + branchName + ' en ' + repository +
+        '\\nPartiendo de: ' + base +
+        '\\n\\nEsta acción modificará el repositorio en GitHub. ¿Continuar?'
+    );
+    if (!approved) return;
+    try {
+        const result = await apiRequest('/api/v1/integrations/' + encodeURIComponent(connectionId) + '/github/branches', {
+            method: 'POST',
+            body: JSON.stringify({ repository, branch: branchName.trim(), base: base.trim(), confirm: true })
+        });
+        window.alert('Rama creada: ' + result.branch + '\\nCommit base: ' + result.sha);
+    } catch (error) {
+        window.alert('No se pudo crear la rama: ' + error.message);
+    }
+}
+
 async function createGithubPullRequest(connectionId, repository) {
     const head = window.prompt('Rama de origen (head), por ejemplo feature/mi-cambio:');
     if (!head?.trim()) return;
@@ -915,6 +937,13 @@ async function loadGitHubRepositories(connectionId) {
             pullRequest.textContent = 'Crear pull request';
             pullRequest.disabled = repository.archived;
             pullRequest.addEventListener('click', () => createGithubPullRequest(connectionId, repository.full_name));
+            const createBranch = document.createElement('button');
+            createBranch.type = 'button';
+            createBranch.className = 'small-action';
+            createBranch.textContent = 'Crear rama';
+            createBranch.disabled = repository.archived;
+            createBranch.addEventListener('click', () => createGithubBranch(connectionId, repository.full_name));
+            actions.appendChild(createBranch);
             actions.appendChild(pullRequest);
             row.append(link, meta, actions);
             container.appendChild(row);
