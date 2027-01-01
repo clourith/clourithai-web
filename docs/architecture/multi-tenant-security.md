@@ -181,6 +181,7 @@ blind duplicate replays but does not claim distributed exactly-once execution.
 ## 14. Model Hub registry manifest budget
 
 - Ollama registry manifests used for model-size preflight are fetched with redirects disabled and streamed with a 1,000,000-byte decompressed response ceiling before JSON parsing. Decoded JSON is capped at 100 nesting levels and 50,000 nodes; the manifest envelope and `layers` collection must have the expected types. Malformed, over-complex or oversized manifests are treated as unavailable and cannot silently approve a download size.
+- Ollama model-pull progress is newline-delimited JSON and is consumed from byte chunks with a 65,536-byte maximum per event line. Fragmented events are reassembled across chunks; overlong lines fail the pull rather than allowing unbounded line buffering.
 - The administrator must still explicitly confirm a fallback size estimate when the official manifest cannot be verified. No model is downloaded by this preflight.
 - Regression coverage checks a valid manifest, oversized declared body and malformed JSON. Live registry and model-pull staging remain separate checks.
 
