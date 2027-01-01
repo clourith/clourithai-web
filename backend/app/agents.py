@@ -45,7 +45,9 @@ def validate_github_tree(tree: Any) -> list[dict[str, Any]]:
     """Reject malformed or excessive Git trees before inventory/scanning."""
     if not isinstance(tree, list) or len(tree) > MAX_GITHUB_TREE_ENTRIES:
         raise HTTPException(status_code=422, detail="GitHub tree exceeds the supported inspection limit")
-    return [item for item in tree if isinstance(item, dict)]
+    if any(not isinstance(item, dict) for item in tree):
+        raise HTTPException(status_code=422, detail="GitHub tree contains malformed entries")
+    return tree
 
 
 def normalize_repo(item: dict[str, Any]) -> dict[str, Any]:
