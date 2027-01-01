@@ -526,6 +526,13 @@ def test_ollama_metadata_reader_enforces_body_and_structure_budgets():
         malformed = httpx.Response(200, content=b"not-json")
         with pytest.raises(ValueError):
             await manager.read_bounded_ollama_json(malformed, max_bytes=200)
+        class OversizedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"models":[' + (b" " * 250) + b"]}"
+
+        streamed_oversized = httpx.Response(200, stream=OversizedStream())
+        with pytest.raises(ValueError):
+            await manager.read_bounded_ollama_json(streamed_oversized, max_bytes=200)
         complex_payload = b'{"models":' + b'[' * 110 + b'0' + b']' * 110 + b'}'
         with pytest.raises(ValueError):
             await manager.read_bounded_ollama_json(
