@@ -4,46 +4,37 @@
 
 **Aviso:** esta rama no está desplegada. La web actual, `main`, el webhook n8n v3 y los servicios del VPS permanecen separados. No ejecutar migraciones ni sustituir el webhook de producción durante esta fase.
 
-## Implementado en backend (primera fase)
+## Matriz de implementación
 
-| Área | Estado real |
-|---|---|
-| Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0022, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes, workspace de proyectos y ledger de idempotencia GitHub; upgrade head validado por CI |
-| Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
-| Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
-| Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
-| Conversaciones y memorias | Ownership por usuario, historial privado, CRUD de memoria y recuperación semántica local; revisión de calidad del aprendizaje, duplicados exactos y fuentes; borrado/exportación completa y validación real en VPS pendientes |
-| Learning Pipeline | Registro de observaciones, revisión y creación de candidatos; evaluación más completa y aislamiento de datasets pendientes |
-| Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo, tamaño verificado mediante manifiestos OCI del registro oficial (incluidos namespaces) y preflight de hardware obligatorio; comprobación de runtime para Qwen4; UI admin inicial | Compatibilidad real de cada variante/formatos no se deduce solo del nombre; licencias requieren revisión por modelo; staging e inferencia real pendientes |
-| Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
-| Integration Hub | GitHub personal cifrado por usuario; lectura de repositorios, creación de ramas, commits de archivos y pull requests con confirmación y auditoría; auditoría de conexión/reactivación y desconexión idempotente, incluida revocación en cascada al retirar la credencial, sin secretos; operaciones GitHub y revocación serializadas con bloqueo PostgreSQL de credencial→conexión; ledger durable de idempotencia por usuario/conexión/operación, hash de payload, replay de respuesta exitosa y consulta de estado; UI conserva la clave en sessionStorage para reintentos de la misma acción; estados ambiguos quedan bloqueados y requieren reconciliación | Prueba concurrente de reservas idempotentes en PostgreSQL superada en CI; retención/limpieza del ledger y prueba con token real en staging; OAuth, GitLab, Drive, MCP, navegador y conectores adicionales pendientes |
-| File Manager / File Studio | Subida, listado, descarga y borrado privados; generación de documentos y artefactos; indexación PDF/DOCX; cuota por usuario, SHA-256; plantillas de proyectos ZIP (web, FastAPI, Python CLI y Godot 2D) guardadas en el espacio privado | Montaje de volúmenes en Coolify, backup/restore real, antivirus, previews y OCR pendientes |
-| Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; límite de recuperación de 2.500 embeddings alineado con el máximo de fragmentos indexables por operación; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
-| Agent Hub | Catálogo y búsqueda GitHub, revisión preliminar fijada a SHA, inventario de manifiestos/scripts, SBOM CycloneDX 1.5 y consulta OSV parcial de versiones exactas en lockfiles; parser de lockfiles acotado a 5.000 dependencias por archivo, respuestas OSV incompletas o con registros de vulnerabilidad malformados marcadas como parciales, lockfiles omitidos/truncados marcados como parciales, ecosistema OSV `crates.io` para Cargo y PURL npm con namespace escapado y límite global de 500 hallazgos que también cubre archivos de secretos; auditoría | Análisis estático profundo, escaneo completo de dependencias, worker de instalación aislado y rollback pendientes; instalación sigue desactivada |
-| Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados con cambio de estado por arrastre, resumen de avance calculado desde tareas terminadas, prioridades, fechas, agenda de vencimientos y calendario mensual navegable con eventos por día, workspace privado de archivos de proyecto con edición, import/export ZIP y preview HTML estática aislada; eventos mínimos con feed de actividad privado, archivado y aislamiento probado |
-| Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, eventos de progreso HMAC con secuencia/monotonicidad, persistencia y barra accesible, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso, recuperación conservadora de despachos `dispatching` como `running`/`n8n_delivery_uncertain`, entrega ambigua por timeout/transporte/HTTP 5xx/excepción inesperada sin reenvío, callback HMAC tardío y timeout configurable para callbacks ausentes y notificación única de fallo | Worker/bridge/callback reales en Coolify, workflow n8n real de progreso, retries/backoff seguros y ejecución end-to-end en staging pendientes |
-| TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
-| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo, Consejo de tres modelos y Planificador de tres modelos con descomposición, workers secuenciales e integración; selección de modelos, grants por usuario, historial privado y UI integrada | Debate iterativo, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
+| Área | Implementado en la rama v4 | Pendiente / límite conocido |
+|---|---|---|
+| Backend y persistencia | FastAPI, SQLAlchemy, Alembic hasta 0022, límites de petición, pruebas y builds de contenedor | End-to-end en staging, threat modelling final y pruebas de carga |
+| Login y multiusuario | Sesiones opacas, Argon2id, CSRF, bloqueo/revocación, aislamiento por propietario | Validación de navegador real y pruebas de recuperación de sesión en staging |
+| Modelos y permisos | Model Manager de administración, inventario Ollama, grants por usuario, descargas persistidas, progreso/cancelación y preflight de hardware | Inferencia real en VPS, compatibilidad de cada variante Qwen4, calibración real de hardware y revisión de licencias por modelo |
+| Credenciales y proveedores | Credenciales personales cifradas, grants explícitos, GitHub con lectura y escrituras confirmadas, auditoría e idempotencia | Inferencia API de pago y cuotas de gasto efectivas; OAuth y conectores adicionales |
+| Conversaciones y memoria | Historial privado con lista y recuperación de mensajes, CRUD de memoria, recuperación semántica local, calidad de aprendizaje y deduplicación exacta | Búsqueda/eliminación/exportación completa de conversaciones, evaluación semántica de contradicciones y validación real en VPS |
+| Learning Pipeline | Observaciones, revisión humana, candidatos y métricas de calidad por ejecución | Datasets versionados, evaluación multi-modelo, contradicciones semánticas y fine-tuning/LoRA con rollback |
+| File Manager / File Studio | Archivos privados, cuotas, SHA-256, extracción PDF/DOCX acotada, generación PDF/DOCX/XLSX y ZIP de plantillas | Volúmenes persistentes y backup/restore reales en staging, antivirus y OCR |
+| Knowledge Base | Índice privado por usuario/modelo, embeddings Ollama, RAG, fuentes en UI y límite de 2.500 filas recuperadas | OCR, evaluación de relevancia y prueba con el modelo de embeddings instalado en el VPS |
+| Projects & Tasks / Code Studio | CRUD privado, Kanban, subtareas, calendario mensual, agenda, actividad, workspace editable, ZIP validado y preview HTML aislada | Terminal/ejecución dinámica, depuración, colaboración en tiempo real y compartición explícita |
+| Automation Center | Plantillas aprobadas, grants, cola/worker, callbacks HMAC, progreso, notificaciones, timeout, idempotencia y programaciones recurrentes | Worker/bridge n8n reales en Coolify, workflows de progreso y pruebas end-to-end en staging |
+| TaskRun | Ejecuciones vinculadas a tareas y AutomationRun, historial privado y actualización por callback | Cancelación remota después del despacho |
+| Multi-Agent Collaboration | Modos direct, peer review, team, council y planner de tres modelos secuenciales; historial y atribución de modelo | Debate iterativo, cola duradera, cancelación granular y verificación factual con herramientas |
+| Integration Hub | GitHub con credenciales personales, lectura, ramas, commits de archivos y pull requests confirmados; ledger idempotente y auditoría | Retención/limpieza del ledger y prueba con token real en staging; OAuth, GitLab, Drive y otros conectores |
+| Agent Hub | Catálogo GitHub, revisión fijada a SHA, inventario, SBOM CycloneDX 1.5, consulta OSV parcial y escaneo estático heurístico | SAST profundo, sandbox de instalación aislado, rollback y habilitación de instalación (actualmente desactivada) |
+| Voice | Captura desde navegador y worker faster-whisper local CPU/int8 con autenticación HMAC | Configurar worker/volumen y descargar modelo en staging; medir latencia y validar navegadores reales |
+| Web Research | API y UI SearXNG, filtros de resultados y límites de respuesta | Desplegar SearXNG privado y verificar disponibilidad/política en staging |
+| System Monitor | Comprobaciones administrativas de DB, Ollama, n8n, worker de voz y SearXNG | Métricas históricas, alertas y verificación funcional de cada servicio |
 
-## Especificado, pero todavía no implementado
+## Backlog de producto no implementado
 
-
-- La interfaz de login, administración, proyectos/tareas, Kanban, calendario y actividad ya está conectada a sus APIs privadas. Sigue pendiente la revisión end-to-end con navegador real, cuentas admin/usuario, sesión expirada, permisos revocados y tamaños móviles.
-- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC, expiración por timeout, estados visibles y duración de ejecuciones con refresco periódico ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff seguros, configurar el worker/bridge y credenciales en Coolify/n8n, incorporar los eventos firmados a workflows reales y completar pruebas end-to-end en staging.
-- File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
-- Navegador aislado y verificación/citación de páginas completas. Web Research tiene API SearXNG y UI; requiere desplegar el servicio privado.
-- Integration Hub: GitHub permite lectura, ramas, commits y pull requests con confirmación, permisos y auditoría; la conexión y revocación de credenciales registran transiciones sin secretos, con revocación idempotente de conexiones; las pruebas de carrera de revocación se ejecutan también contra PostgreSQL; las llamadas a GitHub siguen probadas con respuestas simuladas. Las escrituras exigen Idempotency-Key y reservan una operación duradera antes de contactar GitHub; una repetición con la misma clave/payload devuelve la respuesta almacenada, mientras que payload distinto o estado ambiguo devuelve 409 sin repetir el efecto externo. Se puede consultar el estado por propietario; la carrera de reserva idempotente ya se valida contra PostgreSQL en CI; falta política de retención/limpieza y prueba con token real en staging. OAuth y conectores adicionales siguen pendientes.
-- Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
+- Instalación y ejecución arbitraria de agentes: permanece desactivada hasta disponer de sandbox desechable no privilegiado, límites, egress restringido, commit fijado, aprobación administrativa y rollback.
 - Image Studio, Video Studio, Music Studio y Game Studio.
-- Code Studio tiene generación de ZIP para web, FastAPI, Python CLI y Godot 2D; workspace privado editable por proyecto, import/export ZIP validado y vista previa HTML estática sin scripts ni red. Terminal aislada, preview dinámico, depuración, colaboración en tiempo real y conexión segura a repositorios pendientes.
-- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada y pasa las pruebas automatizadas; la prueba real con Ollama en staging sigue pendiente.
 - Execution Lab aislado para investigación y pruebas autorizadas.
-- Desktop Companion para Windows, después macOS/Linux.
-- System Monitor completo, métricas históricas y alertas.
-- Simulador de hardware futuro avanzado.
+- Desktop Companion para Windows y, posteriormente, macOS/Linux.
+- Simulador avanzado de hardware futuro.
 - Compartición explícita de proyectos y conocimiento global con permisos.
-- Pruebas de carga, threat modelling final, auditoría de secretos, backup/restore y despliegue staging.
+- Pruebas de carga, threat modelling final, auditoría de secretos y recuperación real desde backup.
 
 ## Decisiones de seguridad que no deben relajarse
 
