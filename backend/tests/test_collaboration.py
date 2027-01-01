@@ -28,6 +28,8 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
                                  resource_id="qwen2.5:3b", allowed=True),
                 ModelAccessGrant(user_id="user-a", resource_type="model",
                                  resource_id="reviewer:7b", allowed=True),
+                ModelAccessGrant(user_id="user-a", resource_type="model",
+                                 resource_id="advisor:7b", allowed=True),
             ])
             await db.commit()
 
@@ -45,7 +47,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     calls = []
 
     async def fake_installed():
-        return {"qwen2.5:3b", "reviewer:7b"}
+        return {"qwen2.5:3b", "reviewer:7b", "advisor:7b"}
 
     async def fake_retrieve(client, db, owner_user_id, query, limit=5):
         assert owner_user_id == "user-a"
@@ -61,7 +63,9 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         calls.append((model, prompt))
         if model == "qwen2.5:3b":
             return "Borrador inicial", {"eval_count": 20}
-        return "Versión revisada y corregida", {"eval_count": 24}
+        if model == "reviewer:7b":
+            return "Versión revisada y corregida", {"eval_count": 24}
+        return "Síntesis final del consejo", {"eval_count": 28}
 
     core.app.dependency_overrides[collaboration.get_db] = override_db
     core.app.dependency_overrides[collaboration.get_current_user] = override_user
@@ -91,6 +95,25 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         assert calls[1][0] == "reviewer:7b"
         assert "Borrador inicial" in calls[1][1]
         assert result["resource_policy"] == "sequential_model_execution"
+
+        calls.clear()
+        council = client.post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000125",
+            "prompt": "Compara tres perspectivas",
+            "mode": "council",
+            "primary_model": "qwen2.5:3b",
+            "reviewer_model": "reviewer:7b",
+            "advisor_model": "advisor:7b",
+        })
+        assert council.status_code == 200, council.text
+        council_result = council.json()
+        assert council_result["reply"] == "Síntesis final del consejo"
+        assert council_result["verification"] == "three_model_council"
+        assert [item["model"] for item in council_result["participants"]] == [
+            "qwen2.5:3b", "reviewer:7b", "advisor:7b"
+        ]
+        assert [call[0] for call in calls] == ["qwen2.5:3b", "reviewer:7b", "advisor:7b"]
+
         current["id"] = "user-b"
         cross_user = client.post("/api/v1/collaboration/run", json={
             "sessionId": "00000000-0000-0000-0000-000000000123",
