@@ -696,13 +696,27 @@ async def scan_agent_locked_dependencies(
             tree = validate_github_tree(tree_payload.get("tree", []))
             if tree_payload.get("truncated"):
                 raise HTTPException(status_code=422, detail="GitHub tree is truncated; security inventory would be incomplete")
-            lock_paths = [
-                str(item.get("path")) for item in tree
-                if isinstance(item, dict) and item.get("type") == "blob"
-                and str(item.get("path", "")).rsplit("/", 1)[-1].lower()
-                    in {"requirements.txt", "package-lock.json", "cargo.lock", "poetry.lock"}
-                and int(item.get("size") or 0) <= 1_000_000
-            ][:8]
+            lockfile_candidates = []
+            lockfiles_skipped = 0
+            supported_lockfiles = {"requirements.txt", "package-lock.json", "cargo.lock", "poetry.lock"}
+            for item in tree:
+                if not isinstance(item, dict) or item.get("type") != "blob":
+                    continue
+                path = str(item.get("path") or "")
+                if path.rsplit("/", 1)[-1].lower() not in supported_lockfiles:
+                    continue
+                try:
+                    size = int(item.get("size") or 0)
+                except (TypeError, ValueError):
+                    size = 1_000_001
+                if size < 0 or size > 1_000_000:
+                    lockfiles_skipped += 1
+                    continue
+                lockfile_candidates.append(path)
+            lockfiles_truncated = len(lockfile_candidates) > 8
+            if lockfiles_truncated:
+                lockfiles_skipped += len(lockfile_candidates) - 8
+            lock_paths = lockfile_candidates[:8]
             dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
             for path in lock_paths:
                 content_response = await client.get(
@@ -710,20 +724,26 @@ async def scan_agent_locked_dependencies(
                     params={"ref": sha},
                 )
                 if content_response.status_code != 200:
+                    lockfiles_skipped += 1
                     continue
                 content_payload = content_response.json()
                 raw = decode_github_file_content(content_payload, 1_000_000)
                 if raw is None:
+                    lockfiles_skipped += 1
                     continue
                 try:
                     parsed = parse_locked_dependencies(path, raw.decode("utf-8"))
                 except (UnicodeDecodeError, ValueError, TypeError, RecursionError):
+                    lockfiles_skipped += 1
+                    continue
+                if not parsed:
+                    lockfiles_skipped += 1
                     continue
                 for item in parsed:
                     dependencies[(item["ecosystem"], item["name"], item["version"])] = item
         items = list(dependencies.values())[:200]
         osv_results: list[dict[str, Any]] = []
-        scan_status = "completed"
+        scan_status = "partial" if len(dependencies) > 200 or lockfiles_skipped else "completed"
         if items:
             queries = [{
                 "package": {"name": item["name"], "ecosystem": item["ecosystem"]},
@@ -753,10 +773,13 @@ async def scan_agent_locked_dependencies(
         "scan_status": scan_status,
         "sbom": make_cyclonedx_sbom(repo, sha, items),
         "dependency_count": len(items),
+        "dependency_total_detected": len(dependencies),
         "lockfiles_inspected": lock_paths,
+        "lockfiles_skipped": lockfiles_skipped,
+        "lockfiles_truncated": lockfiles_truncated,
         "vulnerable_packages": osv_results,
         "vulnerable_package_count": len(osv_results),
-        "truncated": len(dependencies) > 200,
+        "truncated": len(dependencies) > 200 or lockfiles_truncated or lockfiles_skipped > 0,
         "code_executed": False,
         "disclaimer": "SBOM y consulta OSV limitados a versiones exactas detectadas en lockfiles compatibles. No cubre dependencias transitivas no fijadas, binarios, vulnerabilidades privadas ni análisis estático completo. Un resultado sin alertas no certifica seguridad.",
     }
