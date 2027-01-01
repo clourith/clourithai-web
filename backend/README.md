@@ -94,11 +94,12 @@ Esta fase registra y compara resultados de modelos/agentes sin ejecutar automát
 - `GET /api/v1/learning/runs`: lista evaluaciones.
 - `PATCH /api/v1/learning/runs/{id}`: cierra una evaluación como `completed` o `archived` solo cuando todas sus observaciones estén revisadas o rechazadas.
 - `GET /api/v1/learning/runs/{id}`: muestra el expediente y sus observaciones.
-- `POST /api/v1/learning/runs/{id}/observations`: añade la respuesta de un modelo, agente o fuente externa con referencia de procedencia.
+- `POST /api/v1/learning/runs/{id}/execute`: consulta secuencialmente hasta tres modelos ya instalados en Ollama usando el objetivo del expediente; cada respuesta se conserva como observación pendiente. Se solicita descargar el modelo de memoria (`keep_alive: 0`) antes de pasar al siguiente para reducir presión de RAM.
+- `POST /api/v1/learning/runs/{id}/observations`: añade manualmente la respuesta de un modelo, agente o fuente externa con referencia de procedencia.
 - `PATCH /api/v1/learning/observations/{id}`: registra revisión y puntuaciones humanas de relevancia, factualidad y utilidad (1–5).
 - `POST /api/v1/learning/runs/{id}/candidates`: crea un recuerdo en estado `candidate` solo a partir de observaciones revisadas y vinculadas al expediente.
 
-La API conserva el texto original de cada observación y metadatos de fuente. Las puntuaciones son una herramienta de revisión, no una prueba matemática de veracidad. No existe aún orquestación automática de consultas paralelas a múltiples modelos, verificación web automática, deduplicación semántica ni promoción automática a `verified`; son fases posteriores. El contenido de modelos se trata como dato no confiable.
+La API conserva el texto original de cada observación y metadatos de fuente. Las puntuaciones son una herramienta de revisión, no una prueba matemática de veracidad. La ejecución multi-modelo es secuencial, limitada a tres modelos locales instalados y no ejecuta herramientas ni código generado por ellos. No existe aún orquestación automática de consultas paralelas a múltiples modelos, verificación web automática, deduplicación semántica ni promoción automática a `verified`; son fases posteriores. El contenido de modelos se trata como dato no confiable.
 
 Migración añadida: `migrations/versions/0002_learning.py`.
 
