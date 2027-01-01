@@ -552,3 +552,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La consulta OSV tiene un máximo de 200 versiones exactas por lote y 2 MB de respuesta descomprimida, además de límites estructurales JSON. Registros vulnerables inválidos y listas `vulns` nulas producen estado parcial; el frontend conserva los hallazgos parciales. Un análisis estático parcial sin hallazgos ya no se etiqueta como riesgo bajo, sino como no evaluado.
 - Estas mejoras son límites de disponibilidad y tratamiento honesto de resultados; no convierten el análisis heurístico en auditoría completa ni habilitan instalación.
 - CI: ejecución `53169939112` (commit `a835ce0`) completada con `success`. Pasaron la suite backend completa, pruebas PostgreSQL de concurrencia de modelos y workers, migraciones Alembic, validación JavaScript, scripts de backup/restore, configuración Compose de SearXNG, builds de Core API, worker de automatización, worker de voz y frontend, y validación de Nginx. Incluye las comprobaciones de profundidad JSON, árbol GitHub, clasificación de análisis parcial y lectura acotada de Contents API. Sigue siendo CI automatizado: no sustituye pruebas de staging ni una auditoría de seguridad.
+
+
+## Integration Hub — límite de respuestas GitHub (2027-01-01)
+
+- Las lecturas de perfil y repositorios GitHub ahora consumen JSON mediante streaming, con presupuesto máximo de 2 MB descomprimidos antes de parsear. Se rechazan `Content-Length` excesivos o inválidos, cuerpos que exceden el límite y JSON malformado; los errores no contienen credenciales.
+- Se añadieron pruebas para respuesta válida, tamaño declarado excesivo y JSON inválido. La lectura sigue limitada a endpoints fijos y sin redirecciones; no se convierte en un proxy HTTP genérico.
+- Pendiente CI de los commits `f88a3feb` y `f997de56`, además de una prueba de staging con token real y permisos mínimos.
