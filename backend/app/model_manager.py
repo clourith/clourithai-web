@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -11,16 +12,22 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.config import settings
+from app.db import ModelPullJob, SessionLocal
 
 logger = logging.getLogger("clourithai.models")
 router = APIRouter(prefix="/api/v1/model-hub", tags=["model-hub"])
 
-# Deliberately conservative: accept normal Ollama model references, not URLs or shell fragments.
+# Accept Ollama references, but never URL schemes or shell/path traversal fragments.
 MODEL_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 BACKUP_MODEL = "qwen2.5:3b"
 OLLAMA_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
+
+ACTIVE_STATUSES = {"queued", "running", "cancelling"}
+jobs_lock = asyncio.Lock()
+job_tasks: dict[str, asyncio.Task] = {}
 
 
 class PullRequest(BaseModel):
@@ -29,11 +36,6 @@ class PullRequest(BaseModel):
 
 class DeleteRequest(BaseModel):
     confirm: bool = False
-
-
-jobs: dict[str, dict[str, Any]] = {}
-job_tasks: dict[str, asyncio.Task] = {}
-jobs_lock = asyncio.Lock()
 
 
 def validate_model_ref(name: str) -> str:
@@ -50,6 +52,52 @@ def validate_model_ref(name: str) -> str:
 
 def ollama_url(path: str) -> str:
     return f"{settings.ollama_base_url.rstrip('/')}/{path.lstrip('/')}"
+
+
+def job_to_response(job: ModelPullJob) -> dict[str, Any]:
+    return {
+        "job_id": job.id,
+        "name": job.model_name,
+        "status": job.status,
+        "phase": job.phase,
+        "progress_percent": job.progress_percent,
+        "total_bytes": job.total_bytes,
+        "completed_bytes": job.completed_bytes,
+        "error": job.error,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "updated_at": job.updated_at.isoformat() if job.updated_at else None,
+    }
+
+
+async def persist_job(job_id: str, **changes: Any) -> None:
+    async with SessionLocal() as db:
+        job = await db.get(ModelPullJob, job_id)
+        if job is None:
+            return
+        for key, value in changes.items():
+            setattr(job, key, value)
+        await db.commit()
+
+
+async def recover_interrupted_pull_jobs() -> int:
+    """Mark work from a previous process as interrupted; never pretend it resumed."""
+    now = datetime.now(timezone.utc)
+    async with SessionLocal() as db:
+        result = await db.execute(
+            select(ModelPullJob).where(ModelPullJob.status.in_(ACTIVE_STATUSES))
+        )
+        interrupted = list(result.scalars().all())
+        for job in interrupted:
+            job.status = "interrupted"
+            job.phase = "backend_restarted"
+            job.error = "Backend restarted; check Ollama inventory before retrying."
+            job.finished_at = now
+        await db.commit()
+    if interrupted:
+        logger.warning("Marked %s model pull job(s) interrupted after backend restart", len(interrupted))
+    return len(interrupted)
 
 
 async def installed_models() -> list[dict[str, Any]]:
@@ -121,11 +169,20 @@ async def search_catalog(
 
 
 async def run_pull(job_id: str, name: str) -> None:
-    jobs[job_id]["status"] = "running"
-    jobs[job_id]["started_at"] = datetime.now(timezone.utc).isoformat()
+    await persist_job(
+        job_id,
+        status="running",
+        phase="starting",
+        started_at=datetime.now(timezone.utc),
+        error=None,
+    )
+    last_write = 0.0
+    last_signature: tuple[Any, ...] | None = None
     try:
         async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT) as client:
-            async with client.stream("POST", ollama_url("/api/pull"), json={"name": name, "stream": True}) as response:
+            async with client.stream(
+                "POST", ollama_url("/api/pull"), json={"name": name, "stream": True}
+            ) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
                     if not line:
@@ -135,26 +192,55 @@ async def run_pull(job_id: str, name: str) -> None:
                     except ValueError:
                         continue
                     if event.get("error"):
-                        raise RuntimeError(str(event["error"])[:500])
+                        raise RuntimeError("Ollama reported a model download error")
                     total = event.get("total")
                     completed = event.get("completed")
-                    jobs[job_id].update({
-                        "status": "running",
-                        "phase": event.get("status", "downloading"),
-                        "total_bytes": total if isinstance(total, int) else None,
-                        "completed_bytes": completed if isinstance(completed, int) else None,
-                        "progress_percent": round(completed * 100 / total, 1)
-                        if isinstance(total, int) and total > 0 and isinstance(completed, int) else None,
-                    })
-        jobs[job_id].update({"status": "completed", "phase": "success"})
+                    total = total if isinstance(total, int) and total >= 0 else None
+                    completed = completed if isinstance(completed, int) and completed >= 0 else 0
+                    phase = str(event.get("status") or "downloading")[:120]
+                    percent = (
+                        round(completed * 100 / total, 1)
+                        if total is not None and total > 0 else None
+                    )
+                    signature = (phase, percent)
+                    now = time.monotonic()
+                    if signature != last_signature or now - last_write >= 1.0:
+                        await persist_job(
+                            job_id,
+                            status="running",
+                            phase=phase,
+                            total_bytes=total,
+                            completed_bytes=completed,
+                            progress_percent=percent,
+                        )
+                        last_signature = signature
+                        last_write = now
+        await persist_job(
+            job_id,
+            status="completed",
+            phase="success",
+            progress_percent=100.0,
+            finished_at=datetime.now(timezone.utc),
+            error=None,
+        )
     except asyncio.CancelledError:
-        jobs[job_id].update({"status": "cancelled", "phase": "cancelled"})
+        await persist_job(
+            job_id,
+            status="cancelled",
+            phase="cancelled",
+            finished_at=datetime.now(timezone.utc),
+        )
         raise
-    except (httpx.HTTPError, RuntimeError) as exc:
-        logger.warning("Ollama pull job %s failed: %s", job_id, str(exc)[:300])
-        jobs[job_id].update({"status": "failed", "error": "Ollama could not complete the model download"})
+    except Exception as exc:
+        logger.warning("Ollama pull job %s failed (%s)", job_id, type(exc).__name__)
+        await persist_job(
+            job_id,
+            status="failed",
+            phase="failed",
+            error="Ollama could not complete the model download; inspect Ollama logs.",
+            finished_at=datetime.now(timezone.utc),
+        )
     finally:
-        jobs[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
         job_tasks.pop(job_id, None)
 
 
@@ -162,38 +248,72 @@ async def run_pull(job_id: str, name: str) -> None:
 async def start_pull(payload: PullRequest) -> dict[str, Any]:
     name = validate_model_ref(payload.name)
     async with jobs_lock:
-        for existing_id, job in jobs.items():
-            if job["name"] == name and job["status"] in {"queued", "running"}:
-                return {"job_id": existing_id, "status": job["status"], "duplicate": True}
-        active = sum(job["status"] in {"queued", "running"} for job in jobs.values())
-        if active >= 1:
-            raise HTTPException(status_code=409, detail="Another model download is already active")
-        job_id = str(uuid4())
-        jobs[job_id] = {
-            "job_id": job_id, "name": name, "status": "queued", "phase": "queued",
-            "progress_percent": None, "total_bytes": None, "completed_bytes": 0,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
+        async with SessionLocal() as db:
+            result = await db.execute(
+                select(ModelPullJob)
+                .where(ModelPullJob.status.in_(ACTIVE_STATUSES))
+                .order_by(ModelPullJob.created_at.desc())
+            )
+            active_jobs = list(result.scalars().all())
+            duplicate = next((job for job in active_jobs if job.model_name == name), None)
+            if duplicate:
+                return {"job_id": duplicate.id, "status": duplicate.status, "duplicate": True}
+            if active_jobs:
+                raise HTTPException(status_code=409, detail="Another model download is already active")
+            job_id = str(uuid4())
+            job = ModelPullJob(
+                id=job_id,
+                model_name=name,
+                status="queued",
+                phase="queued",
+                completed_bytes=0,
+            )
+            db.add(job)
+            await db.commit()
         job_tasks[job_id] = asyncio.create_task(run_pull(job_id, name))
     return {"job_id": job_id, "status": "queued", "duplicate": False}
 
 
+@router.get("/jobs")
+async def list_pull_jobs(limit: int = Query(default=30, ge=1, le=100)) -> dict[str, Any]:
+    async with SessionLocal() as db:
+        result = await db.execute(
+            select(ModelPullJob).order_by(ModelPullJob.created_at.desc()).limit(limit)
+        )
+        jobs = list(result.scalars().all())
+    return {"jobs": [job_to_response(job) for job in jobs], "count": len(jobs)}
+
+
 @router.get("/jobs/{job_id}")
 async def get_pull_job(job_id: str) -> dict[str, Any]:
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Download job not found")
-    return job
+    async with SessionLocal() as db:
+        job = await db.get(ModelPullJob, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Download job not found")
+        return job_to_response(job)
 
 
 @router.post("/jobs/{job_id}/cancel")
 async def cancel_pull_job(job_id: str) -> dict[str, Any]:
+    async with SessionLocal() as db:
+        job = await db.get(ModelPullJob, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Download job not found")
+        if job.status not in ACTIVE_STATUSES:
+            raise HTTPException(status_code=409, detail="Download is no longer active")
+        job.status = "cancelling"
+        job.phase = "cancelling"
+        await db.commit()
     task = job_tasks.get(job_id)
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Download job not found")
     if task is None or task.done():
-        raise HTTPException(status_code=409, detail="Download is no longer active")
+        await persist_job(
+            job_id,
+            status="interrupted",
+            phase="not_running_in_this_process",
+            error="The download is not active in this backend process.",
+            finished_at=datetime.now(timezone.utc),
+        )
+        raise HTTPException(status_code=409, detail="Download is not active in this backend process")
     task.cancel()
     return {"job_id": job_id, "status": "cancelling"}
 
