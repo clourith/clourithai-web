@@ -614,3 +614,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La creación de ramas, los commits de archivos y la apertura de pull requests usan streaming para las respuestas exitosas, con límite de 256 KB descomprimidos, 50 niveles y 20.000 nodos JSON. Las consultas previas de rama base y SHA de archivo también se leen con el mismo límite.
 - Se mantiene el comportamiento de resultado remoto incierto: ante fallos de red después de iniciar la escritura no se reintenta a ciegas; la operación queda marcada para reconciliación.
 - Añadida prueba con transporte HTTP simulado para respuesta válida y cuerpo excesivo. CI pendiente.
+
+
+### Integration Hub — validación de respuestas de escritura
+
+- Las respuestas exitosas de commits validan la forma del objeto, los SHA de commit/contenido y el host HTTPS de la URL.
+- Las respuestas de pull requests validan número, título, URL, estado y tipo booleano de borrador. La resolución de rama base también rechaza estructuras malformadas sin provocar excepciones internas.
+- Añadidas pruebas de payloads 2xx malformados. CI pendiente.
