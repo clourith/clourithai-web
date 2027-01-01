@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from app.automation import _dispatch_run
 from app.config import settings
 from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, TaskRun, User
@@ -42,8 +42,14 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
     async with session_factory() as db:
         row = (await db.execute(
             select(AutomationRun)
-            .where(AutomationRun.status == "queued")
-            .order_by(AutomationRun.created_at, AutomationRun.id)
+            .where(
+                AutomationRun.status == "queued",
+                or_(
+                    AutomationRun.scheduled_for.is_(None),
+                    AutomationRun.scheduled_for <= datetime.now(timezone.utc),
+                ),
+            )
+            .order_by(AutomationRun.scheduled_for, AutomationRun.created_at, AutomationRun.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )).scalar_one_or_none()
