@@ -146,3 +146,6 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - Do not deploy third-party agent repositories as application containers or execute their install scripts during staging validation.
 - Any future execution runner must be a separately reviewed disposable sandbox with immutable commit pinning, non-root execution, no host/Docker socket mounts, strict CPU/RAM/PID/disk/time limits, restricted network egress, ephemeral filesystem, secret-free environment and verified teardown.
 - Staging acceptance must explicitly verify that an approved review record still returns `installation_enabled=false` and that no API route starts third-party code.
+
+### Model Hub process boundary
+- Keep the Core API at one replica while model pulls are managed by its in-process task registry. A pull is persisted in the database, but the live asyncio task and cancellation handle are process-local; routing cancellation to another API replica could incorrectly mark a still-running pull interrupted. Do not scale the Core API horizontally until model pulling and cancellation are moved to a dedicated single-consumer worker with durable leases/heartbeats and cross-process cancellation. This is separate from the automation worker, which already has PostgreSQL claim/concurrency tests.
