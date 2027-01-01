@@ -324,6 +324,7 @@ async function sendMessage(message) {
         const mode = document.getElementById('collaborationMode')?.value || 'direct';
         const primaryModel = document.getElementById('collaborationPrimaryModel')?.value || null;
         const reviewerModel = document.getElementById('collaborationReviewerModel')?.value || null;
+        const advisorModel = document.getElementById('collaborationAdvisorModel')?.value || null;
         const response = await fetch('/api/v1/collaboration/run', {
             method: 'POST',
             credentials: 'same-origin',
@@ -337,7 +338,8 @@ async function sendMessage(message) {
                 prompt: message,
                 mode,
                 primary_model: primaryModel,
-                reviewer_model: mode === 'direct' ? null : reviewerModel
+                reviewer_model: mode === 'direct' ? null : reviewerModel,
+                advisor_model: mode === 'council' ? advisorModel : null
             })
         });
         const data = await parseResponse(response);
@@ -422,11 +424,12 @@ async function sendMessage(message) {
 async function loadCollaborationModels() {
     const primary = document.getElementById('collaborationPrimaryModel');
     const reviewer = document.getElementById('collaborationReviewerModel');
-    if (!primary || !reviewer || !currentUser) return;
+    const advisor = document.getElementById('collaborationAdvisorModel');
+    if (!primary || !reviewer || !advisor || !currentUser) return;
     try {
         const data = await apiRequest('/api/v1/models');
         const models = (data.models || []).map(item => item.name || item.model).filter(Boolean);
-        [primary, reviewer].forEach(select => {
+        [primary, reviewer, advisor].forEach(select => {
             const previous = select.value;
             select.replaceChildren();
             models.forEach(name => {
@@ -440,21 +443,30 @@ async function loadCollaborationModels() {
         if (models.length > 1 && (!reviewer.value || reviewer.value === primary.value)) {
             reviewer.value = models.find(name => name !== primary.value) || '';
         }
+        if (models.length > 2 && (!advisor.value || [primary.value, reviewer.value].includes(advisor.value))) {
+            advisor.value = models.find(name => ![primary.value, reviewer.value].includes(name)) || '';
+        }
         const modeSelect = document.getElementById('collaborationMode');
         const availability = document.getElementById('collaborationAvailability');
-        const canCollaborate = models.length > 1;
+        const reviewerField = document.getElementById('reviewerModelField');
+        const advisorField = document.getElementById('advisorModelField');
         if (modeSelect) {
-            [...modeSelect.options].filter(option => option.value !== 'direct')
-                .forEach(option => { option.disabled = !canCollaborate; });
-            if (!canCollaborate && modeSelect.value !== 'direct') {
-                modeSelect.value = 'direct';
-                document.getElementById('reviewerModelField')?.classList.add('hidden');
-            }
+            [...modeSelect.options].forEach(option => {
+                if (option.value === 'direct') option.disabled = false;
+                else if (option.value === 'council') option.disabled = models.length < 3;
+                else option.disabled = models.length < 2;
+            });
+            if (modeSelect.value === 'council' && models.length < 3) modeSelect.value = models.length > 1 ? 'peer_review' : 'direct';
+            else if (modeSelect.value !== 'direct' && models.length < 2) modeSelect.value = 'direct';
+            reviewerField?.classList.toggle('hidden', modeSelect.value === 'direct');
+            advisorField?.classList.toggle('hidden', modeSelect.value !== 'council');
         }
         if (availability) {
-            availability.textContent = canCollaborate
-                ? 'Puedes combinar dos modelos locales distintos. Las llamadas se ejecutan por turnos para cuidar la RAM.'
-                : 'Solo hay un modelo local autorizado. Instala o autoriza otro modelo para activar la doble revisión y el modo equipo.';
+            availability.textContent = models.length > 2
+                ? 'Puedes usar dos modelos para revisión o tres en modo Consejo. Se ejecutan por turnos para cuidar la RAM.'
+                : models.length > 1
+                    ? 'Hay dos modelos disponibles para revisión. El Consejo necesita tres modelos distintos.'
+                    : 'Solo hay un modelo local autorizado. Instala o autoriza más modelos para activar la colaboración.';
         }
     } catch (error) {
         console.warn('No se pudo cargar el inventario de modelos para colaboración:', error);
@@ -962,7 +974,9 @@ document.getElementById('refreshIntegrations')?.addEventListener('click', loadIn
 
 document.getElementById('collaborationMode')?.addEventListener('change', event => {
     const reviewerField = document.getElementById('reviewerModelField');
+    const advisorField = document.getElementById('advisorModelField');
     reviewerField?.classList.toggle('hidden', event.target.value === 'direct');
+    advisorField?.classList.toggle('hidden', event.target.value !== 'council');
     if (event.target.value !== 'direct') loadCollaborationModels();
 });
 document.getElementById('collaborationPrimaryModel')?.addEventListener('change', () => {
