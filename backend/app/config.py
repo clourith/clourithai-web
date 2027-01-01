@@ -1,3 +1,6 @@
+import base64
+import binascii
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +12,7 @@ class Settings(BaseSettings):
     api_token: str = ""
     bootstrap_admin_username: str = "admin"
     admin_password_hash: str = ""
+    admin_password_hash_b64: str = ""
     auth_pepper: str = ""
     credentials_encryption_key: str = ""
     auth_session_hours: int = 12
@@ -34,6 +38,18 @@ class Settings(BaseSettings):
     web_research_timeout_seconds: float = 15.0
     coolify_base_url: str = "http://coolify:8080/api/v1"
     coolify_api_token: str = ""
+
+    @property
+    def resolved_admin_password_hash(self) -> str:
+        """Prefer a base64-encoded Argon2 hash to avoid Compose interpreting '$'."""
+        encoded = self.admin_password_hash_b64.strip()
+        if not encoded:
+            return self.admin_password_hash.strip()
+        try:
+            decoded = base64.b64decode(encoded, altchars=b"-_", validate=True)
+            return decoded.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("ADMIN_PASSWORD_HASH_B64 must contain a valid base64-encoded UTF-8 Argon2 hash") from exc
 
 
 settings = Settings()
