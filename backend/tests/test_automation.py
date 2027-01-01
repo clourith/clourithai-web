@@ -152,6 +152,18 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         )
         assert callback.status_code == 200
         assert callback.json()["status"] == "succeeded"
+
+        async def verify_completion_notification():
+            from app.db import UserNotification
+            async with sessions() as db:
+                rows = (await db.execute(select(UserNotification).where(
+                    UserNotification.user_id == "user-a"
+                ))).scalars().all()
+                assert len(rows) == 1
+                assert rows[0].event_type == "automation_succeeded"
+                assert rows[0].resource_id == run_id
+        asyncio.run(verify_completion_notification())
+
         bad_signature = client.post(
             f"/api/v1/automation-callback/{run_id}", json=callback_payload,
             headers={"X-ClourithAI-Timestamp": timestamp, "X-ClourithAI-Signature": "0" * 64},
