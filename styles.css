@@ -1975,3 +1975,9 @@ footer span {
   .collaboration-controls label { flex: 1 1 44%; min-width: 0; }
   .collaboration-controls select { max-width: none; width: 100%; min-width: 0; }
 }
+
+.collaboration-availability {
+  margin: 0 18px 10px;
+  color: #8f9fbe;
+  font-size: 10px;
+}
