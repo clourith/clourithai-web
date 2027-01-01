@@ -110,7 +110,7 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 "action_name": "coolify.restart_application",
                 "resource_type": "coolify_application",
                 "resource_id": "app-test-123",
-                "parameters": {"reason": "maintenance window"},
+                "parameters": {},
                 "summary": "Propose restarting the staging application",
                 "risk_level": "high",
                 "idempotency_key": "test-proposal-key-0001",
