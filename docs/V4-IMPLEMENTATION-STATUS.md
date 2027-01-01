@@ -476,3 +476,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Integration credential protection
 - GitHub credentials are encrypted with AES-256-GCM and authenticated additional data binds each ciphertext to its owning user ID and provider. A credential cannot be decrypted in another user's context; revoked credentials are rejected. Integration access is rechecked against the user's provider grant on each use, and write operations require explicit confirmation and are audit-logged.
+
+### Model Hub download lifecycle
+- Pull-job state transitions are conditional and atomic: a late cancellation cannot overwrite a completed job, and a late completion cannot overwrite a cancellation already accepted. Job creation/task registration and cancellation are serialized in-process to avoid cancelling a queued job before its worker task exists. Regression tests cover conflicting terminal transitions.
