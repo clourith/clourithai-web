@@ -203,6 +203,7 @@ async function sendMessage(message) {
                 'X-Request-ID': createSessionId()
             },
             body: JSON.stringify({
+                sessionId,
                 prompt: message,
                 mode,
                 primary_model: primaryModel,
