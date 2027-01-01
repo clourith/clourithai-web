@@ -29,10 +29,9 @@
 ## Especificado, pero todavía no implementado
 
 
-- Interfaz de login, administración de usuarios y permisos.
-- UI de Projects/Tasks, Kanban, calendario y panel de actividad.
-- Automation Center avanzado: scheduling, notificaciones, reintentos con backoff, progreso en tiempo real, callback HMAC configurado en los workflows n8n y pruebas reales en staging. El worker dedicado requiere servicio independiente en Coolify y compartir DB/configuración con Core.
-- File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
+- Kanban visual, calendario, panel de actividad y edición avanzada de proyectos/tareas. La interfaz básica de login, administración de usuarios y permisos ya está conectada al backend; falta una revisión end-to-end con navegador y cuentas reales.
+- Automation Center avanzado: scheduling, notificaciones, reintentos con backoff, progreso en tiempo real, callback HMAC configurado en los workflows n8n y pruebas reales en staging. La UI inicial de workflows y ejecuciones ya existe. El worker dedicado requiere servicio independiente en Coolify y compartir DB/configuración con Core.
+- File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
 - Web Research y navegador aislado.
 - Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
@@ -139,3 +138,9 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Un HTTP 2xx de n8n ya no se interpreta como ejecución completada: el estado permanece `running` hasta el callback firmado HMAC `POST /api/v1/automation-callback/{run_id}`.
 - El callback autentica timestamp (ventana de cinco minutos), run_id y cuerpo; actualiza AutomationRun y TaskRun de forma atómica e idempotente.
 - Pendiente de staging: desplegar el servicio worker, configurar variables/secretos, actualizar los workflows n8n para llamar al callback y probar reintentos, fallos, reinicios y cancelación.
+
+
+## Revisión de coherencia UI/backend
+
+- La rama contiene pantalla de login y logout, navegación privada, administración inicial de usuarios y permisos, selector de modelos para colaboración, vistas de proyectos/tareas, Automation Center, Integration Hub, Agent Hub, File Manager y Model Hub.
+- Estas pantallas iniciales no equivalen a UX final ni a validación real de navegador. Deben probarse con roles admin/usuario, sesión expirada, permisos revocados, tamaños móviles y errores de backend antes de producción.
