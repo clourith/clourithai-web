@@ -162,12 +162,20 @@ def classify_agent_tree(tree: list[dict[str, Any]], truncated: bool = False) -> 
     }
 
 
-def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
-    """Extract exact versions from supported lockfiles; never resolves or installs packages."""
+MAX_LOCKED_DEPENDENCIES = 5_000
+
+
+def parse_locked_dependencies(
+    path: str, raw_text: str, max_dependencies: int = MAX_LOCKED_DEPENDENCIES,
+) -> list[dict[str, str]]:
+    """Extract bounded exact versions from lockfiles; never resolves or installs packages."""
     dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
     basename = path.rsplit("/", 1)[-1].lower()
+    limit = max(0, min(int(max_dependencies), MAX_LOCKED_DEPENDENCIES))
 
     def add(ecosystem: str, name: str, version: str) -> None:
+        if len(dependencies) >= limit:
+            return
         name, version = name.strip(), version.strip()
         if not name or not version or len(name) > 250 or len(version) > 100:
             return
@@ -176,8 +184,12 @@ def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
         key = (ecosystem, name, version)
         dependencies[key] = {"ecosystem": ecosystem, "name": name, "version": version}
 
+    if limit == 0:
+        return []
     if basename == "requirements.txt":
         for line in raw_text.splitlines():
+            if len(dependencies) >= limit:
+                break
             line = line.split("#", 1)[0].strip()
             package_spec, separator, version = line.partition("==")
             package_name = package_spec.split("[", 1)[0].strip()
@@ -185,32 +197,51 @@ def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
                 add("PyPI", package_name, version)
     elif basename == "package-lock.json":
         payload = json.loads(raw_text)
+        if not isinstance(payload, dict):
+            return []
         packages = payload.get("packages", {})
         if isinstance(packages, dict):
             for package_path, details in packages.items():
-                if not isinstance(details, dict) or not package_path.startswith("node_modules/"):
+                if len(dependencies) >= limit:
+                    break
+                if not isinstance(details, dict) or not isinstance(package_path, str) or not package_path.startswith("node_modules/"):
                     continue
                 name = package_path[len("node_modules/"):]
                 version = details.get("version")
-                if version:
-                    add("npm", name, str(version))
+                if isinstance(version, str):
+                    add("npm", name, version)
         else:
-            def walk_legacy(items: dict[str, Any]) -> None:
-                for name, details in items.items():
-                    if not isinstance(details, dict):
+            # Iterative traversal avoids recursion exhaustion on adversarial
+            # nested legacy lockfiles and stops as soon as the cap is reached.
+            stack = [payload.get("dependencies", {})]
+            while stack and len(dependencies) < limit:
+                current = stack.pop()
+                if not isinstance(current, dict):
+                    continue
+                for name, details in current.items():
+                    if len(dependencies) >= limit:
+                        break
+                    if not isinstance(name, str) or not isinstance(details, dict):
                         continue
-                    if details.get("version"):
-                        add("npm", name, str(details["version"]))
+                    version = details.get("version")
+                    if isinstance(version, str):
+                        add("npm", name, version)
                     nested = details.get("dependencies")
-                    if isinstance(nested, dict):
-                        walk_legacy(nested)
-            walk_legacy(payload.get("dependencies", {}))
+                    if isinstance(nested, dict) and len(dependencies) < limit:
+                        stack.append(nested)
     elif basename in {"cargo.lock", "poetry.lock"}:
         payload = tomllib.loads(raw_text)
-        for package in payload.get("package", []):
-            if isinstance(package, dict) and package.get("name") and package.get("version"):
+        if not isinstance(payload, dict):
+            return []
+        packages = payload.get("package", [])
+        if not isinstance(packages, list):
+            return []
+        for package in packages:
+            if len(dependencies) >= limit:
+                break
+            if isinstance(package, dict) and isinstance(package.get("name"), str) and isinstance(package.get("version"), str):
                 add("Cargo" if basename == "cargo.lock" else "PyPI",
-                    str(package["name"]), str(package["version"]))
+                    package["name"], package["version"])
     return list(dependencies.values())
 
 
@@ -267,7 +298,7 @@ def make_cyclonedx_sbom(repository: str, commit_sha: str,
             "type": "library",
             "name": item["name"],
             "version": item["version"],
-            "purl": f"pkg:{package_type}/{item['name']}@{item['version']}",
+            "purl": f"pkg:{package_type}/{quote(item['name'], safe='/')}@{quote(item['version'], safe='')}",
             "scope": "required",
         })
     return {
