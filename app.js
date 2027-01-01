@@ -700,6 +700,22 @@ document.getElementById('structuredArtifactForm')?.addEventListener('submit', as
 });
 document.getElementById('refreshFiles')?.addEventListener('click', loadFiles);
 
+async function reviewAgentRepository(repository) {
+    try {
+        const report = await apiRequest('/api/v1/agents/catalog/review?repo=' + encodeURIComponent(repository));
+        const checks = (report.checks || []).map(item => item.id + ': ' + item.status + ' — ' + item.detail).join('\\n');
+        window.alert(
+            'Revisión preliminar de ' + repository +
+            '\\nEstado: ' + report.review_status +
+            '\\nInstalación habilitada: no' +
+            '\\n\\n' + checks +
+            '\\n\\nNo es una auditoría de seguridad. Revisión manual obligatoria.'
+        );
+    } catch (error) {
+        window.alert('No se pudo revisar el repositorio: ' + error.message);
+    }
+}
+
 function renderAgentCards(container, items) {
     container.replaceChildren();
     if (!items?.length) {
@@ -729,6 +745,14 @@ function renderAgentCards(container, items) {
         const note = document.createElement('small');
         note.textContent = 'Instalación: desactivada';
         card.append(title, description, metadata, status, note);
+        if (currentUser?.role === 'admin' && item.name && !item.archived) {
+            const review = document.createElement('button');
+            review.type = 'button';
+            review.className = 'small-action';
+            review.textContent = 'Evaluar repositorio';
+            review.addEventListener('click', () => reviewAgentRepository(item.name));
+            card.appendChild(review);
+        }
         container.appendChild(card);
     });
 }
