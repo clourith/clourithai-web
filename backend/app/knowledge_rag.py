@@ -22,6 +22,8 @@ from app.model_manager import read_bounded_ollama_json
 EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
 EMBED_BATCH_SIZE = 16
 MAX_REINDEX_CHUNKS = 2500
+# Retrieval must never scan more rows than one successful reindex can create.
+MAX_RETRIEVAL_EMBEDDINGS = MAX_REINDEX_CHUNKS
 MIN_SIMILARITY = 0.25
 MAX_EMBEDDING_DIMENSIONS = 16384
 
@@ -141,9 +143,9 @@ async def retrieve_context_for_prompt(
               AND c.owner_user_id = :owner
               AND f.owner_user_id = :owner
               AND e.embedding_model = :model
-            LIMIT 5000
+            LIMIT :max_rows
         """),
-        {"owner": owner_user_id, "model": EMBEDDING_MODEL},
+        {"owner": owner_user_id, "model": EMBEDDING_MODEL, "max_rows": MAX_RETRIEVAL_EMBEDDINGS},
     )).mappings().all()
     if not rows:
         return [], "not_indexed"
@@ -270,9 +272,9 @@ async def retrieve_private_knowledge(
               AND c.owner_user_id = :owner
               AND f.owner_user_id = :owner
               AND e.embedding_model = :model
-            LIMIT 5000
+            LIMIT :max_rows
         """),
-        {"owner": user.id, "model": EMBEDDING_MODEL},
+        {"owner": user.id, "model": EMBEDDING_MODEL, "max_rows": MAX_RETRIEVAL_EMBEDDINGS},
     )).mappings().all()
     if not rows:
         raise HTTPException(
