@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.db import Base, ModelAccessGrant, ModelExecutionLease, User
+from app.model_limits import acquire_model_execution_lease, release_model_execution_lease
+
+
+def test_model_concurrency_limit_is_persistent_and_released(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(
+                id="limit-user", username="limited", username_normalized="limited",
+                password_hash="unused", role="user", is_active=True,
+            )
+            db.add(user)
+            db.add(ModelAccessGrant(
+                user_id=user.id, resource_type="model", resource_id="qwen2.5:3b",
+                allowed=True, max_concurrent=1,
+            ))
+            await db.commit()
+
+            first = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert first
+
+            with pytest.raises(HTTPException) as denied:
+                await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert denied.value.status_code == 429
+            assert denied.value.headers["Retry-After"] == "5"
+
+            await release_model_execution_lease(db, first)
+            second = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert second and second != first
+            await release_model_execution_lease(db, second)
+
+            remaining = await db.scalar(
+                __import__("sqlalchemy").select(__import__("sqlalchemy").func.count())
+                .select_from(ModelExecutionLease)
+                .where(ModelExecutionLease.user_id == user.id)
+            )
+            assert remaining == 0
+
+        await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_model_concurrency_limit_uses_wildcard_local_grant_and_admin_bypass(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-wildcard.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(
+                id="wildcard-user", username="wildcard", username_normalized="wildcard",
+                password_hash="unused", role="user", is_active=True,
+            )
+            admin = User(
+                id="limit-admin", username="limitadmin", username_normalized="limitadmin",
+                password_hash="unused", role="admin", is_active=True,
+            )
+            db.add_all([
+                user, admin,
+                ModelAccessGrant(
+                    user_id=user.id, resource_type="local_models", resource_id="*",
+                    allowed=True, max_concurrent=1,
+                ),
+            ])
+            await db.commit()
+
+            lease = await acquire_model_execution_lease(db, user, "llama3:8b")
+            assert lease
+            await release_model_execution_lease(db, lease)
+            assert await acquire_model_execution_lease(db, admin, "llama3:8b") is None
+
+        await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_expired_model_execution_lease_does_not_consume_capacity(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'model-limits-expired.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            user = User(
+                id="expired-user", username="expired", username_normalized="expired",
+                password_hash="unused", role="user", is_active=True,
+            )
+            db.add(user)
+            db.add(ModelAccessGrant(
+                user_id=user.id, resource_type="model", resource_id="qwen2.5:3b",
+                allowed=True, max_concurrent=1,
+            ))
+            db.add(ModelExecutionLease(
+                id="expired-lease", user_id=user.id, model="qwen2.5:3b",
+                expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+            ))
+            await db.commit()
+
+            lease = await acquire_model_execution_lease(db, user, "qwen2.5:3b")
+            assert lease
+            await release_model_execution_lease(db, lease)
+
+        await engine.dispose()
+
+    asyncio.run(scenario())
