@@ -16,6 +16,113 @@ const logoutButton = document.getElementById('logoutButton');
 const chatForm = document.getElementById('chatForm');
 const chatInput = document.getElementById('chatInput');
 const chatBody = document.getElementById('chatBody');
+const voiceInputButton = document.getElementById('voiceInputButton');
+const voiceInputStatus = document.getElementById('voiceInputStatus');
+
+let voiceRecognition = null;
+let voiceIsListening = false;
+let voiceBaseText = '';
+let voiceFinalTranscript = '';
+
+function setVoiceStatus(message, state = '') {
+    if (!voiceInputStatus) return;
+    voiceInputStatus.textContent = message;
+    voiceInputStatus.dataset.state = state;
+}
+
+function stopVoiceInput() {
+    if (voiceRecognition && voiceIsListening) {
+        voiceRecognition.stop();
+    }
+}
+
+function startVoiceInput() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        setVoiceStatus('Tu navegador no admite dictado por voz. Prueba con Chrome o Edge actualizado.', 'error');
+        return;
+    }
+    if (!window.isSecureContext) {
+        setVoiceStatus('El dictado requiere una conexión segura HTTPS.', 'error');
+        return;
+    }
+    if (voiceIsListening) {
+        stopVoiceInput();
+        return;
+    }
+
+    voiceRecognition = new SpeechRecognition();
+    voiceRecognition.lang = document.documentElement.lang || 'es-ES';
+    if (!voiceRecognition.lang || voiceRecognition.lang === 'en') voiceRecognition.lang = 'es-ES';
+    voiceRecognition.continuous = true;
+    voiceRecognition.interimResults = true;
+    voiceRecognition.maxAlternatives = 1;
+    voiceBaseText = chatInput.value.trimEnd();
+    voiceFinalTranscript = '';
+
+    voiceRecognition.onstart = () => {
+        voiceIsListening = true;
+        voiceInputButton?.classList.add('is-listening');
+        voiceInputButton?.setAttribute('aria-pressed', 'true');
+        voiceInputButton?.setAttribute('aria-label', 'Detener dictado por voz');
+        if (voiceInputButton) voiceInputButton.title = 'Detener dictado';
+        setVoiceStatus('Escuchando… Habla con normalidad. Pulsa el micrófono para terminar.', 'listening');
+    };
+
+    voiceRecognition.onresult = event => {
+        let interimTranscript = '';
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
+            const transcript = event.results[index][0]?.transcript || '';
+            if (event.results[index].isFinal) {
+                voiceFinalTranscript += transcript;
+            } else {
+                interimTranscript += transcript;
+            }
+        }
+        const dictated = (voiceFinalTranscript + interimTranscript).trim();
+        chatInput.value = [voiceBaseText, dictated].filter(Boolean).join(voiceBaseText ? ' ' : '');
+        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    voiceRecognition.onerror = event => {
+        const messages = {
+            'not-allowed': 'No hay permiso para usar el micrófono. Autorízalo en el navegador.',
+            'service-not-allowed': 'El navegador ha bloqueado el servicio de reconocimiento de voz.',
+            'no-speech': 'No se ha detectado voz. Puedes volver a intentarlo.',
+            'audio-capture': 'No se ha encontrado un micrófono disponible.',
+            'network': 'El servicio de reconocimiento de voz no está disponible en este momento.',
+            'aborted': 'Dictado cancelado.'
+        };
+        setVoiceStatus(messages[event.error] || 'No se pudo completar el dictado: ' + event.error, 'error');
+    };
+
+    voiceRecognition.onend = () => {
+        voiceIsListening = false;
+        voiceInputButton?.classList.remove('is-listening');
+        voiceInputButton?.setAttribute('aria-pressed', 'false');
+        voiceInputButton?.setAttribute('aria-label', 'Dictar mensaje por voz');
+        if (voiceInputButton) voiceInputButton.title = 'Dictar por voz';
+        if (voiceFinalTranscript.trim()) {
+            setVoiceStatus('Transcripción añadida. Revísala y pulsa Enviar cuando quieras.', 'success');
+        } else if (voiceInputStatus?.dataset.state === 'listening') {
+            setVoiceStatus('Dictado finalizado. Puedes volver a intentarlo.');
+        }
+        voiceRecognition = null;
+        chatInput.focus();
+    };
+
+    try {
+        voiceRecognition.start();
+    } catch (error) {
+        voiceRecognition = null;
+        setVoiceStatus('No se pudo iniciar el micrófono. Espera un momento y vuelve a intentarlo.', 'error');
+    }
+}
+
+voiceInputButton?.addEventListener('click', () => {
+    if (voiceIsListening) stopVoiceInput();
+    else startVoiceInput();
+});
 
 function createSessionId() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
