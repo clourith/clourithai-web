@@ -26,7 +26,7 @@ async def get_db():
 
 def _safe_filename(value: str | None) -> str:
     raw = (value or "archivo").replace("\\", "/").split("/")[-1]
-    cleaned = re.sub(r"[\\x00-\\x1f\\x7f]", "", raw).strip().strip(".")
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", raw).strip().strip(".")
     return (cleaned or "archivo")[:255]
 
 
