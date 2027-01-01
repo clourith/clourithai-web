@@ -104,6 +104,79 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 json={"username": "FRIEND1", "password": "another-long-test-password"},
             )
             assert duplicate_user.status_code == 409
+
+            # Admin action proposals are reviewable records only; approval never executes.
+            proposal_payload = {
+                "action_name": "coolify.restart_application",
+                "resource_type": "coolify_application",
+                "resource_id": "app-test-123",
+                "parameters": {"reason": "maintenance window"},
+                "summary": "Propose restarting the staging application",
+                "risk_level": "high",
+                "idempotency_key": "test-proposal-key-0001",
+            }
+            proposal = client.post(
+                "/api/v1/admin/action-proposals",
+                headers={"X-CSRF-Token": csrf},
+                json=proposal_payload,
+            )
+            assert proposal.status_code == 201, proposal.text
+            proposal_data = proposal.json()["proposal"]
+            proposal_id = proposal_data["id"]
+            assert proposal_data["status"] == "pending"
+            assert proposal_data["execution_enabled"] is False
+            assert proposal_data["executed_at"] is None
+
+            duplicate_proposal = client.post(
+                "/api/v1/admin/action-proposals",
+                headers={"X-CSRF-Token": csrf},
+                json=proposal_payload,
+            )
+            assert duplicate_proposal.status_code == 201
+            assert duplicate_proposal.json()["reused"] is True
+            assert duplicate_proposal.json()["proposal"]["id"] == proposal_id
+
+            listed_proposals = client.get("/api/v1/admin/action-proposals?status=pending")
+            assert listed_proposals.status_code == 200
+            assert any(item["id"] == proposal_id for item in listed_proposals.json()["proposals"])
+
+            unsafe_proposal = dict(proposal_payload)
+            unsafe_proposal["idempotency_key"] = "test-proposal-secret-0002"
+            unsafe_proposal["parameters"] = {"nested": {"api_key": "must-not-be-stored"}}
+            rejected_secret = client.post(
+                "/api/v1/admin/action-proposals",
+                headers={"X-CSRF-Token": csrf},
+                json=unsafe_proposal,
+            )
+            assert rejected_secret.status_code == 422
+
+            approved = client.patch(
+                f"/api/v1/admin/action-proposals/{proposal_id}/review",
+                headers={"X-CSRF-Token": csrf},
+                json={"decision": "approved", "note": "Reviewed; approval is not execution"},
+            )
+            assert approved.status_code == 200, approved.text
+            assert approved.json()["executed"] is False
+            assert approved.json()["execution_enabled"] is False
+            assert approved.json()["proposal"]["status"] == "approved"
+            assert approved.json()["proposal"]["executed_at"] is None
+
+            duplicate_review = client.patch(
+                f"/api/v1/admin/action-proposals/{proposal_id}/review",
+                headers={"X-CSRF-Token": csrf},
+                json={"decision": "approved"},
+            )
+            assert duplicate_review.status_code == 409
+
+            proposal_audit = client.get("/api/v1/admin/audit-events")
+            assert proposal_audit.status_code == 200
+            proposal_actions = {
+                event["action"] for event in proposal_audit.json()["events"]
+                if event["resource_id"] == proposal_id
+            }
+            assert proposal_actions == {"admin.proposal.created", "admin.proposal.approved"}
+            assert "must-not-be-stored" not in proposal_audit.text
+
             audit = client.get("/api/v1/admin/audit-events")
             assert audit.status_code == 200
             assert any(event["action"] == "user.created" and event["target_user_id"] == friend_id
