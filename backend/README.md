@@ -272,3 +272,12 @@ Required server-side settings (never put these in frontend code or Git):
 - `AUTOMATION_TIMEOUT_SECONDS`: optional timeout (default 20, hard cap 30 seconds).
 
 API requests now enqueue durable run records; a separate worker is started with `python -m app.automation_worker` using the same backend image and database. PostgreSQL supports parallel workers via row locking; use a single worker with SQLite. The worker marks in-flight jobs interrupted after restart instead of blindly replaying uncertain external side effects. A successful 2xx means n8n accepted the webhook, not that every downstream action completed. n8n workflows must verify the signature, enforce an allowlist of actions, and treat input as untrusted. Scheduled triggers, bounded retry policies, live progress, per-action scopes, worker health/metrics, and a UI remain pending. Do not enable a template until its n8n workflow validates the HMAC and has been reviewed.
+
+
+## Private frontend v4
+
+The v4 frontend now includes a login gate, session restoration, logout, per-account chat session IDs, CSRF headers for chat, and calls the authenticated Core API at the same origin under `/api/v1`. The old direct n8n v3 webhook is not used by this v4 frontend. The chat endpoint also validates the session-bound CSRF token.
+
+The Nginx image proxies `/api/` to `CORE_API_URL`. Configure this environment variable in the frontend service to the private Core API service address (default: `http://clourithai-core:8000`, without a trailing slash). Keep frontend and Core on a private Docker network; do not publish the Core port directly to the internet. TLS should terminate at the trusted reverse proxy.
+
+The login UI and proxy are code-complete but not yet end-to-end tested against a deployed staging Core. Admin screens, project/task screens, automation management screens, and responsive module navigation remain pending.
