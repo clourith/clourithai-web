@@ -253,3 +253,22 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
         assert created.status_code == 403
     finally:
         core.app.dependency_overrides.clear()
+
+
+
+def test_agent_github_content_decoder_rejects_malformed_and_oversized_base64():
+    import base64
+    from app.agents import decode_github_file_content
+
+    assert decode_github_file_content({
+        "encoding": "base64", "content": base64.b64encode(b"safe").decode()
+    }, 4) == b"safe"
+    assert decode_github_file_content({
+        "encoding": "base64", "content": "bm90*YmFzZTY0"
+    }, 100) is None
+    assert decode_github_file_content({
+        "encoding": "base64", "content": base64.b64encode(b"too large").decode()
+    }, 4) is None
+    assert decode_github_file_content({
+        "encoding": "none", "content": "safe"
+    }, 100) is None
