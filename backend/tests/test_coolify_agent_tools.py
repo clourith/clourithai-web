@@ -24,6 +24,8 @@ def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
     assert result == {
         "items": [{"uuid": "app-1", "name": "staging"}],
         "count": 1,
+        "returned": 1,
+        "truncated": False,
         "read_only": True,
     }
 
@@ -104,3 +106,18 @@ def test_unknown_tool_and_unexpected_arguments_are_rejected():
         assert malformed.value.status_code == 422
 
     asyncio.run(run())
+
+
+
+def test_read_tool_bounds_large_coolify_lists(monkeypatch):
+    async def fake_get(resource):
+        return [{"uuid": f"app-{index}"} for index in range(125)]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_list_applications", {}, SimpleNamespace(role="admin")
+    ))
+    assert result["count"] == 125
+    assert result["returned"] == 100
+    assert len(result["items"]) == 100
+    assert result["truncated"] is True
