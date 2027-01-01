@@ -6,7 +6,7 @@ Fecha: 2027-01-01
 
 ## Contexto
 
-El Core API actual protege las rutas con `API_TOKEN` en una cabecera Bearer. Es apropiado como secreto de servicio entre contenedores, pero no como credencial de una SPA: cualquier secreto incluido en JavaScript, HTML o almacenamiento del navegador puede ser extraído. El backend aún no tiene identidad de usuario, sesiones web ni autorización por propietario.
+El Core API actual protege las rutas con `API_TOKEN` en una cabecera Bearer. Es apropiado como secreto de servicio entre contenedores, pero no como credencial de una SPA: cualquier secreto incluido en JavaScript, HTML o almacenamiento del navegador puede ser extraído. El backend tiene un login de prueba de administrador, pero aún no implementa cuentas multiusuario ni autorización por propietario. El producto debe admitir al administrador, familiares y amigos con cuentas independientes.
 
 La interfaz actual se sirve desde `app.clourithai.es`. El Core debe permanecer privado y no se debe cambiar el webhook v3 de producción durante esta fase.
 
@@ -18,12 +18,14 @@ Adoptar un patrón de mismo origen con proxy inverso:
 2. El servidor web de la aplicación (Nginx) reenvía esas rutas al servicio Core por la red privada de contenedores.
 3. El Core no se publica directamente en Internet. El puerto 8000 solo es accesible desde la red privada.
 4. `API_TOKEN` sigue existiendo únicamente para autenticación servicio-a-servicio, se guarda como secreto en Coolify y nunca se entrega al navegador.
-5. La autenticación de la persona se realiza con una contraseña de administrador configurada durante el despliegue y sesiones opacas persistidas en base de datos.
+5. La autenticación de cada persona se realiza con usuario y contraseña individuales, roles persistidos y sesiones opacas vinculadas a la cuenta. No habrá registro público: el administrador crea, desactiva y reactiva cuentas.
 6. La sesión web se transporta en cookie `HttpOnly; Secure; SameSite=Strict`, con expiración limitada y rotación al iniciar sesión.
 7. Las operaciones que cambian estado requieren protección CSRF mediante token aleatorio vinculado a la sesión y enviado en una cabecera personalizada. El token CSRF no es una credencial de autenticación.
-8. No habrá contraseña predeterminada ni endpoint público de registro. La configuración inicial exige un secreto de administrador fuerte suministrado fuera del repositorio.
+8. No habrá contraseña predeterminada ni endpoint público de registro. La cuenta inicial de administrador se crea mediante bootstrap seguro con secretos suministrados fuera del repositorio; las cuentas posteriores solo las crea un administrador.
 9. El backend aplicará límites de intentos de login compartidos entre réplicas mediante almacenamiento persistente, no un contador solo en memoria.
-10. Las sesiones podrán revocarse al cerrar sesión, al cambiar la contraseña o al expirar. Se almacenará el hash del identificador de sesión, no el valor de la cookie.
+10. Las sesiones podrán revocarse al cerrar sesión, al cambiar la contraseña, al desactivar/bloquear una cuenta o al expirar. El bloqueo revoca todas las sesiones activas del usuario de inmediato. Se almacenará el hash del identificador de sesión, no el valor de la cookie.
+11. Los datos personales (conversaciones, memorias, proyectos, archivos, credenciales y ejecuciones privadas) tendrán propietario y aislamiento obligatorio por `user_id`. Los datos globales solo se compartirán mediante una acción explícita de publicación/aprobación.
+12. El administrador podrá gestionar permisos por cuenta y categoría de modelo: modelos locales, proveedores externos de pago/API y modelos/proveedores con cuotas o límites. El acceso a proveedores de pago y a cuotas externas estará denegado por defecto para usuarios normales. Se podrán definir proveedores permitidos, presupuestos y cuotas por usuario cuando el proveedor exponga métricas fiables.
 
 ## Controles obligatorios para considerar el login terminado
 
@@ -36,20 +38,27 @@ Adoptar un patrón de mismo origen con proxy inverso:
 - Límites de tamaño de petición, timeout, concurrencia y longitud de prompts.
 - Cabeceras de proxy confiables configuradas solo para el proxy conocido; no confiar en X-Forwarded-For de clientes directos.
 - No registrar contraseñas, cookies, tokens, prompts ni respuestas sensibles.
-- Autorización por propietario antes de habilitar datos de conversaciones, proyectos o memorias entre usuarios. La primera versión será de un único administrador, pero no debe presentar el sistema como multiusuario hasta tener aislamiento real.
+- Autorización por propietario en cada consulta y mutación de conversaciones, proyectos, archivos, memorias y aprendizaje. No confiar en IDs enviados por el cliente.
+- Bloqueo de cuenta transaccional: marcar `is_active=false`, revocar todas las sesiones y denegar nuevos logins/solicitudes existentes.
+- Roles mínimos `admin` y `user`; solo admin puede crear/desactivar usuarios, gestionar modelos globales, agentes, proveedores, secretos y recursos VPS.
+- Permisos explícitos por usuario para modelos locales, modelos externos de pago y proveedores/modelos sujetos a cuotas. Denegación por defecto para APIs de pago. Comprobar permiso también en el backend justo antes de enrutar la petición; ocultar un botón en la UI no es autorización.
+- Límites de presupuesto/cuota y auditoría de consumo solo cuando la integración del proveedor devuelva datos verificables. No prometer medición exacta si el proveedor no la ofrece.
+- Aislamiento por usuario de claves/API credentials; nunca compartir una clave privada de proveedor entre usuarios sin una política administrativa explícita.
 - Protección contra fijación de sesión, expiración absoluta e inactividad, y revocación.
 - Secretos exclusivamente en variables seguras/secretos de Coolify; rotación documentada.
 - Pruebas de autenticación, CSRF, expiración, revocación, rate limit, CORS/proxy y acceso anónimo.
 
 ## Secuencia de implementación
 
-A. Añadir entidades persistentes para sesiones y contadores de intentos, con migración Alembic.
-B. Añadir login, consulta de sesión, logout y cambio de contraseña con Argon2id.
-C. Sustituir la dependencia web de Bearer por sesión de usuario; conservar Bearer solo para tráfico interno autenticado.
-D. Añadir CSRF y rate limit persistente, con pruebas automatizadas.
-E. Configurar el proxy Nginx de mismo origen y comprobar que el Core no queda publicado.
-F. Conectar la SPA usando rutas relativas y `credentials: same-origin`; nunca introducir `API_TOKEN` en el frontend.
-G. Ejecutar pruebas de integración en staging aislado antes de cualquier despliegue real.
+A. Crear usuarios, roles, sesiones vinculadas a usuario y bootstrap seguro del primer administrador.
+B. Implementar login con usuario/contraseña, cambio y restablecimiento de contraseña por admin, logout y CSRF.
+C. Implementar panel/API admin para crear, listar, bloquear, desbloquear y revocar usuarios; impedir bloquear o eliminar al último administrador activo.
+D. Añadir `user_id` y restricciones de propietario a conversaciones, memorias, aprendizaje, proyectos, archivos y credenciales; migrar datos antiguos con una política explícita y sin asignaciones silenciosas.
+E. Implementar permisos por usuario para categorías/proveedores de modelos, con APIs de pago desactivadas por defecto y validación en el router.
+F. Añadir cuotas, presupuestos, límites de concurrencia y auditoría de acciones/consumo.
+G. Sustituir la dependencia web de Bearer por sesión de usuario; conservar Bearer solo para tráfico interno autenticado.
+H. Añadir pruebas de aislamiento entre dos cuentas, bloqueo con revocación inmediata, permisos de pago, CSRF, rate limit y privilegios admin.
+I. Configurar el proxy Nginx de mismo origen, conectar SPA y probar extremo a extremo en staging aislado.
 
 ## Consecuencias
 
