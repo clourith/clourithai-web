@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.main as core
@@ -130,3 +131,28 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
         core.app.dependency_overrides.clear()
         import asyncio
         asyncio.run(test_engine.dispose())
+
+
+
+def test_forwarded_ip_is_trusted_only_from_allowlisted_proxy(monkeypatch):
+    import app.auth as auth_module
+
+    def make_request(peer: str, forwarded: str) -> Request:
+        return Request({
+            "type": "http",
+            "method": "POST",
+            "path": "/",
+            "scheme": "https",
+            "query_string": b"",
+            "headers": [(b"x-real-ip", forwarded.encode("ascii"))],
+            "client": (peer, 443),
+            "server": ("clourithai.test", 443),
+        })
+
+    monkeypatch.setattr(auth_module.settings, "trusted_proxy_ips", "")
+    assert auth_module._client_ip(make_request("198.51.100.10", "203.0.113.9")) == "198.51.100.10"
+
+    monkeypatch.setattr(auth_module.settings, "trusted_proxy_ips", "10.0.0.0/8, 2001:db8::/32")
+    assert auth_module._client_ip(make_request("10.2.3.4", "203.0.113.9")) == "203.0.113.9"
+    assert auth_module._client_ip(make_request("198.51.100.10", "203.0.113.9")) == "198.51.100.10"
+    assert auth_module._client_ip(make_request("10.2.3.4", "not-an-ip")) == "10.2.3.4"
