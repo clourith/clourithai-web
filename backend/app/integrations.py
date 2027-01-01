@@ -582,6 +582,10 @@ async def create_github_branch(
     )
     if cached is not None:
         return cached
+    # The reservation commit releases the initial row locks. Reacquire the
+    # credential→connection locks before the external write so revocation
+    # cannot race the remote operation.
+    connection, credential = await owned_connection(db, user, str(connection_id))
     token = decrypt_user_credential(credential, user.id)
     try:
         result = await github_create_branch(token, payload.repository, payload.branch, payload.base)
@@ -620,6 +624,10 @@ async def commit_github_file(
     )
     if cached is not None:
         return cached
+    # The reservation commit releases the initial row locks. Reacquire the
+    # credential→connection locks before the external write so revocation
+    # cannot race the remote operation.
+    connection, credential = await owned_connection(db, user, str(connection_id))
     token = decrypt_user_credential(credential, user.id)
     try:
         result = await github_commit_file(token, payload.repository, payload)
@@ -660,6 +668,10 @@ async def create_github_pull_request(
     )
     if cached is not None:
         return cached
+    # The reservation commit releases the initial row locks. Reacquire the
+    # credential→connection locks before the external write so revocation
+    # cannot race the remote operation.
+    connection, credential = await owned_connection(db, user, str(connection_id))
     token = decrypt_user_credential(credential, user.id)
     try:
         result = await github_create_pull_request(token, payload.repository, payload)
