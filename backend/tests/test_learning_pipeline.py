@@ -98,6 +98,25 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
             assert candidate.json()["status"] == "candidate"
             assert candidate.json()["source_type"] == "learning_pipeline"
 
+            duplicate = client.post(
+                f"/api/v1/learning/runs/{run_id}/observations",
+                headers=headers,
+                json={
+                    "source_type": "ollama",
+                    "source_ref": "ollama:qwen2.5:3b-second-pass",
+                    "model": "qwen2.5:3b",
+                    "content": "  Respuesta de prueba que todavía no debe convertirse en conocimiento.  ",
+                    "metadata": {"test": "duplicate"},
+                },
+            )
+            assert duplicate.status_code == 201
+            quality = client.get(f"/api/v1/learning/runs/{run_id}/quality", headers=headers)
+            assert quality.status_code == 200
+            assert quality.json()["pending_count"] == 1
+            assert len(quality.json()["duplicate_groups"]) == 1
+            assert "duplicate_observations" in quality.json()["warnings"]
+            assert quality.json()["automatic_fact_verification"] is False
+
             detail = client.get(f"/api/v1/learning/runs/{run_id}", headers=headers)
             assert detail.status_code == 200
             assert detail.json()["observation_count"] == 1
