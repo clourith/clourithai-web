@@ -139,23 +139,33 @@ async def require_provider_access(db: AsyncSession, user: User, provider: str) -
 
 
 async def owned_connection(db: AsyncSession, user: User, connection_id: str) -> tuple[IntegrationConnection, UserApiCredential]:
+    # Lock order is credential first, then connection. Credential revocation
+    # uses the same order, so an in-flight GitHub operation either finishes
+    # before revocation commits or observes the revoked credential.
+    candidate = (await db.execute(select(IntegrationConnection).where(
+        IntegrationConnection.id == connection_id,
+        IntegrationConnection.owner_user_id == user.id,
+        IntegrationConnection.provider == "github",
+    ))).scalar_one_or_none()
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Integration connection not found")
+    await require_provider_access(db, user, candidate.provider)
+    credential = (await db.execute(select(UserApiCredential).where(
+        UserApiCredential.id == candidate.credential_id,
+        UserApiCredential.user_id == user.id,
+        UserApiCredential.provider == candidate.provider,
+    ).with_for_update())).scalar_one_or_none()
+    if credential is None or not credential.is_active:
+        raise HTTPException(status_code=409, detail="The integration credential is unavailable or revoked")
     row = (await db.execute(select(IntegrationConnection).where(
         IntegrationConnection.id == connection_id,
         IntegrationConnection.owner_user_id == user.id,
+        IntegrationConnection.provider == candidate.provider,
+        IntegrationConnection.credential_id == credential.id,
         IntegrationConnection.status == "active",
-        IntegrationConnection.provider == "github",
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Integration connection not found")
-    await require_provider_access(db, user, row.provider)
-    credential = (await db.execute(select(UserApiCredential).where(
-        UserApiCredential.id == row.credential_id,
-        UserApiCredential.user_id == user.id,
-        UserApiCredential.provider == row.provider,
-        UserApiCredential.is_active.is_(True),
-    ))).scalar_one_or_none()
-    if credential is None:
-        raise HTTPException(status_code=409, detail="The integration credential is unavailable or revoked")
     return row, credential
 
 
@@ -379,7 +389,7 @@ async def connect_github(payload: GitHubConnectRequest, request: Request,
         UserApiCredential.user_id == user.id,
         UserApiCredential.provider == "github",
         UserApiCredential.is_active.is_(True),
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     if credential is None:
         raise HTTPException(status_code=404, detail="Your active GitHub credential was not found")
     token = decrypt_user_credential(credential, user.id)
@@ -391,7 +401,7 @@ async def connect_github(payload: GitHubConnectRequest, request: Request,
         IntegrationConnection.owner_user_id == user.id,
         IntegrationConnection.provider == "github",
         IntegrationConnection.external_account_id == account_id,
-    ))).scalar_one_or_none()
+    ).with_for_update())).scalar_one_or_none()
     scopes = sorted(scope.strip() for scope in headers.get("x-oauth-scopes", "").split(",") if scope.strip())
     now = datetime.now(timezone.utc)
     if row is None:
