@@ -9,7 +9,7 @@ from app import coolify_agent_tools
 
 def test_only_admin_receives_coolify_tools():
     assert coolify_agent_tools.tools_for_user(SimpleNamespace(role="user")) == []
-    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 4
+    assert len(coolify_agent_tools.tools_for_user(SimpleNamespace(role="admin"))) == 5
 
 
 def test_read_tool_returns_coolify_data_without_mutation(monkeypatch):
@@ -201,5 +201,77 @@ def test_execute_tool_calls_keeps_admin_only_boundary():
             SimpleNamespace(role="user"),
         )
         assert '"error": "Administrator permission required"' in result[0]["content"]
+
+    asyncio.run(run())
+
+
+def test_service_diagnostic_is_metadata_and_deployment_history_only(monkeypatch):
+    async def fake_get(resource):
+        if resource == "services":
+            return [{
+                "uuid": "svc-1", "name": "database", "service_status": "running",
+                "domains": ["db.example.test"], "project_uuid": "project-1",
+            }]
+        assert resource == "deployments"
+        return [
+            {"service_uuid": "svc-1", "deployment_uuid": "dep-svc-1", "status": "finished", "created_at": "2027-01-01"},
+            {"service_uuid": "other", "deployment_uuid": "dep-other", "status": "failed"},
+        ]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_diagnose_service",
+        {"service_uuid": "svc-1"},
+        SimpleNamespace(role="admin"),
+    ))
+    assert result["service"]["name"] == "database"
+    assert result["service"]["status"] == "running"
+    assert result["service"]["status_known"] is True
+    assert result["service"]["status_source"] == "service_status"
+    assert result["deployment_count"] == 1
+    assert result["deployment_history_available"] is True
+    assert result["recent_deployments"][0]["deployment_uuid"] == "dep-svc-1"
+    assert result["diagnostic_scope"] == "metadata_and_deployment_history_only"
+
+
+def test_service_diagnostic_handles_unknown_status_and_missing_history(monkeypatch):
+    async def fake_get(resource):
+        if resource == "services":
+            return [{"uuid": "svc-unknown", "name": "unknown-service"}]
+        return []
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    result = asyncio.run(coolify_agent_tools.execute_tool(
+        "coolify_diagnose_service",
+        {"service_uuid": "svc-unknown"},
+        SimpleNamespace(role="admin"),
+    ))
+    assert result["service"]["status"] == "unknown"
+    assert result["service"]["status_known"] is False
+    assert result["service"]["status_source"] == "unavailable"
+    assert result["deployment_count"] == 0
+    assert result["deployment_history_available"] is False
+    assert result["recent_deployments"] == []
+
+
+def test_service_diagnostic_rejects_unknown_service_and_invalid_arguments(monkeypatch):
+    async def fake_get(resource):
+        return []
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+
+    async def run():
+        with pytest.raises(HTTPException) as missing:
+            await coolify_agent_tools.execute_tool(
+                "coolify_diagnose_service", {"service_uuid": "missing"},
+                SimpleNamespace(role="admin"),
+            )
+        assert missing.value.status_code == 404
+        with pytest.raises(HTTPException) as invalid:
+            await coolify_agent_tools.execute_tool(
+                "coolify_diagnose_service", {"service_uuid": " ", "extra": True},
+                SimpleNamespace(role="admin"),
+            )
+        assert invalid.value.status_code == 422
 
     asyncio.run(run())

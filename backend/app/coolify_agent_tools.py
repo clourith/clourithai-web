@@ -51,6 +51,21 @@ COOLIFY_READ_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "coolify_diagnose_service",
+            "description": "Realiza un diagnóstico de solo lectura de un servicio de Coolify usando su UUID exacto. Devuelve metadatos y despliegues relacionados; no accede a logs ni modifica recursos.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service_uuid": {"type": "string", "minLength": 1, "maxLength": 128}
+                },
+                "required": ["service_uuid"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 _TOOL_RESOURCES = {
@@ -86,6 +101,54 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
             "returned": min(len(items), limit),
             "truncated": len(items) > limit,
             "read_only": True,
+        }
+
+    if name == "coolify_diagnose_service":
+        if (
+            not isinstance(arguments, dict)
+            or set(arguments) != {"service_uuid"}
+            or not isinstance(arguments["service_uuid"], str)
+            or not arguments["service_uuid"].strip()
+            or len(arguments["service_uuid"]) > 128
+        ):
+            raise HTTPException(status_code=422, detail="A valid service_uuid is required")
+        service_uuid = arguments["service_uuid"].strip()
+        services, deployments = await _coolify_get("services"), await _coolify_get("deployments")
+        matches = [item for item in services if item.get("uuid") == service_uuid]
+        if not matches:
+            raise HTTPException(status_code=404, detail="Service was not found in the connected Coolify account")
+        service = matches[0]
+        related = [item for item in deployments if item.get("service_uuid") == service_uuid]
+        related.sort(key=lambda item: str(item.get("created_at") or item.get("updated_at") or ""), reverse=True)
+        service_status = service.get("service_status") or service.get("status")
+        return {
+            "read_only": True,
+            "service": {
+                **{
+                    key: service.get(key) for key in (
+                        "uuid", "name", "domains", "updated_at", "project_uuid", "environment_name",
+                    ) if service.get(key) is not None
+                },
+                "status": service_status or "unknown",
+                "status_known": bool(service_status),
+                "status_source": (
+                    "service_status" if service.get("service_status")
+                    else "status" if service.get("status")
+                    else "unavailable"
+                ),
+            },
+            "deployment_count": len(related),
+            "deployment_history_available": bool(related),
+            "recent_deployments": [
+                {
+                    key: item.get(key) for key in (
+                        "deployment_uuid", "status", "created_at", "started_at",
+                        "finished_at", "commit", "commit_message",
+                    ) if item.get(key) is not None
+                }
+                for item in related[:5]
+            ],
+            "diagnostic_scope": "metadata_and_deployment_history_only",
         }
 
     if name == "coolify_diagnose_application":
