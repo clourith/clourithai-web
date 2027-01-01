@@ -18,7 +18,7 @@
 - Mantener el contenedor sin privilegios y sin publicar directamente el puerto de base de datos.
 - Health check: `/healthz`.
 - Readiness: `/readyz` (requiere DB y Ollama accesibles).
-- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. Verificar el revision head esperado `0019_project_workspace_files` antes de hacerlo.
+- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. El head de esta rama es `0020_model_execution_leases`; verificarlo con `alembic heads` en la imagen exacta que se vaya a probar.
 - Configurar el volumen persistente en `/data/clourithai/files`, con escritura para UID 10001 (`appuser`). El contenedor también necesita acceso a la carpeta de datos indicada para los modelos de embedding.
 - No montar el socket Docker ni el filesystem completo del host.
 
@@ -36,9 +36,11 @@
 - No asignar dominio público ni puerto entrante. El Core debe ser el único cliente.
 - Configurar `VOICE_WORKER_SECRET` con el mismo secreto aleatorio en Core y worker.
 - Configurar `VOICE_MODEL_SIZE=tiny`, `VOICE_DEVICE=cpu`, `VOICE_COMPUTE_TYPE=int8` inicialmente.
-- Montar un volumen persistente en `/models`, escribible por UID 10002 (`voiceuser`). El modelo Whisper se descarga en la primera transcripción y después se reutiliza localmente.
+- Montar un volumen persistente privado en `/models`, escribible por UID 10002 (`voiceuser`). Configurar `VOICE_MODEL_PATH=/models/tiny` o la ruta local equivalente que contenga el modelo CTranslate2 completo.
+- **No se descarga ningún modelo cuando un usuario pulsa el micrófono.** El worker solo carga un directorio local que ya haya sido provisionado; si falta, `/healthz` devuelve `model_installed=false` y la API informa `model_not_installed`.
+- La provisión y actualización del modelo es una tarea administrativa fuera de las rutas de usuario: obtener una distribución CTranslate2 de una fuente de confianza en un proceso controlado, verificar su integridad/licencia, copiarla al volumen privado y asignar propiedad/permisos a UID 10002. No montar el socket Docker ni exponer el volumen a usuarios. No guardar tokens de descarga en el contenedor ni en Git.
+- Antes de activar el dictado, verificar desde el worker que la ruta configurada existe y contiene los archivos del modelo; después ejecutar una transcripción de prueba autorizada en staging.
 - El audio se procesa en el worker, se elimina el fichero temporal al terminar y no se conserva como archivo del usuario.
-- La primera descarga del modelo requiere acceso saliente a Hugging Face; las transcripciones posteriores pueden funcionar con el modelo ya almacenado.
 
 ### n8n
 
@@ -63,13 +65,13 @@ Configurar en el gestor de secretos de Coolify; nunca guardarlas en Git:
 - `FILE_STORAGE_PATH=/data/clourithai/files`.
 - `MAX_UPLOAD_BYTES` y `MAX_USER_STORAGE_BYTES`.
 - Core: `VOICE_WORKER_URL=http://voice-worker:8090`, `VOICE_WORKER_SECRET` (mínimo 32 caracteres aleatorios) y `VOICE_MAX_AUDIO_BYTES`.
-- Voice worker: el mismo `VOICE_WORKER_SECRET`, `VOICE_MODEL_SIZE=tiny`, `VOICE_DEVICE=cpu`, `VOICE_COMPUTE_TYPE=int8`, `VOICE_MODEL_DIR=/models` y `VOICE_CPU_THREADS`.
+- Voice worker: el mismo `VOICE_WORKER_SECRET`, `VOICE_MODEL_SIZE=tiny`, `VOICE_DEVICE=cpu`, `VOICE_COMPUTE_TYPE=int8`, `VOICE_MODEL_DIR=/models`, `VOICE_MODEL_PATH=/models/tiny` y `VOICE_CPU_THREADS`.
 
 El Core y el worker deben compartir los valores de DB y bridge. Los secretos no deben aparecer en logs ni variables del frontend.
 
 ## 4. Validaciones obligatorias
 
-1. Ejecutar migraciones y confirmar que Alembic queda en el head esperado.
+1. Ejecutar migraciones y confirmar que Alembic queda en `0020_model_execution_leases` (o en el head real mostrado por `alembic heads` para el commit probado).
 2. Verificar `/healthz` y `/readyz`.
 3. Crear el primer administrador y probar login/logout, CSRF y revocación de sesión.
 4. Crear dos usuarios de prueba y verificar aislamiento de conversaciones, memorias, archivos, proyectos, integraciones y notificaciones.
@@ -82,7 +84,7 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 11. Crear un proyecto, crear/editar archivos de workspace, exportar ZIP, importar un ZIP válido y comprobar rechazo de traversal, symlinks, archivos secretos, binarios y límites; verificar que HTML preview no ejecuta scripts ni realiza conexiones externas.
 12. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
 13. Programar una ejecución futura y una recurrente, reiniciar el worker y confirmar que no se despacha antes de tiempo y se recupera sin ráfagas.
-14. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
+14. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal. Confirmar previamente que el modelo fue provisionado por el administrador y que el endpoint de estado informa `available=true`.
 15. Confirmar notificaciones privadas y el registro de auditoría administrativo.
 16. Ejecutar pruebas de backup y restauración en un entorno desechable.
 17. Probar los modos de colaboración directo, doble revisión, Consejo y Planificador con tres modelos locales distintos; revisar permisos y límites de recursos.
@@ -100,7 +102,6 @@ No promover hasta que:
 - Exista un plan de rollback de imagen, DB y archivos.
 
 La aprobación para desplegar en producción es una acción separada. Este runbook no ejecuta despliegues ni migraciones por sí mismo.
-
 
 ## 6. Backup y restauración
 
@@ -127,7 +128,6 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Restaurar en staging desechable antes de usarlo en producción.
 - Ejecutar la restauración con permisos para cambiar propietario del volumen; por defecto deja los archivos con UID/GID 10001 (`appuser`). Se pueden ajustar con `FILES_UID` y `FILES_GID`.
 - La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
-
 
 ## 7. Code Studio workspace
 
