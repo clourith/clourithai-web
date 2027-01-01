@@ -285,6 +285,9 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
         if exact_deny or not (exact_allow or category_allow):
             raise HTTPException(status_code=403, detail="You are not authorized to use this model")
 
+    from app.model_limits import acquire_model_execution_lease, release_model_execution_lease
+    lease_id = await acquire_model_execution_lease(db, current_user, model)
+
     request_id = request.headers.get("x-request-id", "not-provided")
     logger.info("chat request_id=%s session_id=%s model=%s", request_id, session_id, model)
 
@@ -310,6 +313,8 @@ async def chat(payload: ChatRequest, request: Request, db: AsyncSession = Depend
     except httpx.HTTPError:
         await db.rollback()
         raise HTTPException(status_code=502, detail="Could not connect to the local model")
+    finally:
+        await release_model_execution_lease(db, lease_id)
 
     reply = (data.get("message") or {}).get("content", "")
     if not isinstance(reply, str) or not reply.strip():
