@@ -493,7 +493,8 @@ async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -
     content_length = response.headers.get("content-length")
     if content_length is not None:
         try:
-            if int(content_length) > max_bytes:
+            declared = int(content_length)
+            if declared < 0 or declared > max_bytes:
                 return None
         except ValueError:
             return None
