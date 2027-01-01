@@ -16,7 +16,7 @@ from app.config import settings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, engine, SessionLocal
+from app.db import Base, Conversation, LearningObservation, LearningRun, Memory, Message, ModelPullJob, engine, SessionLocal
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("clourithai.api")
