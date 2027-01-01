@@ -240,7 +240,7 @@ async def connect_github(payload: GitHubConnectRequest, request: Request,
     await db.refresh(row)
     return {"id": row.id, "provider": row.provider, "label": row.label,
             "external_username": row.external_username, "status": row.status,
-            "scopes": scopes, "write_enabled": False}
+            "scopes": scopes, "write_enabled": "requires_token_permission_and_confirmation"}
 
 
 @router.get("/{connection_id}/github/repos")
@@ -285,7 +285,7 @@ async def list_github_repositories(
     await db.commit()
     return {"connection_id": connection.id, "account": connection.external_username,
             "page": page, "per_page": per_page, "repositories": repositories,
-            "write_enabled": False}
+            "write_enabled": "requires_token_permission_and_confirmation"}
 
 
 
