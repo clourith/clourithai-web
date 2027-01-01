@@ -18,7 +18,7 @@
 | Model Hub | Búsqueda Hugging Face, inventario Ollama, descargas persistidas, progreso, cancelación, protección del respaldo y preflight de hardware obligatorio en backend; UI admin inicial | Tamaño del modelo estimado manualmente; compatibilidad Ollama/licencias no verificadas; staging pendiente |
 | Hardware Advisor | CPU/RAM/disco y evaluación heurística; detección fiable de VRAM y calibración real pendientes |
 | Integration Hub | Conexiones GitHub personales, credenciales cifradas, lectura de repositorios, desconexión y revocación en cascada; UI inicial integrada | Prueba con token real en staging; escritura GitHub, OAuth, GitLab, Drive, MCP y conectores adicionales pendientes |
-| File Manager | Subida, listado, descarga y borrado privados; creación de artefactos de texto/código; indexación textual por chunks con búsqueda privada; SHA-256 y almacenamiento fuera del web root | Montaje de volumen persistente, backups/restore, antivirus, previews y generación de documentos Office/PDF pendientes |
+| File Manager / File Studio | Subida, listado, descarga y borrado privados; creación de texto/código, Word DOCX, PDF, Excel XLSX y ZIP; extracción/indexación PDF/DOCX; búsqueda privada; SHA-256 y almacenamiento fuera del web root; control de fórmulas en XLSX y rutas ZIP | Montaje de volumen persistente, backups/restore, antivirus, previews, OCR y puente de generación directa desde el chat pendientes |
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
@@ -97,3 +97,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Extracción documental: `files.py` extrae texto de PDF (hasta 250 páginas) y DOCX (con límite de tamaño descomprimido), además de formatos de texto/código. Los documentos escaneados sin capa de texto requieren OCR, aún no implementado.
 
 - Validación CI de la fase RAG + PDF/DOCX: ejecución `53091418632` completada correctamente: 32 pruebas, registro de rutas semánticas en OpenAPI, migraciones Alembic, validación JavaScript, build Docker y Nginx. Sigue siendo CI automatizado; falta probar el flujo con el Ollama real del VPS y un modelo de embeddings instalado.
+
+
+## File Studio — generación de artefactos
+
+- `POST /api/v1/files/generated/structured` crea DOCX, PDF, XLSX y ZIP en el espacio privado del usuario y devuelve una URL de descarga protegida por sesión.
+- DOCX/PDF aceptan texto y encabezados Markdown básicos; XLSX recibe una matriz JSON y fuerza las celdas a texto para evitar inyección de fórmulas; ZIP acepta hasta 50 archivos de texto, solo nombres simples y sin rutas.
+- Los archivos generados respetan el límite configurado y se almacenan con SHA-256. DOCX/PDF generados también se incorporan a la indexación documental privada.
+- La UI del File Manager incluye un formulario para estos formatos. La generación directa por instrucciones desde el chat requiere un puente de herramientas, aún pendiente.
