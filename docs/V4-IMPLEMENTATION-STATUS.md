@@ -524,3 +524,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Queued cancellation and worker claims serialize on the same database row. A cancellation accepted before a worker claim removes the run from the worker's queued selection; once the run is `dispatching`, cancellation returns HTTP 409 rather than claiming the external workflow was stopped.
 - Added regression coverage for cancellation of a queued run (worker does not dispatch it) and rejection of cancellation for a dispatching run.
 - Automatic retries and remote n8n cancellation remain disabled until receiver-side idempotency and an authenticated remote-stop protocol are proven in disposable staging.
+
+
+- Se añadió una prueba PostgreSQL específica de carrera cancelación/despacho: mantiene bloqueada la fila desde el worker, inicia la cancelación en otra sesión y verifica que, al liberar el bloqueo, la petición observa `dispatching` y no cambia el estado. La ejecución CI 53161476730 ya superó pytest y la verificación PostgreSQL; la construcción completa de contenedores sigue en curso.
