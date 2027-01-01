@@ -303,6 +303,21 @@ def test_partial_static_scan_without_findings_is_not_labeled_low_risk():
     ) == "high"
 
 
+
+def test_agent_tree_parser_rejects_malformed_tree_envelopes():
+    import pytest
+    from fastapi import HTTPException
+    from app.agents import extract_github_tree_entries
+
+    assert extract_github_tree_entries({"tree": []}) == []
+    with pytest.raises(HTTPException):
+        extract_github_tree_entries({})
+    with pytest.raises(HTTPException):
+        extract_github_tree_entries({"tree": None})
+    with pytest.raises(HTTPException):
+        extract_github_tree_entries({"tree": ["not-an-entry"]})
+
+
 def test_external_json_structure_enforces_depth_and_node_budgets():
     from app.agents import json_structure_within_limits
 
