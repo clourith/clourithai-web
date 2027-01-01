@@ -13,7 +13,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - v4_internal
+      v4_internal:
+        aliases:
+          - v4-postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U clourithai -d clourithai_v4"]
       interval: 10s
@@ -30,7 +32,7 @@ services:
     restart: "no"
     environment:
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@v4-postgres:5432/clourithai_v4
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -52,7 +54,7 @@ services:
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?Set ADMIN_PASSWORD_HASH in Coolify}
       AUTH_PEPPER: ${AUTH_PEPPER:?Set AUTH_PEPPER in Coolify}
       CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?Set CREDENTIALS_ENCRYPTION_KEY in Coolify}
-      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@v4-postgres:5432/clourithai_v4
       OLLAMA_BASE_URL: http://ollama-api:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       ALLOWED_ORIGINS: https://v4.clourithai.es
@@ -100,7 +102,7 @@ services:
     restart: unless-stopped
     environment:
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@postgres:5432/clourithai_v4
+      DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@v4-postgres:5432/clourithai_v4
       N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-}
       AUTOMATION_WEBHOOK_SECRET: ${AUTOMATION_WEBHOOK_SECRET:-}
       AUTOMATION_TIMEOUT_SECONDS: ${AUTOMATION_TIMEOUT_SECONDS:-20}
