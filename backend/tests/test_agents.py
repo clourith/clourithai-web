@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.agents import AgentReviewCreate, assess_agent_metadata, classify_agent_tree, normalize_repo
+from app.agents import AgentReviewCreate, assess_agent_metadata, classify_agent_tree, extract_commit_tree_sha, normalize_repo
 
 
 def test_agent_catalog_never_enables_unreviewed_installation():
@@ -128,3 +128,27 @@ def test_agent_supply_chain_inventory_lists_manifests_scripts_and_workflows_with
 def test_agent_supply_chain_inventory_marks_truncated_trees_incomplete():
     report = classify_agent_tree([], truncated=True)
     assert "tree_truncated_inventory_incomplete" in report["warnings"]
+
+
+def test_agent_supply_chain_resolves_tree_from_exact_pinned_commit():
+    commit_sha = "a" * 40
+    tree_sha = "b" * 40
+    assert extract_commit_tree_sha({
+        "sha": commit_sha,
+        "commit": {"tree": {"sha": tree_sha}},
+    }, commit_sha) == tree_sha
+
+
+def test_agent_supply_chain_rejects_mismatched_commit_or_invalid_tree():
+    import pytest
+    commit_sha = "a" * 40
+    with pytest.raises(ValueError):
+        extract_commit_tree_sha({
+            "sha": "c" * 40,
+            "commit": {"tree": {"sha": "b" * 40}},
+        }, commit_sha)
+    with pytest.raises(ValueError):
+        extract_commit_tree_sha({
+            "sha": commit_sha,
+            "commit": {"tree": {"sha": "not-a-sha"}},
+        }, commit_sha)
