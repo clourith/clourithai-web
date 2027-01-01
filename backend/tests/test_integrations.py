@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+import app.auth as auth
 import app.integrations as integrations
 import app.main as core
 from app.db import Base, IntegrationConnection, ModelAccessGrant, User, UserApiCredential
@@ -70,7 +71,9 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
 
     core.app.dependency_overrides[integrations.get_db] = override_db
     core.app.dependency_overrides[integrations.get_current_user] = override_user
+    core.app.dependency_overrides[auth.get_auth_db] = override_db
     monkeypatch.setattr(integrations, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(auth, "validate_csrf", lambda request: None)
     monkeypatch.setattr(integrations, "github_request", fake_github_request)
     monkeypatch.setattr(integrations.settings, "credentials_encryption_key",
                         base64.urlsafe_b64encode(key).decode())
@@ -104,6 +107,14 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         revoked = client.delete(f"/api/v1/integrations/connections/{connection_id}")
         assert revoked.status_code == 204
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
+
+        reconnected = client.post("/api/v1/integrations/github/connect",
+                                  json={"credential_id": "00000000-0000-0000-0000-0000000000aa", "label": "Mi GitHub"})
+        assert reconnected.status_code == 201
+        credential_revoked = client.delete("/api/v1/auth/credentials/00000000-0000-0000-0000-0000000000aa")
+        assert credential_revoked.status_code == 204
+        rows_after_credential_revoke = client.get("/api/v1/integrations/connections").json()["connections"]
+        assert rows_after_credential_revoke[0]["status"] == "revoked"
 
         async def verify_persisted():
             async with sessions() as db:
