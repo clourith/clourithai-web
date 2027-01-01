@@ -750,3 +750,92 @@ def test_cancel_queued_run_prevents_worker_dispatch(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeypatch):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'automation-progress.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    run_id = "00000000-0000-0000-0000-000000000021"
+    secret = "progress-secret-" + "p" * 40
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="progress-user", username="progress", username_normalized="progress",
+                password_hash="unused", role="admin", is_active=True,
+            ))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="progress-template", workflow_key="progress-workflow",
+                name="Progress", webhook_path="webhook/progress-workflow",
+                enabled=True, requires_confirmation=False, created_by_user_id="progress-user",
+            ))
+            await db.flush()
+            db.add(AutomationRun(
+                id=run_id, template_id="progress-template", user_id="progress-user",
+                idempotency_key="progress-run-0001", input_json="{}", status="running",
+                started_at=datetime.now(timezone.utc),
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    core.app.dependency_overrides[automation.get_db] = override_db
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", secret)
+
+    def send(payload, *, timestamp=None, signature_override=None):
+        timestamp = timestamp or str(int(time.time()))
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        digest = automation.hashlib.sha256(raw).hexdigest()
+        signed = f"{timestamp}.{run_id}.{digest}".encode("utf-8")
+        signature = automation.hmac.new(secret.encode("utf-8"), signed, automation.hashlib.sha256).hexdigest()
+        return client.post(
+            f"/api/v1/automation-progress/{run_id}",
+            json=payload,
+            headers={
+                "X-ClourithAI-Timestamp": timestamp,
+                "X-ClourithAI-Signature": signature_override or signature,
+            },
+        )
+
+    client = TestClient(core.app)
+    try:
+        first = send({"stage": "Preparando datos", "percent": 30, "sequence": 1})
+        assert first.status_code == 200
+        assert first.json()["progress_stage"] == "Preparando datos"
+        assert first.json()["progress_percent"] == 30
+        assert first.json()["progress_sequence"] == 1
+
+        second = send({"stage": "Generando informe", "percent": 55, "sequence": 2})
+        assert second.status_code == 200
+        assert second.json()["progress_percent"] == 55
+
+        replay = send({"stage": "Evento repetido", "percent": 60, "sequence": 2})
+        assert replay.status_code == 409
+        backwards = send({"stage": "Retroceso", "percent": 40, "sequence": 3})
+        assert backwards.status_code == 409
+        forged = send(
+            {"stage": "Falso", "percent": 70, "sequence": 3},
+            signature_override="0" * 64,
+        )
+        assert forged.status_code == 401
+        invalid = send({"stage": "<script>", "percent": 70, "sequence": 3})
+        assert invalid.status_code == 422
+
+        async def verify():
+            async with sessions() as db:
+                row = await db.get(AutomationRun, run_id)
+                assert row.status == "running"
+                assert row.progress_stage == "Generando informe"
+                assert row.progress_percent == 55
+                assert row.progress_sequence == 2
+        asyncio.run(verify())
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
