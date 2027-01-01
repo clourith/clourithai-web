@@ -221,6 +221,8 @@ def parse_locked_dependencies(
                 add("PyPI", package_name, version)
     elif basename == "package-lock.json":
         payload = json.loads(raw_text)
+        if not json_structure_within_limits(payload):
+            raise ValueError("package-lock JSON exceeds structural inspection limits")
         if not isinstance(payload, dict):
             return []
         packages = payload.get("packages")
