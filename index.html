@@ -394,6 +394,8 @@
           <label>Ruta del archivo<input id="workspaceFilePath" maxlength="500" placeholder="src/main.py"></label>
           <label>Contenido<textarea id="workspaceFileContent" rows="16" spellcheck="false" placeholder="Escribe o edita el código aquí…"></textarea></label>
           <div class="form-actions"><button class="primary-action" id="saveWorkspaceFile" type="button">Guardar archivo</button><button class="secondary-action" id="newWorkspaceFile" type="button">Nuevo archivo</button><button class="secondary-action" id="deleteWorkspaceFile" type="button" disabled>Eliminar archivo</button><button class="secondary-action" id="exportWorkspace" type="button">Descargar ZIP</button><button class="secondary-action" id="importWorkspace" type="button">Importar ZIP</button><input id="workspaceZipInput" type="file" accept=".zip,application/zip" hidden></div>
+          <div class="workspace-preview-header"><h4>Vista previa HTML estática</h4><button class="secondary-action" id="previewWorkspaceHtml" type="button" disabled>Previsualizar HTML</button></div>
+          <iframe id="workspaceHtmlPreview" class="workspace-preview" title="Vista previa HTML aislada" sandbox="" referrerpolicy="no-referrer"></iframe>
           <p class="form-feedback" id="workspaceFeedback">Los archivos se guardan de forma privada. La ejecución de código está desactivada.</p>
         </div>
         <p class="module-note">Los proyectos se guardan en tus archivos privados y se descargan como ZIP. Esta fase no ejecuta código ni despliega aplicaciones automáticamente.</p>
