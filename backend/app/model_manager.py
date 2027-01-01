@@ -450,32 +450,35 @@ async def get_pull_job(job_id: str) -> dict[str, Any]:
 
 @router.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_admin)])
 async def cancel_pull_job(job_id: str) -> dict[str, Any]:
-    async with SessionLocal() as db:
-        result = await db.execute(
-            update(ModelPullJob)
-            .where(
-                ModelPullJob.id == job_id,
-                ModelPullJob.status.in_({"queued", "running"}),
+    # Serialize cancellation with job creation/task registration so a freshly
+    # queued pull cannot be cancelled before its asyncio task is registered.
+    async with jobs_lock:
+        async with SessionLocal() as db:
+            result = await db.execute(
+                update(ModelPullJob)
+                .where(
+                    ModelPullJob.id == job_id,
+                    ModelPullJob.status.in_({"queued", "running"}),
+                )
+                .values(status="cancelling", phase="cancelling")
             )
-            .values(status="cancelling", phase="cancelling")
-        )
-        await db.commit()
-        if result.rowcount != 1:
-            job = await db.get(ModelPullJob, job_id)
-            if job is None:
-                raise HTTPException(status_code=404, detail="Download job not found")
-            raise HTTPException(status_code=409, detail="Download is no longer active")
-    task = job_tasks.get(job_id)
-    if task is None or task.done():
-        await persist_job(
-            job_id,
-            status="interrupted",
-            phase="not_running_in_this_process",
-            error="The download is not active in this backend process.",
-            finished_at=datetime.now(timezone.utc),
-        )
-        raise HTTPException(status_code=409, detail="Download is not active in this backend process")
-    task.cancel()
+            await db.commit()
+            if result.rowcount != 1:
+                job = await db.get(ModelPullJob, job_id)
+                if job is None:
+                    raise HTTPException(status_code=404, detail="Download job not found")
+                raise HTTPException(status_code=409, detail="Download is no longer active")
+        task = job_tasks.get(job_id)
+        if task is None or task.done():
+            await persist_job(
+                job_id,
+                status="interrupted",
+                phase="not_running_in_this_process",
+                error="The download is not active in this backend process.",
+                finished_at=datetime.now(timezone.utc),
+            )
+            raise HTTPException(status_code=409, detail="Download is not active in this backend process")
+        task.cancel()
     return {"job_id": job_id, "status": "cancelling"}
 
 
