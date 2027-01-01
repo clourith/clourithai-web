@@ -308,6 +308,31 @@ async def run_pull(job_id: str, name: str) -> None:
 
 
 
+def registry_manifest_within_limits(value: Any, max_depth: int = 100, max_nodes: int = 50_000) -> bool:
+    """Iteratively bound the structure of an untrusted OCI manifest."""
+    stack: list[tuple[Any, int]] = [(iter([value]), 0)]
+    visited = 0
+    while stack:
+        iterator, depth = stack[-1]
+        try:
+            current = next(iterator)
+        except StopIteration:
+            stack.pop()
+            continue
+        visited += 1
+        if visited > max_nodes:
+            return False
+        if isinstance(current, dict):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current.values()), depth + 1))
+        elif isinstance(current, list):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current), depth + 1))
+    return True
+
+
 async def read_bounded_registry_manifest(response: httpx.Response, max_bytes: int = 1_000_000) -> dict[str, Any]:
     """Stream a registry manifest before parsing its untrusted JSON body."""
     content_length = response.headers.get("content-length")
@@ -329,8 +354,8 @@ async def read_bounded_registry_manifest(response: httpx.Response, max_bytes: in
         payload = json.loads(b"".join(chunks))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("Invalid registry manifest JSON") from exc
-    if not isinstance(payload, dict) or not isinstance(payload.get("layers", []), list):
-        raise ValueError("Invalid registry manifest structure")
+    if not isinstance(payload, dict) or not isinstance(payload.get("layers", []), list) or not registry_manifest_within_limits(payload):
+        raise ValueError("Invalid or overly complex registry manifest structure")
     return payload
 
 
