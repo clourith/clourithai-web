@@ -1774,7 +1774,21 @@ async function loadTasks() {
     visibleColumns.forEach(column => column?.replaceChildren());
     try {
         const data = await apiRequest(`/api/v1/projects/${selectedProjectId}/tasks`);
-        if (!data.tasks.length) {
+        const allTasks = data.tasks || [];
+        const completedTasks = allTasks.filter(task => task.status === 'done').length;
+        const cancelledTasks = allTasks.filter(task => task.status === 'cancelled').length;
+        const trackedTasks = Math.max(0, allTasks.length - cancelledTasks);
+        const completion = trackedTasks ? Math.round((completedTasks / trackedTasks) * 100) : 0;
+        const progressLabel = document.getElementById('projectProgressLabel');
+        const taskSummary = document.getElementById('projectTaskSummary');
+        const progressTrack = document.getElementById('projectProgressTrack');
+        const progressFill = document.getElementById('projectProgressFill');
+        if (progressLabel) progressLabel.textContent = completion + ' % completado';
+        if (taskSummary) taskSummary.textContent = allTasks.length + ' tareas · ' + completedTasks +
+            ' terminadas · ' + cancelledTasks + ' canceladas';
+        if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(completion));
+        if (progressFill) progressFill.style.width = completion + '%';
+        if (!allTasks.length) {
             visibleColumns.forEach(column => addEmptyState(column, 'Sin tareas.'));
             return;
         }
