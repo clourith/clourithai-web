@@ -301,7 +301,15 @@ async def automation_progress(
     row.response_summary = row.progress_stage
     await db.commit()
     await db.refresh(row)
-    return run_out(row)
+    # Return only the progress acknowledgement; do not echo the run's private input
+    # or other metadata to the workflow callback caller.
+    return {
+        "run_id": row.id,
+        "status": row.status,
+        "progress_stage": row.progress_stage,
+        "progress_percent": row.progress_percent,
+        "progress_sequence": row.progress_sequence,
+    }
 
 
 @router.post("/api/v1/automation-callback/{run_id}")
