@@ -79,7 +79,7 @@ def test_generate_private_docx_pdf_xlsx_and_zip(monkeypatch, tmp_path):
             "format": "zip", "filename": "bundle",
             "files": [
                 {"filename": "readme.txt", "content": "Archivo privado"},
-                {"filename": "config.json", "content": "{\\"enabled\\":true}"},
+                {"filename": "config.json", "content": '{"enabled":true}'},
             ],
         })
         assert archive.status_code == 201, archive.text
