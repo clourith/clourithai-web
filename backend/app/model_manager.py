@@ -312,7 +312,7 @@ async def run_pull(job_id: str, name: str) -> None:
                         continue
                     try:
                         event = json.loads(line)
-                    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+                    except (UnicodeDecodeError, ValueError, RecursionError):
                         continue
                     if not isinstance(event, dict):
                         continue
@@ -320,8 +320,8 @@ async def run_pull(job_id: str, name: str) -> None:
                         raise RuntimeError("Ollama reported a model download error")
                     total = event.get("total")
                     completed = event.get("completed")
-                    total = total if isinstance(total, int) and total >= 0 else None
-                    completed = completed if isinstance(completed, int) and completed >= 0 else 0
+                    total = total if type(total) is int and 0 <= total <= 2**63 - 1 else None
+                    completed = completed if type(completed) is int and 0 <= completed <= 2**63 - 1 else 0
                     phase = str(event.get("status") or "downloading")[:120]
                     percent = (
                         round(completed * 100 / total, 1)
