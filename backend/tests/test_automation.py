@@ -812,6 +812,8 @@ def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeyp
         assert first.json()["progress_stage"] == "Preparando datos"
         assert first.json()["progress_percent"] == 30
         assert first.json()["progress_sequence"] == 1
+        assert first.json()["run_id"] == run_id
+        assert "input" not in first.json()
 
         second = send({"stage": "Generando informe", "percent": 55, "sequence": 2})
         assert second.status_code == 200
