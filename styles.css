@@ -1943,3 +1943,35 @@ footer span {
 @media (max-width: 1050px) {
   .model-hardware-grid, .model-columns { grid-template-columns: 1fr; }
 }
+
+
+/* Multi-model collaboration controls */
+.collaboration-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  padding: 0 18px 10px;
+}
+.collaboration-controls label {
+  display: grid;
+  gap: 4px;
+  color: #9eadd0;
+  font-size: 10px;
+}
+.collaboration-controls select {
+  max-width: 220px;
+  min-width: 150px;
+  border: 1px solid rgba(116,139,219,.32);
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: #eaf0ff;
+  background: #101a31;
+  font: inherit;
+  font-size: 11px;
+}
+@media (max-width: 680px) {
+  .collaboration-controls { padding-left: 12px; padding-right: 12px; }
+  .collaboration-controls label { flex: 1 1 44%; min-width: 0; }
+  .collaboration-controls select { max-width: none; width: 100%; min-width: 0; }
+}
