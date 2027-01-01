@@ -636,3 +636,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Las rutas /api/v1/models, /api/v1/chat y /readyz leen /api/tags con streaming y un límite de 2 MB descomprimidos, sin seguir redirecciones.
 - Se rechazan inventarios con más de 5.000 modelos o entradas sin nombre válido (cadena no vacía, máximo 200 caracteres). Las respuestas inválidas o excesivas producen un error controlado y no se parsean sin límite.
 - Las pruebas de autenticación/modelos se adaptaron al transporte streaming y se añadió cobertura para tamaño declarado excesivo, cuerpo transmitido excesivo y entradas malformadas. La suite completa de pytest y las comprobaciones PostgreSQL de concurrencia han pasado en CI `53174795198`; los builds de contenedores seguían en curso al registrar este estado.
+
+
+### API principal — límite global de cuerpos HTTP
+
+- Añadido middleware ASGI puro con presupuesto global de 32 MiB para cuerpos HTTP. Rechaza `Content-Length` declarado excesivo antes de ejecutar la ruta y aplica un segundo límite contando los fragmentos recibidos, también para cuerpos sin longitud declarada; devuelve 413 al excederlo.
+- Las conexiones no HTTP pasan sin cambios. Añadidas pruebas para longitud declarada excesiva, cuerpo transmitido por encima del límite, cuerpo válido y scope WebSocket.
+- CI pendiente de completar para este cambio.
