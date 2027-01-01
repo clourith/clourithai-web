@@ -21,9 +21,11 @@ retries are already available.
   `running`, records `n8n_delivery_uncertain`, and remains eligible for its
   authenticated completion callback. If no callback arrives before the configured
   deadline, it expires to `callback_timeout`.
-- A worker crash while the durable claim is still `dispatching` is recovered as
-  `worker_interrupted` for operator attention. Neither case is blindly dispatched
-  again; a missing completion callback is not retried automatically.
+- A worker crash while the durable claim is still `dispatching` is also
+  conservatively recovered as `running` with `n8n_delivery_uncertain`, preserving
+  the possibility of a late signed callback. Its callback deadline starts at
+  recovery if dispatch had not recorded a start time. Neither case is blindly
+  dispatched again; a missing completion callback is not retried automatically.
 
 ## Cancellation boundary
 
