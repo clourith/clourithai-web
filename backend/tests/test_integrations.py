@@ -207,3 +207,57 @@ def test_github_pull_request_helper_validates_repo_and_returns_safe_fields(monke
     )
     with pytest.raises(HTTPException):
         asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", bad_branch))
+
+
+def test_github_branch_helper_resolves_base_and_creates_branch(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    class FakeResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        calls = []
+
+        def __init__(self, *args, **kwargs):
+            type(self).calls = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers):
+            type(self).calls.append(("GET", url, headers))
+            return FakeResponse(200, {"object": {"sha": "a" * 40}})
+
+        async def post(self, url, headers, json):
+            type(self).calls.append(("POST", url, headers, json))
+            return FakeResponse(201, {"url": "https://api.github.com/repos/acme/demo/git/refs/heads/feature"})
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", FakeClient)
+    result = asyncio.run(integrations.github_create_branch(
+        "ghp-secret", "acme/demo", "feature/new-ui", "main"
+    ))
+    assert result["branch"] == "feature/new-ui"
+    assert result["base"] == "main"
+    assert result["sha"] == "a" * 40
+    assert FakeClient.calls[0][0] == "GET"
+    assert FakeClient.calls[1][0] == "POST"
+    assert FakeClient.calls[1][3] == {"ref": "refs/heads/feature/new-ui", "sha": "a" * 40}
+    assert FakeClient.calls[1][2]["Authorization"] == "Bearer ghp-secret"
+
+    with pytest.raises(HTTPException):
+        asyncio.run(integrations.github_create_branch(
+            "ghp-secret", "https://evil.example/acme", "feature", "main"
+        ))
+    with pytest.raises(HTTPException):
+        asyncio.run(integrations.github_create_branch(
+            "ghp-secret", "acme/demo", "../escape", "main"
+        ))
