@@ -671,3 +671,33 @@ def test_github_json_structure_enforces_depth_and_node_budgets():
     assert integrations._github_json_within_limits({"login": "alice", "repos": []})
     assert not integrations._github_json_within_limits([[[1]]], max_depth=2)
     assert not integrations._github_json_within_limits([1, 2, 3], max_nodes=3)
+
+
+def test_github_write_response_is_streamed_and_bounded():
+    import httpx
+    import pytest
+
+    async def run_checks():
+        async def valid_handler(request):
+            return httpx.Response(201, json={"url": "https://api.github.com/repos/acme/demo/refs/heads/feature"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(valid_handler)) as client:
+            status, payload = await integrations._github_write_request(
+                client, "POST", "https://api.github.com/repos/acme/demo/git/refs",
+                json={"ref": "refs/heads/feature", "sha": "a" * 40},
+            )
+            assert status == 201
+            assert payload["url"].endswith("/feature")
+
+        async def oversized_handler(request):
+            return httpx.Response(201, content=b'{"data":"' + b"x" * 270_000 + b'"}')
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(oversized_handler)) as client:
+            with pytest.raises(integrations.HTTPException) as exc:
+                await integrations._github_write_request(
+                    client, "PUT", "https://api.github.com/repos/acme/demo/contents/file",
+                    json={"message": "test"},
+                )
+            assert exc.value.status_code == 502
+
+    asyncio.run(run_checks())
