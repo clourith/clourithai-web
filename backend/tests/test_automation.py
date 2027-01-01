@@ -832,6 +832,8 @@ def test_signed_automation_progress_is_monotonic_and_persisted(tmp_path, monkeyp
         assert forged.status_code == 401
         invalid = send({"stage": "<script>", "percent": 70, "sequence": 4})
         assert invalid.status_code == 422
+        premature_complete = send({"stage": "Terminando", "percent": 100, "sequence": 4})
+        assert premature_complete.status_code == 422
 
         async def verify():
             async with sessions() as db:
