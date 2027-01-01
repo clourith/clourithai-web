@@ -621,3 +621,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Las respuestas exitosas de commits validan la forma del objeto, los SHA de commit/contenido y el host HTTPS de la URL.
 - Las respuestas de pull requests validan número, título, URL, estado y tipo booleano de borrador. La resolución de rama base también rechaza estructuras malformadas sin provocar excepciones internas.
 - Añadidas pruebas de payloads 2xx malformados. CI pendiente.
+
+
+### Automation Center — entrega n8n de resultado incierto
+
+- Un timeout o error de transporte después de iniciar el POST ya no se registra como fallo terminal: no demuestra que n8n no haya aceptado la ejecución.
+- La ejecución conserva estado `running`, registra `n8n_delivery_uncertain` y sigue admitiendo el callback HMAC de finalización. Si no llega, el vencimiento normal aplica `callback_timeout`.
+- Un worker interrumpido antes de completar el despacho, mientras el estado durable sigue en `dispatching`, continúa recuperándose como `worker_interrupted`; en ambos casos se evita el reenvío automático a ciegas.
+- Añadida prueba de regresión para fallo de transporte ambiguo. CI pendiente.
