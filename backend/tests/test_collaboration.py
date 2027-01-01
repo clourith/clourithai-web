@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.collaboration as collaboration
 import app.main as core
-from app.db import Base, User
+from app.db import Base, ModelAccessGrant, Message, User
 
 
 def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
@@ -19,8 +19,16 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         async with sessions() as db:
-            db.add(User(id="admin-a", username="admin", username_normalized="admin",
-                        password_hash="unused", role="admin", is_active=True))
+            db.add_all([
+                User(id="user-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="user-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+                ModelAccessGrant(user_id="user-a", resource_type="model",
+                                 resource_id="qwen2.5:3b", allowed=True),
+                ModelAccessGrant(user_id="user-a", resource_type="model",
+                                 resource_id="reviewer:7b", allowed=True),
+            ])
             await db.commit()
 
     asyncio.run(setup())
@@ -29,8 +37,10 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         async with sessions() as db:
             yield db
 
+    current = {"id": "user-a", "role": "user"}
+
     async def override_user():
-        return SimpleNamespace(id="admin-a", role="admin")
+        return SimpleNamespace(id=current["id"], role=current["role"])
 
     calls = []
 
@@ -52,6 +62,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     try:
         client = TestClient(core.app)
         response = client.post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000123",
             "prompt": "Diseña una solución segura",
             "mode": "peer_review",
             "primary_model": "qwen2.5:3b",
@@ -66,6 +77,31 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
         assert calls[1][0] == "reviewer:7b"
         assert "Borrador inicial" in calls[1][1]
         assert result["resource_policy"] == "sequential_model_execution"
+        current["id"] = "user-b"
+        cross_user = client.post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000123",
+            "prompt": "No debes acceder a la conversación de Alice",
+            "mode": "direct",
+        })
+        assert cross_user.status_code == 404
+        no_grant = client.post("/api/v1/collaboration/run", json={
+            "sessionId": "00000000-0000-0000-0000-000000000124",
+            "prompt": "No tengo permisos para modelos",
+            "mode": "direct",
+        })
+        assert no_grant.status_code == 403
+
+        async def verify_history():
+            from sqlalchemy import select
+            async with sessions() as db:
+                rows = list((await db.execute(
+                    select(Message).where(
+                        Message.conversation_id == "00000000-0000-0000-0000-000000000123"
+                    ).order_by(Message.created_at, Message.id)
+                )).scalars().all())
+                assert [row.role for row in rows] == ["user", "assistant"]
+
+        asyncio.run(verify_history())
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
