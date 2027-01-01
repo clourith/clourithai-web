@@ -15,11 +15,14 @@ retries are already available.
 - A 2xx response means n8n accepted the webhook. It does not mean the workflow
   completed. Completion is recorded by the authenticated callback.
 - The acceptance response is consumed as a stream and its body is intentionally discarded; only the HTTP status is needed. This prevents a webhook receiver from forcing the worker to buffer an unbounded response body.
-- A timeout, connection loss, or worker crash after the claim is ambiguous:
-  n8n may already have accepted the request. The current system fails/marks the
-  interrupted run for operator attention and does not blindly dispatch it again.
-- A missing completion callback expires to `callback_timeout`; it is not retried
-  automatically.
+- A timeout or HTTP transport error after the outbound POST is initiated is
+  treated as an uncertain delivery, not proof of rejection. The run remains
+  `running`, records `n8n_delivery_uncertain`, and remains eligible for its
+  authenticated completion callback. If no callback arrives before the configured
+  deadline, it expires to `callback_timeout`.
+- A worker crash while the durable claim is still `dispatching` is recovered as
+  `worker_interrupted` for operator attention. Neither case is blindly dispatched
+  again; a missing completion callback is not retried automatically.
 
 ## Cancellation boundary
 
