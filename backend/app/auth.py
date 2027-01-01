@@ -12,7 +12,7 @@ from typing import Annotated
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -274,8 +274,14 @@ async def list_audit_events(_: User = Depends(require_admin), db: AsyncSession =
 
 
 @admin_router.get("/users")
-async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
-    users = list((await db.execute(select(User).order_by(User.created_at))).scalars().all())
+async def list_users(
+    limit: int = Query(default=100, ge=1, le=500),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_auth_db),
+):
+    users = list((await db.execute(
+        select(User).order_by(User.created_at, User.id).limit(limit)
+    )).scalars().all())
     return {"users": [{"id": u.id, "username": u.username, "role": u.role,
                        "is_active": u.is_active, "created_at": u.created_at.isoformat() if u.created_at else None}
                       for u in users]}
