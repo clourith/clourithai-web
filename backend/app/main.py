@@ -47,7 +47,7 @@ app.add_middleware(
 )
 
 
-from app.auth import router as auth_router, admin_router
+from app.auth import router as auth_router, admin_router, require_admin
 app.include_router(auth_router)
 app.include_router(admin_router)
 
