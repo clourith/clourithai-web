@@ -286,7 +286,8 @@ const projectsList = document.getElementById('projectsList');
 const projectDetail = document.getElementById('projectDetail');
 const createProjectForm = document.getElementById('createProjectForm');
 const createTaskForm = document.getElementById('createTaskForm');
-let selectedProjectId = null;\nlet selectedTaskForAutomation = null;
+let selectedProjectId = null;
+let selectedTaskForAutomation = null;
 
 function addEmptyState(container, message) {
     container.replaceChildren();
