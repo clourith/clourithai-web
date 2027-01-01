@@ -742,16 +742,21 @@ async function reviewAgentRepository(repository) {
                         item.path + (item.line ? ':' + item.line : '') + ' · ' + item.rule + ' (' + item.severity + ')'
                     ).join('\\n') : '')
                 : 'Análisis estático no ejecutado.';
-        const vulnerabilitySummary = securityScan?.scan_status !== 'completed'
-            ? 'La consulta de vulnerabilidades no está disponible; no se puede interpretar como resultado limpio.'
-            : securityScan?.vulnerable_packages?.length
-                ? securityScan.vulnerable_packages.map(item =>
-                    item.name + '@' + item.version + ': ' +
-                    item.vulnerabilities.map(vulnerability => vulnerability.id).join(', ')
-                ).join('\\n')
-                : (securityScan?.dependency_count
-                    ? 'Sin avisos OSV devueltos para las versiones exactas consultadas.'
-                    : 'No se detectaron versiones exactas compatibles en los lockfiles admitidos.');
+        const vulnerabilitySummary = !securityScan
+            ? 'Consulta OSV no ejecutada.'
+            : securityScan.scan_status === 'unavailable'
+                ? 'La consulta de vulnerabilidades no está disponible; no se puede interpretar como resultado limpio.'
+                : securityScan.vulnerable_packages?.length
+                    ? securityScan.vulnerable_packages.map(item =>
+                        item.package + '@' + item.version + ': ' +
+                        item.vulnerabilities.map(vulnerability => vulnerability.id).join(', ')
+                    ).join('\\n') + (securityScan.scan_status === 'partial'
+                        ? '\\nResultado parcial: puede haber vulnerabilidades adicionales no consultadas.' : '')
+                    : securityScan.scan_status === 'partial'
+                        ? 'Consulta OSV parcial; no se puede interpretar como resultado limpio.'
+                        : (securityScan.dependency_count
+                            ? 'Sin avisos OSV devueltos para las versiones exactas consultadas.'
+                            : 'No se detectaron versiones exactas compatibles en los lockfiles admitidos.');
         window.alert(
             'Revisión preliminar de ' + repository +
             '\\nEstado: ' + report.review_status +
