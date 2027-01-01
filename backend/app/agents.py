@@ -343,7 +343,9 @@ def normalize_osv_batch_results(
             complete = False
             continue
         normalized = []
-        for vuln in vulnerabilities:
+        if len(vulnerabilities) > 50:
+            complete = False
+        for vuln in vulnerabilities[:50]:
             if not isinstance(vuln, dict):
                 complete = False
                 continue
