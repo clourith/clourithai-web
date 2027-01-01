@@ -128,7 +128,7 @@ Detener primero Core API y todos los workers/procesos que escriban en PostgreSQL
 - Configurar `BACKUP_PATH`, `DB_CONTAINER`, `DB_USER`, `DB_NAME` y un `FILES_PATH` vacío.
 - Si la copia está cifrada, configurar `AGE_IDENTITY` con la clave privada age correspondiente.
 - Ejecutar explícitamente `bash ops/restore.sh --confirm`.
-- El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Antes de extraer, valida el archivo tar con `ops/validate_archive.py` y rechaza rutas absolutas, traversal, enlaces simbólicos/duros y tipos especiales. Restaurar en staging desechable antes de usarlo en producción.
+- El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Antes de modificar la base de datos, valida el archivo tar con `ops/validate_archive.py` y rechaza rutas absolutas, traversal, enlaces simbólicos/duros y tipos especiales. También ejecuta `pg_restore --list` sobre el dump y exige un inventario no vacío antes de la operación destructiva. Restaurar en staging desechable antes de usarlo en producción.
 - Ejecutar la restauración con permisos para cambiar propietario del volumen; por defecto deja los archivos con UID/GID 10001 (`appuser`). Se pueden ajustar con `FILES_UID` y `FILES_GID`.
 - La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
 
