@@ -177,7 +177,7 @@ def test_agent_security_inventory_extracts_exact_versions_from_supported_lockfil
         "Cargo.lock",
         'version = 3\n[[package]]\nname = "serde"\nversion = "1.0.200"\n',
     )
-    assert cargo == [{"ecosystem": "Cargo", "name": "serde", "version": "1.0.200"}]
+    assert cargo == [{"ecosystem": "crates.io", "name": "serde", "version": "1.0.200"}]
 
 
 def test_agent_security_scan_builds_cyclonedx_without_execution():
