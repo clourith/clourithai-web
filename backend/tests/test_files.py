@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
+
+from docx import Document
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -115,3 +118,20 @@ def test_private_file_upload_download_delete_and_user_isolation(monkeypatch, tmp
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+
+def test_docx_text_is_extracted_for_private_knowledge_index():
+    document = Document()
+    document.add_paragraph("ClourithAI keeps each user's documents private.")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Database"
+    table.cell(0, 1).text = "PostgreSQL"
+    stream = BytesIO()
+    document.save(stream)
+
+    chunks = files._text_chunks("private-notes.docx", stream.getvalue())
+    combined = " ".join(chunks)
+    assert "documents private" in combined
+    assert "Database" in combined
+    assert "PostgreSQL" in combined
