@@ -20,4 +20,4 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: PYTHONPATH=. pytest -q
+      - run: PYTHONPATH=. pytest -q\n      - name: Validate database migrations\n        run: alembic upgrade head\n        env:\n          DATABASE_URL: sqlite+aiosqlite:///./migration-check.db
