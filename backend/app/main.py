@@ -728,3 +728,8 @@ app.include_router(hardware_router, dependencies=[Depends(require_api_token)])
 # Agent Hub: public GitHub discovery only; installation remains disabled pending review.
 from app.agents import router as agents_router
 app.include_router(agents_router, dependencies=[Depends(require_api_token)])
+
+
+# Model Hub: local Ollama inventory, guarded pulls, progress and protected backup.
+from app.model_manager import router as model_hub_router
+app.include_router(model_hub_router, dependencies=[Depends(require_api_token)])
