@@ -131,10 +131,14 @@ audit events (`integration.connected` and `integration.disconnected`) tied to th
 connection ID. Disconnect locks the owner-scoped connection row and records only
 the first transition to `revoked`; repeated or concurrent disconnect requests
 are idempotent and do not duplicate audit events. Revoking a provider credential
-also locks and revokes its active owned connections, recording one
-`integration.disconnected` event per transition with reason
-`credential_revoked`; repeating an already-completed credential revocation
-does not duplicate events. The event metadata is limited to provider, external
+locks the credential row first, then locks and revokes its active owned
+connections, recording one `integration.disconnected` event per transition
+with reason `credential_revoked`; repeating an already-completed credential
+revocation does not duplicate events. GitHub connect and use operations acquire
+the same credential-first lock order and retain the lock through the upstream
+request and local audit commit. Thus an in-flight operation either completes
+before revocation commits, or observes the revoked credential; new requests
+cannot pass the credential check after revocation. The event metadata is limited to provider, external
 account name, label, scopes and the non-secret revocation reason; access tokens,
 encrypted credential material and authorization headers must never be copied
 into audit details. Branch creation, file commits and pull-request creation
