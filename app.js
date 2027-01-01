@@ -1555,6 +1555,41 @@ document.getElementById('newWorkspaceFile')?.addEventListener('click', () => {
 });
 document.getElementById('deleteWorkspaceFile')?.addEventListener('click', deleteWorkspaceFile);
 
+document.getElementById('importWorkspace')?.addEventListener('click', () => {
+    document.getElementById('workspaceZipInput')?.click();
+});
+document.getElementById('workspaceZipInput')?.addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    const projectId = document.getElementById('workspaceProjectSelect')?.value;
+    if (!file) return;
+    if (!projectId) {
+        setWorkspaceFeedback('Selecciona un proyecto antes de importar.', true);
+        event.target.value = '';
+        return;
+    }
+    const button = document.getElementById('importWorkspace');
+    button.disabled = true;
+    try {
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await fetch('/api/v1/projects/' + encodeURIComponent(projectId) + '/workspace/import', {
+            method: 'POST',
+            credentials: 'include',
+            headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+            body: formData
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail?.message || result.detail || ('HTTP ' + response.status));
+        await loadWorkspaceFiles();
+        setWorkspaceFeedback('Importados ' + result.imported + ' archivos · ' + result.total_bytes + ' bytes. No se ha ejecutado ningún contenido.');
+    } catch (error) {
+        setWorkspaceFeedback('No se pudo importar el ZIP: ' + error.message, true);
+    } finally {
+        button.disabled = false;
+        event.target.value = '';
+    }
+});
+
 document.getElementById('exportWorkspace')?.addEventListener('click', async () => {
     const projectId = document.getElementById('workspaceProjectSelect')?.value;
     if (!projectId) return setWorkspaceFeedback('Selecciona un proyecto para exportar.', true);
