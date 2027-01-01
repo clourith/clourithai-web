@@ -6,17 +6,15 @@ from datetime import datetime, timedelta, timezone
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 import app.main as core
 from app.db import Base
 
 
-def test_login_session_csrf_and_logout(monkeypatch):
+def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
     test_engine = create_async_engine(
-        "sqlite+aiosqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite+aiosqlite:///{tmp_path / 'auth-test.db'}",
+        pool_pre_ping=True,
     )
     test_sessions = async_sessionmaker(test_engine, expire_on_commit=False)
     monkeypatch.setattr(core, "engine", test_engine)
