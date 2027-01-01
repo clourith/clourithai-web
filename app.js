@@ -341,7 +341,7 @@ async function sendMessage(message) {
                 mode,
                 primary_model: primaryModel,
                 reviewer_model: mode === 'direct' ? null : reviewerModel,
-                advisor_model: mode === 'council' ? advisorModel : null
+                advisor_model: ['council', 'planner'].includes(mode) ? advisorModel : null
             })
         });
         const data = await parseResponse(response);
@@ -455,17 +455,17 @@ async function loadCollaborationModels() {
         if (modeSelect) {
             [...modeSelect.options].forEach(option => {
                 if (option.value === 'direct') option.disabled = false;
-                else if (option.value === 'council') option.disabled = models.length < 3;
+                else if (['council', 'planner'].includes(option.value)) option.disabled = models.length < 3;
                 else option.disabled = models.length < 2;
             });
-            if (modeSelect.value === 'council' && models.length < 3) modeSelect.value = models.length > 1 ? 'peer_review' : 'direct';
+            if (['council', 'planner'].includes(modeSelect.value) && models.length < 3) modeSelect.value = models.length > 1 ? 'peer_review' : 'direct';
             else if (modeSelect.value !== 'direct' && models.length < 2) modeSelect.value = 'direct';
             reviewerField?.classList.toggle('hidden', modeSelect.value === 'direct');
-            advisorField?.classList.toggle('hidden', modeSelect.value !== 'council');
+            advisorField?.classList.toggle('hidden', !['council', 'planner'].includes(modeSelect.value));
         }
         if (availability) {
             availability.textContent = models.length > 2
-                ? 'Puedes usar dos modelos para revisión o tres en modo Consejo. Se ejecutan por turnos para cuidar la RAM.'
+                ? 'Puedes usar revisión doble, Consejo o Planificador. Los modelos se ejecutan por turnos para cuidar la RAM.'
                 : models.length > 1
                     ? 'Hay dos modelos disponibles para revisión. El Consejo necesita tres modelos distintos.'
                     : 'Solo hay un modelo local autorizado. Instala o autoriza más modelos para activar la colaboración.';
@@ -1262,7 +1262,7 @@ document.getElementById('collaborationMode')?.addEventListener('change', event =
     const reviewerField = document.getElementById('reviewerModelField');
     const advisorField = document.getElementById('advisorModelField');
     reviewerField?.classList.toggle('hidden', event.target.value === 'direct');
-    advisorField?.classList.toggle('hidden', event.target.value !== 'council');
+    advisorField?.classList.toggle('hidden', !['council', 'planner'].includes(event.target.value));
     if (event.target.value !== 'direct') loadCollaborationModels();
 });
 document.getElementById('collaborationAdvisorModel')?.addEventListener('change', () => {
