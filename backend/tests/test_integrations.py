@@ -182,7 +182,7 @@ def test_github_pull_request_helper_validates_repo_and_returns_safe_fields(monke
     with pytest.raises(HTTPException):
         asyncio.run(integrations.github_create_pull_request("ghp-secret", "https://evil.example/acme", payload))
     bad_branch = integrations.GitHubPullRequestCreate(
-        repository="acme/demo", title="Feature", head="feature\\nInjected", base="main", confirm=True,
+        repository="acme/demo", title="Feature", head="feature\nInjected", base="main", confirm=True,
     )
     with pytest.raises(HTTPException):
         asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", bad_branch))
