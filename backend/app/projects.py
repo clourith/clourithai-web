@@ -3,10 +3,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -542,3 +545,28 @@ async def delete_workspace_file(
     await add_event(db, project, user, "workspace.file.deleted", {"path": path})
     await db.commit()
     return {"deleted": True, "id": str(file_id)}
+
+
+@router.get("/projects/{project_id}/workspace/export")
+async def export_project_workspace(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await owned_project(db, str(project_id), user.id)
+    rows = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ).order_by(ProjectWorkspaceFile.relative_path))).scalars().all()
+    archive_buffer = BytesIO()
+    with ZipFile(archive_buffer, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+        for item in rows:
+            safe_path = safe_workspace_path(item.relative_path)
+            archive.writestr(safe_path, item.content.encode("utf-8"))
+    archive_buffer.seek(0)
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", project.name).strip("-._") or "project"
+    return StreamingResponse(
+        archive_buffer,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}-workspace.zip"'},
+    )
