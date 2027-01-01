@@ -198,7 +198,7 @@ def test_conversation_context_ignores_invalid_history_entries():
         {"role": "assistant", "content": None},
         {"role": "assistant", "content": "world"},
     ]
-    assert collaboration._bounded_conversation_context(history) == "Usuario: hello\\nClourithAI: world"
+    assert collaboration._bounded_conversation_context(history) == "Usuario: hello\nClourithAI: world"
 
 
 def test_explicit_model_denial_overrides_wildcard_grant():
