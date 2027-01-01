@@ -403,3 +403,22 @@ def test_model_pull_cancellation_during_startup_is_recorded(monkeypatch):
         assert calls[1]["status"] == "cancelled"
 
     asyncio.run(scenario())
+
+
+def test_ollama_registry_manifest_reader_enforces_body_limit():
+    import asyncio
+    import httpx
+    import pytest
+    import app.model_manager as manager
+
+    async def run_checks():
+        valid = httpx.Response(200, content=b'{"layers":[]}')
+        assert await manager.read_bounded_registry_manifest(valid, max_bytes=100) == {"layers": []}
+        oversized = httpx.Response(200, headers={"content-length": "101"}, content=b"{}")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_registry_manifest(oversized, max_bytes=100)
+        malformed = httpx.Response(200, content=b"not-json")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_registry_manifest(malformed, max_bytes=100)
+
+    asyncio.run(run_checks())
