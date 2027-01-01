@@ -241,3 +241,38 @@ def test_embedding_response_accepts_supported_high_dimension_batches():
         assert all(len(vector) == rag.MAX_EMBEDDING_DIMENSIONS for vector in result)
 
     asyncio.run(run())
+
+
+def test_semantic_retrieval_applies_configured_embedding_row_budget():
+    class EmptyResult:
+        def mappings(self):
+            return self
+
+        def all(self):
+            return []
+
+    class CaptureDB:
+        def __init__(self):
+            self.params = None
+            self.statement = None
+
+        async def execute(self, statement, params):
+            self.statement = str(statement)
+            self.params = params
+            return EmptyResult()
+
+    async def run():
+        db = CaptureDB()
+        context, status = await rag.retrieve_context_for_prompt(
+            client=None,
+            db=db,
+            owner_user_id="user-a",
+            query="private query",
+        )
+        assert context == []
+        assert status == "not_indexed"
+        assert "LIMIT :max_rows" in db.statement
+        assert db.params["max_rows"] == rag.MAX_RETRIEVAL_EMBEDDINGS
+        assert db.params["max_rows"] == rag.MAX_REINDEX_CHUNKS
+
+    asyncio.run(run())
