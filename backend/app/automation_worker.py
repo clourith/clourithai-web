@@ -8,9 +8,19 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select
 from app.automation import _dispatch_run
 from app.config import settings
-from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, TaskRun, User
+from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, TaskRun, User, UserNotification
 
 logger = logging.getLogger("clourithai.automation-worker")
+
+
+def _add_failure_notification(db, row: AutomationRun) -> None:
+    db.add(UserNotification(
+        user_id=row.user_id,
+        event_type="automation_failed",
+        title="Automatización fallida",
+        body=(row.error_code or "La ejecución no pudo completarse.")[:500],
+        resource_id=row.id,
+    ))
 
 
 async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
@@ -25,6 +35,7 @@ async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
             row.status = "failed"
             row.error_code = "worker_interrupted"
             row.finished_at = now
+            _add_failure_notification(db, row)
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
@@ -62,6 +73,7 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
             row.status = "failed"
             row.error_code = "template_disabled"
             row.finished_at = now
+            _add_failure_notification(db, row)
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
@@ -89,6 +101,7 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
             row.status = "failed"
             row.error_code = denial_code
             row.finished_at = now
+            _add_failure_notification(db, row)
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
@@ -109,10 +122,14 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
 
         try:
             await _dispatch_run(db, row, template)
+            if row.status == "failed":
+                _add_failure_notification(db, row)
+                await db.commit()
         except HTTPException as exc:
             row.status = "failed"
             row.error_code = "bridge_not_configured" if exc.status_code == 503 else "dispatch_failed"
             row.finished_at = datetime.now(timezone.utc)
+            _add_failure_notification(db, row)
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
@@ -125,6 +142,7 @@ async def process_one_run(session_factory=SessionLocal) -> bool:
             row.status = "failed"
             row.error_code = "worker_error"
             row.finished_at = datetime.now(timezone.utc)
+            _add_failure_notification(db, row)
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
