@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0006; CI comprueba una base vacía |
+| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0010; unión de ramas automation/integration validada por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -20,7 +20,7 @@
 | Agent Hub | Descubrimiento de GitHub y clasificación inicial; instalación y sandbox pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
 | Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
-| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
+| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |\n| Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
 ## Especificado, pero todavía no implementado
 
@@ -35,7 +35,7 @@
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
 - Code Studio completo, ejecución de proyectos en sandbox y conexión segura a repositorios.
-- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada, pendiente de CI y prueba real con Ollama.
+- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada y pasa las pruebas automatizadas; la prueba real con Ollama en staging sigue pendiente.
 - Execution Lab aislado para investigación y pruebas autorizadas.
 - Desktop Companion para Windows, después macOS/Linux.
 - System Monitor completo, métricas históricas y alertas.
@@ -61,7 +61,7 @@
 - La ejecución `53085188244` pasó backend tests y migraciones tras reparar los fallos anteriores.
 - La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
-- Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
+- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.\n- Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
 
