@@ -506,3 +506,29 @@ def test_ollama_progress_events_are_bounded_across_chunks():
             _ = [line async for line in manager.iter_bounded_ollama_events(oversized, max_line_bytes=64)]
 
     asyncio.run(run_checks())
+
+
+def test_ollama_metadata_reader_enforces_body_and_structure_budgets():
+    import asyncio
+    import httpx
+    import pytest
+    import app.model_manager as manager
+
+    async def run_checks():
+        valid = httpx.Response(200, content=b'{"models":[{"name":"qwen2.5:3b"}]}')
+        assert await manager.read_bounded_ollama_json(valid, max_bytes=200) == {
+            "models": [{"name": "qwen2.5:3b"}]
+        }
+        oversized = httpx.Response(200, headers={"content-length": "201"}, content=b"{}")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_ollama_json(oversized, max_bytes=200)
+        malformed = httpx.Response(200, content=b"not-json")
+        with pytest.raises(ValueError):
+            await manager.read_bounded_ollama_json(malformed, max_bytes=200)
+        complex_payload = b'{"models":' + b'[' * 110 + b'0' + b']' * 110 + b'}'
+        with pytest.raises(ValueError):
+            await manager.read_bounded_ollama_json(
+                httpx.Response(200, content=complex_payload), max_bytes=1000
+            )
+
+    asyncio.run(run_checks())
