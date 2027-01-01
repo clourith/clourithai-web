@@ -32,9 +32,11 @@ def _get_model():
     if _model is None:
         with _model_lock:
             if _model is None:
-                from faster_whisper import WhisperModel
+                # Check the administrator-provisioned path before importing the
+                # inference runtime. A missing model must never trigger a download.
                 if not MODEL_PATH.is_dir():
                     raise RuntimeError("Voice model is not installed locally; an administrator must provision it first")
+                from faster_whisper import WhisperModel
                 _model = WhisperModel(
                     str(MODEL_PATH),
                     device=MODEL_DEVICE,
