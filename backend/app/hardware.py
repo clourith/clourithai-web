@@ -41,11 +41,11 @@ def _read_text(path: str) -> str | None:
         return None
 
 
-def read_cgroup_limits() -> dict[str, int | None]:
+def read_cgroup_limits() -> dict[str, int | float | None]:
     """Read common cgroup v2/v1 limits without requiring host privileges."""
     memory_limit: int | None = None
     memory_current: int | None = None
-    cpu_cores: int | None = None
+    cpu_cores: float | None = None
 
     raw_limit = _read_text("/sys/fs/cgroup/memory.max")
     raw_current = _read_text("/sys/fs/cgroup/memory.current")
@@ -81,7 +81,7 @@ def read_cgroup_limits() -> dict[str, int | None]:
             try:
                 q, period = int(parts[0]), int(parts[1])
                 if q > 0 and period > 0:
-                    cpu_cores = max(1, q // period)
+                    cpu_cores = round(q / period, 2)
             except ValueError:
                 pass
     if cpu_cores is None:
@@ -90,7 +90,7 @@ def read_cgroup_limits() -> dict[str, int | None]:
         try:
             q, p = int(quota or "-1"), int(period or "0")
             if q > 0 and p > 0:
-                cpu_cores = max(1, q // p)
+                cpu_cores = round(q / p, 2)
         except ValueError:
             pass
 

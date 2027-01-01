@@ -11,7 +11,7 @@ def test_cgroup_v2_limits_are_read_and_cpu_quota_is_applied(monkeypatch):
     limits = read_cgroup_limits()
     assert limits["memory_limit_bytes"] == 8 * GIB
     assert limits["memory_current_bytes"] == 3 * GIB
-    assert limits["cpu_quota_cores"] == 1
+    assert limits["cpu_quota_cores"] == 1.5
 
 
 def test_cgroup_unlimited_memory_and_cpu_returns_none(monkeypatch):
@@ -77,3 +77,17 @@ def test_system_service_probe_reports_unconfigured_and_unavailable(monkeypatch):
     monkeypatch.setattr("app.hardware.httpx.AsyncClient", FakeClient)
     unavailable = asyncio.run(_probe_service("ollama", "http://ollama:11434", "/api/tags"))
     assert unavailable["status"] == "unavailable"
+
+
+def test_cgroup_v1_fractional_cpu_quota_is_preserved(monkeypatch):
+    values = {
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes": str(6 * GIB),
+        "/sys/fs/cgroup/memory/memory.usage_in_bytes": str(2 * GIB),
+        "/sys/fs/cgroup/cpu/cpu.cfs_quota_us": "250000",
+        "/sys/fs/cgroup/cpu/cpu.cfs_period_us": "100000",
+    }
+    monkeypatch.setattr("app.hardware._read_text", lambda path: values.get(path))
+    limits = read_cgroup_limits()
+    assert limits["memory_limit_bytes"] == 6 * GIB
+    assert limits["memory_current_bytes"] == 2 * GIB
+    assert limits["cpu_quota_cores"] == 2.5
