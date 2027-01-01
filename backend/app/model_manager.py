@@ -48,7 +48,7 @@ class DeleteRequest(BaseModel):
 
 
 QWEN4_MIN_OLLAMA_VERSION = (0, 40, 21)
-VERSION_PATTERN = re.compile(r"^(?:v)?(\\d+)\\.(\\d+)\\.(\\d+)")
+VERSION_PATTERN = re.compile(r"^(?:v)?(\d+)\.(\d+)\.(\d+)")
 
 
 async def ensure_runtime_compatibility(name: str) -> dict[str, Any]:
