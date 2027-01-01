@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, require_admin, validate_csrf
 from app.config import settings
-from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, SessionLocal, User
+from app.db import AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User
 
 router = APIRouter(tags=["automation-center"])
 WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
@@ -59,6 +59,12 @@ class AutomationGrantUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class TaskRunCreate(BaseModel):
+    workflow_key: str = Field(min_length=2, max_length=80)
+    input: dict = Field(default_factory=dict)
+    model_config = ConfigDict(extra="forbid")
+
+
 def template_out(row: AutomationTemplate) -> dict:
     return {
         "id": row.id, "workflow_key": row.workflow_key, "name": row.name,
@@ -70,7 +76,7 @@ def template_out(row: AutomationTemplate) -> dict:
 
 def run_out(row: AutomationRun) -> dict:
     return {
-        "id": row.id, "template_id": row.template_id, "status": row.status,
+        "id": row.id, "template_id": row.template_id, "task_run_id": row.task_run_id, "status": row.status,
         "input": json.loads(row.input_json or "{}"),
         "response_summary": row.response_summary, "error_code": row.error_code,
         "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -105,6 +111,10 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
     now = datetime.now(timezone.utc)
     row.status = "running"
     row.started_at = now
+    task_run = await db.get(TaskRun, row.task_run_id) if row.task_run_id else None
+    if task_run is not None:
+        task_run.status = "running"
+        task_run.started_at = now
     await db.commit()
 
     payload = {
@@ -143,6 +153,11 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
         row.status = "failed"
         row.error_code = "n8n_unavailable"
     row.finished_at = datetime.now(timezone.utc)
+    if task_run is not None:
+        task_run.status = row.status
+        task_run.finished_at = row.finished_at
+        task_run.summary = row.response_summary
+        task_run.error_code = row.error_code
     await db.commit()
 
 
@@ -269,8 +284,116 @@ async def cancel_run(run_id: UUID, request: Request,
         raise HTTPException(status_code=409, detail="Only runs not yet dispatched can be cancelled")
     row.status = "cancelled"
     row.finished_at = datetime.now(timezone.utc)
+    if row.task_run_id:
+        task_run = await db.get(TaskRun, row.task_run_id)
+        if task_run is not None:
+            task_run.status = "cancelled"
+            task_run.finished_at = row.finished_at
     await db.commit()
     return run_out(row)
+
+
+
+
+@router.post("/api/v1/tasks/{task_id}/runs", status_code=202)
+async def request_task_run(task_id: UUID, payload: TaskRunCreate, request: Request,
+                           idempotency_key: str = Header(alias="Idempotency-Key"),
+                           user: User = Depends(get_current_user),
+                           db: AsyncSession = Depends(get_db)):
+    validate_csrf(request)
+    if not WORKFLOW_KEY_RE.fullmatch(payload.workflow_key):
+        raise HTTPException(status_code=404, detail="Automation template not found")
+    if not IDEMPOTENCY_RE.fullmatch(idempotency_key):
+        raise HTTPException(status_code=422, detail="A valid Idempotency-Key header is required")
+    encoded = json.dumps(payload.input, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="Automation input exceeds 32 KB")
+
+    task = (await db.execute(
+        select(Task).join(Project, Project.id == Task.project_id).where(
+            Task.id == str(task_id), Project.owner_user_id == user.id
+        )
+    )).scalar_one_or_none()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    template = (await db.execute(select(AutomationTemplate).where(
+        AutomationTemplate.workflow_key == payload.workflow_key,
+        AutomationTemplate.enabled.is_(True),
+    ))).scalar_one_or_none()
+    if template is None:
+        raise HTTPException(status_code=404, detail="Automation template not found or disabled")
+    if user.role != "admin":
+        grant = (await db.execute(select(AutomationAccessGrant).where(
+            AutomationAccessGrant.user_id == user.id,
+            AutomationAccessGrant.template_id == template.id,
+            AutomationAccessGrant.allowed.is_(True),
+        ))).scalar_one_or_none()
+        if grant is None:
+            raise HTTPException(status_code=403, detail="This automation has not been enabled for your account")
+
+    existing = (await db.execute(select(AutomationRun).where(
+        AutomationRun.user_id == user.id,
+        AutomationRun.idempotency_key == idempotency_key,
+    ))).scalar_one_or_none()
+    if existing is not None:
+        return run_out(existing)
+
+    if not template.requires_confirmation:
+        _validate_bridge_config()
+    initial_status = "pending_confirmation" if template.requires_confirmation else "queued"
+    task_run = TaskRun(
+        task_id=task.id, requested_by_user_id=user.id,
+        executor_type="n8n", executor_ref=template.workflow_key,
+        status=initial_status,
+    )
+    db.add(task_run)
+    await db.flush()
+    row = AutomationRun(
+        template_id=template.id, user_id=user.id, task_run_id=task_run.id,
+        idempotency_key=idempotency_key, input_json=encoded, status=initial_status,
+    )
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing = (await db.execute(select(AutomationRun).where(
+            AutomationRun.user_id == user.id,
+            AutomationRun.idempotency_key == idempotency_key,
+        ))).scalar_one_or_none()
+        if existing is None:
+            raise HTTPException(status_code=409, detail="Idempotency conflict")
+        return run_out(existing)
+    await db.refresh(row)
+    if template.requires_confirmation:
+        return run_out(row)
+    await _dispatch_run(db, row, template)
+    await db.refresh(row)
+    return run_out(row)
+
+
+@router.get("/api/v1/tasks/{task_id}/runs")
+async def list_task_runs(task_id: UUID, user: User = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)):
+    task = (await db.execute(
+        select(Task).join(Project, Project.id == Task.project_id).where(
+            Task.id == str(task_id), Project.owner_user_id == user.id
+        )
+    )).scalar_one_or_none()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    rows = (await db.execute(select(TaskRun).where(
+        TaskRun.task_id == task.id
+    ).order_by(TaskRun.started_at.desc(), TaskRun.id.desc()))).scalars().all()
+    return {"runs": [
+        {"id": row.id, "task_id": row.task_id, "status": row.status,
+         "executor_type": row.executor_type, "executor_ref": row.executor_ref,
+         "summary": row.summary, "error_code": row.error_code,
+         "started_at": row.started_at.isoformat() if row.started_at else None,
+         "finished_at": row.finished_at.isoformat() if row.finished_at else None}
+        for row in rows
+    ]}
 
 
 @router.get("/api/v1/admin/automation-templates")
