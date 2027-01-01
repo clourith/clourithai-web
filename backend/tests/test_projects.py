@@ -55,6 +55,10 @@ def test_projects_and_tasks_are_private_per_user(monkeypatch, tmp_path):
         subtask = client.post(f"/api/v1/projects/{project_id}/tasks",
                               json={"title": "Subtarea", "parent_task_id": task_id})
         assert subtask.status_code == 201
+        # A parent cannot be reassigned beneath its own descendant.
+        circular = client.patch(f"/api/v1/tasks/{task_id}",
+                                json={"parent_task_id": subtask.json()["id"]})
+        assert circular.status_code == 422
 
         current["id"] = "user-b"
         assert client.get("/api/v1/projects").json()["projects"] == []
