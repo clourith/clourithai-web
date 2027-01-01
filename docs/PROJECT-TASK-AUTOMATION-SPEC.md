@@ -1,6 +1,6 @@
 # Project & Task Service — ClourithAI v4
 
-Estado: especificación de implementación. No desplegado.
+Estado: especificación parcialmente implementada en backend. Migración 0006, modelos Project/Task/ProjectEvent/TaskRun, CRUD privado de proyectos/tareas y pruebas de aislamiento están en la rama v4. No desplegado. TaskRun todavía no tiene endpoints ni worker; calendario, notificaciones, compartición y puente n8n siguen pendientes.
 
 ## 1. Objetivo
 
