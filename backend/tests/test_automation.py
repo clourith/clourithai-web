@@ -153,7 +153,7 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         task_confirmed = client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm")
         assert task_confirmed.status_code == 200
         assert task_confirmed.json()["status"] == "succeeded"
-        task_history = client.get("/api/v1/tasks/task-a/runs")
+        task_history = client.get("/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs")
         assert task_history.status_code == 200
         assert task_history.json()["runs"][0]["id"] == task_run_id
         assert task_history.json()["runs"][0]["status"] == "succeeded"
