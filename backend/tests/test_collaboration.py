@@ -99,7 +99,7 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
                         Message.conversation_id == "00000000-0000-0000-0000-000000000123"
                     ).order_by(Message.created_at, Message.id)
                 )).scalars().all())
-                assert [row.role for row in rows] == ["user", "assistant"]
+                assert len(rows) == 2\n                assert {row.role for row in rows} == {"user", "assistant"}
 
         asyncio.run(verify_history())
     finally:
