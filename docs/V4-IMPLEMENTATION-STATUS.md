@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0020, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes y workspace de proyectos; upgrade head validado por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones hasta 0021, incluyendo archivos, embeddings, notificaciones, auditoría, revisiones de agentes fijadas, programaciones recurrentes y workspace de proyectos; upgrade head validado por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -22,7 +22,7 @@
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
 | Agent Hub | Catálogo y búsqueda GitHub, revisión preliminar fijada a SHA, inventario de manifiestos/scripts, SBOM CycloneDX 1.5 y consulta OSV parcial de versiones exactas en lockfiles; auditoría | Análisis estático profundo, escaneo completo de dependencias, worker de instalación aislado y rollback pendientes; instalación sigue desactivada |
 | Projects & Tasks | CRUD privado, subtareas, Kanban de cinco estados con cambio de estado por arrastre, resumen de avance calculado desde tareas terminadas, prioridades, fechas, agenda de vencimientos y calendario mensual navegable con eventos por día, workspace privado de archivos de proyecto con edición, import/export ZIP y preview HTML estática aislada; eventos mínimos con feed de actividad privado, archivado y aislamiento probado |
-| Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso, recuperación diferenciada tras reinicio (solo `dispatching` se marca interrumpido), timeout configurable para callbacks ausentes y notificación única de fallo | Worker/bridge/callback reales en Coolify, retries/backoff y ejecución real en staging pendientes |
+| Automation Center | Plantillas n8n aprobadas, grants por usuario, cola duradera, worker separado, confirmación, cancelación antes del despacho, idempotencia, callback HMAC, eventos de progreso HMAC con secuencia/monotonicidad, persistencia y barra accesible, notificaciones y programaciones recurrentes de 15 min a 30 días con pausa automática si se revoca acceso, recuperación diferenciada tras reinicio (solo `dispatching` se marca interrumpido), timeout configurable para callbacks ausentes y notificación única de fallo | Worker/bridge/callback reales en Coolify, workflow n8n real de progreso, retries/backoff seguros y ejecución end-to-end en staging pendientes |
 | TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
 | Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo, Consejo de tres modelos y Planificador de tres modelos con descomposición, workers secuenciales e integración; selección de modelos, grants por usuario, historial privado y UI integrada | Debate iterativo, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
@@ -30,7 +30,7 @@
 
 
 - La interfaz de login, administración, proyectos/tareas, Kanban, calendario y actividad ya está conectada a sus APIs privadas. Sigue pendiente la revisión end-to-end con navegador real, cuentas admin/usuario, sesión expirada, permisos revocados y tamaños móviles.
-- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC, expiración por timeout, estados visibles y duración de ejecuciones con refresco periódico ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff seguros, progreso interno por etapas comunicado por n8n, configurar el worker/bridge y callbacks reales en Coolify/n8n, y pruebas end-to-end en staging.
+- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC, expiración por timeout, estados visibles y duración de ejecuciones con refresco periódico ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff seguros, configurar el worker/bridge y credenciales en Coolify/n8n, incorporar los eventos firmados a workflows reales y completar pruebas end-to-end en staging.
 - File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
 - Navegador aislado y verificación/citación de páginas completas. Web Research tiene API SearXNG y UI; requiere desplegar el servicio privado.
 - Integration Hub: GitHub permite lectura, ramas, commits y pull requests con confirmación, permisos y auditoría; las pruebas actuales usan respuestas simuladas. Siguen pendientes prueba con token real en staging, OAuth y conectores GitLab, Drive, correo, Discord/Telegram, MCP y webhooks.
@@ -72,7 +72,7 @@
 ## Siguiente orden de trabajo
 
 1. Terminar y auditar autenticación, ownership, cuotas y secretos; añadir pruebas de revocación y rutas privadas.
-2. Implementar TaskRun + Automation Bridge n8n con permisos por usuario, confirmación y cancelación.
+2. Completar TaskRun + Automation Bridge n8n con permisos por usuario, confirmación, eventos de progreso firmados y pruebas de staging; mantener cancelación remota desactivada hasta validar el protocolo.
 3. Crear la UI real de login, administración y proyectos/tareas.
 4. Completar Model Hub/Hardware Advisor con fuentes, estimaciones y límites verificables.
 5. Integrar la recuperación semántica privada con el chat (RAG con citas), añadir extracción PDF/DOCX y evaluación de relevancia; después completar memoria semántica y Learning Pipeline.
