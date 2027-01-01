@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -390,13 +390,20 @@ async def run_collaboration(
                     participants.append({"role": "advisor", "model": payload.advisor_model,
                                          "status": "completed", "stats": advisor_stats})
     
-    db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
+    message_timestamp = datetime.now(timezone.utc)
+    db.add(Message(
+        conversation_id=session_id, role="user", content=payload.prompt,
+        model=primary, created_at=message_timestamp,
+    ))
     response_model = (
         payload.advisor_model if payload.mode in {"council", "planner"}
         else payload.reviewer_model if payload.mode != "direct"
         else primary
     )
-    db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=response_model))
+    db.add(Message(
+        conversation_id=session_id, role="assistant", content=final_answer,
+        model=response_model, created_at=message_timestamp + timedelta(microseconds=1),
+    ))
     conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
