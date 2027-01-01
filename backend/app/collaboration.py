@@ -38,9 +38,9 @@ class CollaborationRequest(BaseModel):
         if self.mode in {"peer_review", "team", "council", "planner"} and not self.reviewer_model:
             raise ValueError("A reviewer_model is required for collaborative modes")
         if self.mode in {"council", "planner"} and not self.advisor_model:
-            raise ValueError("An advisor_model is required for council mode")
+            raise ValueError("An advisor_model is required for council or planner mode")
         if self.mode not in {"council", "planner"} and self.advisor_model:
-            raise ValueError("advisor_model is only accepted in council mode")
+            raise ValueError("advisor_model is only accepted in council or planner mode")
         if self.mode == "direct" and self.reviewer_model:
             raise ValueError("Direct mode accepts only one model")
         return self
