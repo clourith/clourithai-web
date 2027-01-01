@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from html import escape as html_escape
 import re
 from io import BytesIO
@@ -367,7 +368,7 @@ SCAFFOLD_TEMPLATES = {
 def _scaffold_files(template_id: str, project_name: str, description: str) -> dict[str, str]:
     title = project_name.strip()
     html_title = html_escape(title, quote=True)
-    godot_title = '"' + title.replace("\\\\", "\\\\\\\\").replace('"', '\\\\"') + '"'
+    godot_title = json.dumps(title, ensure_ascii=False)
     safe_description = description.strip()
     if template_id == "static-web":
         return {
@@ -386,10 +387,10 @@ def _scaffold_files(template_id: str, project_name: str, description: str) -> di
         }
     if template_id == "godot-2d":
         return {
-            "project.godot": "; Engine configuration file.\nconfig_version=5\n\n[application]\nconfig/name=" + repr(title) + "\nrun/main_scene=\"res://scenes/main.tscn\"\n\n[display]\nwindow/size/viewport_width=1280\nwindow/size/viewport_height=720\nwindow/size/window_width_override=1280\nwindow/size/window_height_override=720\n",
-            "scenes/main.tscn": '[gd_scene load_steps=2 format=3]\\n\\n[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]\\n\\n[node name="Main" type="Node2D"]\\n\\n[node name="Player" type="CharacterBody2D" parent="."]\\nposition = Vector2(640, 360)\\nscript = ExtResource("1_player")\\n',
-            "scripts/player.gd": "extends CharacterBody2D\\n\\n@export var speed: float = 260.0\\n\\nfunc _physics_process(_delta: float) -> void:\\n    var direction := Input.get_vector(\"ui_left\", \"ui_right\", \"ui_up\", \"ui_down\")\\n    velocity = direction * speed\\n    move_and_slide()\\n",
-            "README.md": "# " + title + "\\n\\n" + safe_description + "\\n\\nAbre la carpeta con Godot 4 y ejecuta la escena principal. Configura los controles ui_left/right/up/down en Input Map si no están definidos.\\n",
+            "project.godot": "; Engine configuration file.\nconfig_version=5\n\n[application]\nconfig/name=" + godot_title + "\nrun/main_scene=\"res://scenes/main.tscn\"\n\n[display]\nwindow/size/viewport_width=1280\nwindow/size/viewport_height=720\nwindow/size/window_width_override=1280\nwindow/size/window_height_override=720\n",
+            "scenes/main.tscn": '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]\n\n[node name="Main" type="Node2D"]\n\n[node name="Player" type="CharacterBody2D" parent="."]\nposition = Vector2(640, 360)\nscript = ExtResource("1_player")\n',
+            "scripts/player.gd": "extends CharacterBody2D\n\n@export var speed: float = 260.0\n\nfunc _physics_process(_delta: float) -> void:\n    var direction := Input.get_vector(\"ui_left\", \"ui_right\", \"ui_up\", \"ui_down\")\n    velocity = direction * speed\n    move_and_slide()\n",
+            "README.md": "# " + title + "\n\n" + safe_description + "\n\nAbre la carpeta con Godot 4 y ejecuta la escena principal. Configura los controles ui_left/right/up/down en Input Map si no están definidos.\n",
         }
     if template_id == "python-cli":
         package_name = re.sub(r"[^a-z0-9-]+", "-", title.lower()).strip("-") or "new-project"
