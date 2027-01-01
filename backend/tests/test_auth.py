@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
@@ -202,11 +203,21 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 # The public model picker must expose only explicitly granted
                 # models; hiding a model in the UI is not the security boundary.
                 class InventoryResponse:
+                    headers = {}
+
+                    async def __aenter__(self):
+                        return self
+
+                    async def __aexit__(self, *args):
+                        return False
+
                     def raise_for_status(self):
                         return None
 
-                    def json(self):
-                        return {"models": [{"name": "qwen2.5:3b"}, {"name": "llama3:8b"}]}
+                    async def aiter_bytes(self):
+                        yield json.dumps({
+                            "models": [{"name": "qwen2.5:3b"}, {"name": "llama3:8b"}]
+                        }).encode()
 
                 class InventoryClient:
                     def __init__(self, *args, **kwargs):
@@ -218,7 +229,9 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     async def __aexit__(self, *args):
                         return False
 
-                    async def get(self, url):
+                    def stream(self, method, url):
+                        assert method == "GET"
+                        assert url.endswith("/api/tags")
                         return InventoryResponse()
 
                 monkeypatch.setattr(core.httpx, "AsyncClient", InventoryClient)
@@ -270,11 +283,19 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 # The actual chat endpoint must enforce the revoked grant too,
                 # not just hide the model from the model picker.
                 class FakeTagsResponse:
+                    headers = {}
+
+                    async def __aenter__(self):
+                        return self
+
+                    async def __aexit__(self, *args):
+                        return False
+
                     def raise_for_status(self):
                         return None
 
-                    def json(self):
-                        return {"models": [{"name": "qwen2.5:3b"}]}
+                    async def aiter_bytes(self):
+                        yield json.dumps({"models": [{"name": "qwen2.5:3b"}]}).encode()
 
                 class FakeTagsClient:
                     def __init__(self, *args, **kwargs):
@@ -286,7 +307,9 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     async def __aexit__(self, *args):
                         return False
 
-                    async def get(self, url):
+                    def stream(self, method, url):
+                        assert method == "GET"
+                        assert url.endswith("/api/tags")
                         return FakeTagsResponse()
 
                 monkeypatch.setattr(core.httpx, "AsyncClient", FakeTagsClient)
