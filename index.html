@@ -364,6 +364,27 @@
           </form>
         </div>
         <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Crear documentos y paquetes</h3></div>
+          <form class="generated-file-form" id="structuredArtifactForm">
+            <label>Formato
+              <select name="format" id="structuredArtifactFormat">
+                <option value="docx">Word (.docx)</option>
+                <option value="pdf">PDF (.pdf)</option>
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="zip">ZIP (.zip)</option>
+              </select>
+            </label>
+            <label>Nombre<input name="filename" required maxlength="255" placeholder="informe o proyecto"></label>
+            <label>Título (Word/PDF)<input name="title" maxlength="180" placeholder="Título del documento"></label>
+            <label>Contenido
+              <textarea name="content" id="structuredArtifactContent" required rows="7" maxlength="2000000" placeholder="Escribe el texto en formato Markdown…"></textarea>
+            </label>
+            <p class="form-feedback" id="structuredArtifactHelp">Word y PDF aceptan texto y títulos Markdown. Excel requiere una matriz JSON; ZIP requiere una lista JSON de archivos.</p>
+            <button class="primary-action" type="submit">Generar y guardar</button>
+            <p class="form-feedback" id="structuredArtifactFeedback">Los archivos se guardan en tu espacio privado y puedes descargarlos desde la lista.</p>
+          </form>
+        </div>
+        <div class="panel-card module-panel">
           <div class="panel-title"><h3>Archivos de esta cuenta</h3><span class="tiny-count" id="fileCount">0</span></div>
           <div id="myFiles" class="file-list"><div class="empty-state">Cargando tus archivos…</div></div>
         </div>
