@@ -179,6 +179,19 @@ class ModelAccessGrant(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class ModelExecutionLease(Base):
+    __tablename__ = "model_execution_leases"
+    __table_args__ = (
+        UniqueConstraint("id", name="uq_model_execution_lease_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class UserApiCredential(Base):
     __tablename__ = "user_api_credentials"
     __table_args__ = (
