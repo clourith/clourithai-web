@@ -3,12 +3,16 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
+from types import SimpleNamespace
+
+from fastapi import HTTPException, Request
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+import app.automation as automation
 import app.automation_worker as worker
 from app.db import AutomationRun, AutomationTemplate, Base, User
 
@@ -155,7 +159,7 @@ def test_postgres_recovery_skips_run_locked_by_callback(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state():
+def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state(monkeypatch):
     database_url = os.getenv("CL_POSTGRES_TEST_URL")
     if not database_url:
         pytest.skip("CL_POSTGRES_TEST_URL is not configured")
@@ -168,7 +172,8 @@ def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state():
         template_id = str(uuid4())
         run_id = str(uuid4())
         worker_locked = asyncio.Event()
-        cancel_result: list[str] = []
+        cancel_result: list[int] = []
+        monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
         try:
             async with engine.begin() as connection:
                 await connection.run_sync(Base.metadata.create_all)
@@ -194,15 +199,17 @@ def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state():
             async def cancellation_request():
                 await worker_locked.wait()
                 async with sessions() as cancel_db:
-                    row = (await cancel_db.execute(
-                        select(AutomationRun).where(
-                            AutomationRun.id == run_id, AutomationRun.user_id == user_id
-                        ).with_for_update()
-                    )).scalar_one()
-                    cancel_result.append(row.status)
-                    if row.status in {"pending_confirmation", "queued"}:
-                        row.status = "cancelled"
-                    await cancel_db.commit()
+                    request = Request({
+                        "type": "http", "method": "POST",
+                        "path": f"/api/v1/automations/runs/{run_id}/cancel",
+                        "headers": [],
+                    })
+                    try:
+                        await automation.cancel_run(
+                            UUID(run_id), request, SimpleNamespace(id=user_id), cancel_db
+                        )
+                    except HTTPException as exc:
+                        cancel_result.append(exc.status_code)
 
             async with sessions() as worker_db:
                 await worker_db.begin()
@@ -218,7 +225,7 @@ def test_postgres_cancel_waits_for_worker_claim_and_sees_dispatching_state():
                 await worker_db.commit()
                 await cancel_task
 
-            assert cancel_result == ["dispatching"]
+            assert cancel_result == [409]
             async with sessions() as db:
                 row = await db.get(AutomationRun, run_id)
                 assert row.status == "dispatching"
