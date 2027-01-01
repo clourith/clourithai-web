@@ -239,18 +239,35 @@ async def search_catalog(
                 rows = await read_bounded_huggingface_models(response)
         results = []
         for item in rows[:limit]:
-            card = item.get("cardData") or {}
+            card = item.get("cardData")
+            card = card if isinstance(card, dict) else {}
+            model_id = item.get("id")
+            model_id = model_id[:200] if isinstance(model_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", model_id) else None
+            author = item.get("author")
+            author = author[:120] if isinstance(author, str) else None
+            pipeline_tag = item.get("pipeline_tag")
+            pipeline_tag = pipeline_tag[:120] if isinstance(pipeline_tag, str) else None
+            last_modified = item.get("lastModified")
+            last_modified = last_modified[:40] if isinstance(last_modified, str) else None
+            tags = item.get("tags")
+            tags = [tag[:100] for tag in tags[:100] if isinstance(tag, str)] if isinstance(tags, list) else []
+            license_name = card.get("license")
+            license_name = license_name[:100] if isinstance(license_name, str) else None
+            downloads = item.get("downloads")
+            downloads = downloads if isinstance(downloads, int) and not isinstance(downloads, bool) and downloads >= 0 else None
+            likes = item.get("likes")
+            likes = likes if isinstance(likes, int) and not isinstance(likes, bool) and likes >= 0 else None
             results.append({
-                "id": item.get("id"),
-                "author": item.get("author"),
-                "downloads": item.get("downloads"),
-                "likes": item.get("likes"),
-                "last_modified": item.get("lastModified"),
-                "pipeline_tag": item.get("pipeline_tag"),
-                "tags": item.get("tags", []),
-                "license": card.get("license"),
-                "url": f"https://huggingface.co/{item.get('id')}" if item.get("id") else None,
-                "license_status": "declared_by_repository" if card.get("license") else "not_declared",
+                "id": model_id,
+                "author": author,
+                "downloads": downloads,
+                "likes": likes,
+                "last_modified": last_modified,
+                "pipeline_tag": pipeline_tag,
+                "tags": tags,
+                "license": license_name,
+                "url": f"https://huggingface.co/{model_id}" if model_id else None,
+                "license_status": "declared_by_repository" if license_name else "not_declared",
                 "ollama_compatibility": "not_verified",
             })
         return {"source": "Hugging Face Hub", "results": results, "count": len(results)}
