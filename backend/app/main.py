@@ -1033,3 +1033,8 @@ app.include_router(transcription_router)
 
 from app.web_research import router as web_research_router
 app.include_router(web_research_router)
+
+
+# Coolify administration: read-only resource visibility, administrator only.
+from app.coolify import router as coolify_router
+app.include_router(coolify_router)
