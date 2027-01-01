@@ -482,3 +482,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 
 ### Voice request admission
 - The local voice worker validates the shared-secret configuration, request timestamp freshness, audio extension, and language code before reading the audio stream. The body is still read incrementally with a hard size cap, authenticated with HMAC-SHA256, processed locally, and removed from its temporary file after transcription. Regression coverage verifies expired requests are rejected before model inference.
+
+### Private knowledge index replacement
+- Semantic reindexing now locks the authenticated owner's user row for the duration of index replacement on PostgreSQL. This serializes concurrent reindex requests for one account and prevents duplicate embedding inserts or partial replacement races; all delete/insert operations remain scoped to that owner. A regression test verifies reindexing one account leaves another account's vectors untouched.
