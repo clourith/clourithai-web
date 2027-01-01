@@ -135,3 +135,8 @@ Los registros son privados por usuario/proyecto. No incluir credenciales, claves
 - Se registran participantes y métricas de Ollama; el sistema no expone cadenas de pensamiento privadas.
 - El consejo no garantiza verdad ni sustituye pruebas, fuentes o verificaciones externas.
 - Planner autónomo, paralelismo, subtareas, workers especializados y ejecución de tests aislada quedan pendientes.
+
+
+## Multi-Agent Planner mode
+
+The collaboration API offers a three-model planner flow: the planner returns 2–4 bounded subtasks in JSON; a distinct worker model handles them sequentially; a third integrator synthesizes the results. Models must be installed and authorized for the current user. Execution is sequential to limit CPU/RAM pressure. Plans are data, not execution instructions: the worker has no terminal or external action interface. Invalid plans fail closed. This mode does not imply factual verification; sources and tests remain necessary.
