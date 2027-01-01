@@ -48,7 +48,7 @@
         <a class="nav-item hidden" href="#" id="modelsNav" data-view="models"><span class="nav-icon">◇</span> Modelos</a>
         <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
         <a class="nav-item" href="#" data-view="agents"><span class="nav-icon">✧</span> Agentes</a>
-        <a class="nav-item" href="#"><span class="nav-icon">▤</span> Archivos</a>
+        <a class="nav-item" href="#" data-view="files"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
         <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
       </nav>
@@ -338,6 +338,27 @@
           <div id="agentSearchResults" class="agent-grid"><div class="empty-state">Busca un agente para ver resultados.</div></div>
         </div>
         <p class="module-note">La instalación de agentes permanece desactivada hasta completar revisión de licencia, dependencias, actividad, permisos, requisitos y aislamiento. Solo el administrador podrá instalar o eliminar agentes aprobados.</p>
+      </section>
+
+
+      <section class="module-view hidden" id="filesView">
+        <div class="module-header">
+          <div><div class="eyebrow">FILE MANAGER · ALMACENAMIENTO PRIVADO</div><h2>Mis archivos</h2><p>Sube, descarga y administra tus documentos y archivos de proyecto.</p></div>
+          <button class="secondary-action" id="refreshFiles" type="button">↻ Actualizar</button>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Subir archivo</h3></div>
+          <form class="file-upload-form" id="fileUploadForm">
+            <input type="file" name="file" required>
+            <button class="primary-action" type="submit">Subir archivo</button>
+            <p class="form-feedback" id="fileUploadFeedback">Límite inicial: 25 MiB por archivo.</p>
+          </form>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Archivos de esta cuenta</h3><span class="tiny-count" id="fileCount">0</span></div>
+          <div id="myFiles" class="file-list"><div class="empty-state">Cargando tus archivos…</div></div>
+        </div>
+        <p class="module-note">Los archivos se almacenan fuera del directorio público y cada cuenta solo puede consultar, descargar o borrar sus propios archivos. El backend no ejecuta archivos subidos.</p>
       </section>
 
       <footer>ClourithAI <span>•</span> Tu IA, sin límites <span class="footer-right">Construido para crear</span></footer>
