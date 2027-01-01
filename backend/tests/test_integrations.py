@@ -134,6 +134,12 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         )
         assert replayed_pr.status_code == 201
         assert replayed_pr.json() == created_pr.json()
+        operation_status = client.get(
+            f"/api/v1/integrations/connections/{connection_id}/operations/pull_request.create/github-pr-test-key-0001"
+        )
+        assert operation_status.status_code == 200
+        assert operation_status.json()["status"] == "succeeded"
+        assert operation_status.json()["response"] == created_pr.json()
         changed_payload = client.post(
             f"/api/v1/integrations/{connection_id}/github/pull-requests",
             headers=pr_idempotency_headers,
@@ -141,6 +147,34 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
                   "base": "main", "confirm": True},
         )
         assert changed_payload.status_code == 409
+
+        unknown_key = "github-pr-unknown-key-0001"
+        unknown_calls = {"count": 0}
+        async def fake_unknown_pr(given_token, repository, payload):
+            unknown_calls["count"] += 1
+            raise integrations.HTTPException(
+                status_code=409,
+                detail="GitHub write outcome is unknown; inspect open pull requests before retrying",
+            )
+        monkeypatch.setattr(integrations, "github_create_pull_request", fake_unknown_pr)
+        unknown_payload = {"repository": "alice/private-project", "title": "Unknown result",
+                           "head": "feature", "base": "main", "confirm": True}
+        unknown_first = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers={"Idempotency-Key": unknown_key}, json=unknown_payload,
+        )
+        assert unknown_first.status_code == 409
+        unknown_status = client.get(
+            f"/api/v1/integrations/connections/{connection_id}/operations/pull_request.create/{unknown_key}"
+        )
+        assert unknown_status.status_code == 200
+        assert unknown_status.json()["status"] == "unknown"
+        unknown_replay = client.post(
+            f"/api/v1/integrations/{connection_id}/github/pull-requests",
+            headers={"Idempotency-Key": unknown_key}, json=unknown_payload,
+        )
+        assert unknown_replay.status_code == 409
+        assert unknown_calls["count"] == 1
 
         async def fake_commit_file(given_token, repository, payload):
             assert given_token == token
