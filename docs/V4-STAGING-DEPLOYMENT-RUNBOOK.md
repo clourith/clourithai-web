@@ -18,7 +18,7 @@
 - Mantener el contenedor sin privilegios y sin publicar directamente el puerto de base de datos.
 - Health check: `/healthz`.
 - Readiness: `/readyz` (requiere DB y Ollama accesibles).
-- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. Verificar el revision head antes de hacerlo.
+- Ejecutar `alembic upgrade head` como paso controlado antes de iniciar la nueva versión. Verificar el revision head esperado `0019_project_workspace_files` antes de hacerlo.
 - Configurar el volumen persistente en `/data/clourithai/files`, con escritura para UID 10001 (`appuser`). El contenedor también necesita acceso a la carpeta de datos indicada para los modelos de embedding.
 - No montar el socket Docker ni el filesystem completo del host.
 
@@ -74,16 +74,18 @@ El Core y el worker deben compartir los valores de DB y bridge. Los secretos no 
 3. Crear el primer administrador y probar login/logout, CSRF y revocación de sesión.
 4. Crear dos usuarios de prueba y verificar aislamiento de conversaciones, memorias, archivos, proyectos, integraciones y notificaciones.
 5. Confirmar que usuarios normales no pueden gestionar modelos, instalar agentes ni acceder a endpoints de administración.
-6. Conectar un token GitHub de staging, probar lectura de repositorios y crear un pull request de prueba con confirmación; comprobar que el token nunca aparece en respuestas/logs.
-7. Probar una descarga de modelo con preflight y confirmar que el modelo de respaldo está protegido.
-8. Subir, descargar y borrar archivos; redeplegar Core y comprobar que el volumen conserva los ficheros.
-9. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
-10. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
-11. Programar una ejecución futura, reiniciar el worker y confirmar que no se despacha antes de tiempo y se ejecuta al llegar la hora.
-12. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
-13. Confirmar notificaciones privadas y el registro de auditoría administrativo.
-14. Ejecutar pruebas de backup y restauración en un entorno desechable.
-15. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
+6. Conectar un token GitHub de staging, probar lectura de repositorios y crear rama, commit de archivo y pull request de prueba con confirmación; comprobar que el token nunca aparece en respuestas/logs.
+7. En Agent Hub, fijar un commit de repositorio de prueba, generar SBOM CycloneDX y consultar OSV; verificar que se informa cuando la consulta no está disponible y que no se ejecuta ningún script.
+8. Probar una descarga de modelo con preflight y confirmar que el modelo de respaldo está protegido.
+9. Subir, descargar y borrar archivos; redeplegar Core y comprobar que el volumen conserva los ficheros.
+10. Generar PDF, DOCX y XLSX desde el chat y descargar los artefactos.
+11. Crear un proyecto, crear/editar archivos de workspace, exportar ZIP, importar un ZIP válido y comprobar rechazo de traversal, symlinks, archivos secretos, binarios y límites; verificar que HTML preview no ejecuta scripts ni realiza conexiones externas.
+12. Ejecutar un workflow n8n de staging: queued → running → callback succeeded/failed; probar firma inválida, callback caducado, idempotencia y revocación de permisos.
+13. Programar una ejecución futura y una recurrente, reiniciar el worker y confirmar que no se despacha antes de tiempo y se recupera sin ráfagas.
+14. Probar dictado con micrófono real, comprobar transcripción CPU local y eliminación del temporal.
+15. Confirmar notificaciones privadas y el registro de auditoría administrativo.
+16. Ejecutar pruebas de backup y restauración en un entorno desechable.
+17. Revisar logs, recursos y límites de memoria con varios usuarios y modelos.
 
 ## 5. Criterios para promover a producción
 
@@ -124,3 +126,10 @@ Ejecutar `bash ops/backup.sh`. El script genera dump PostgreSQL, archivo comprim
 - El script no detiene servicios ni hace el cambio de tráfico por sí mismo. Restaurar en staging desechable antes de usarlo en producción.
 - Ejecutar la restauración con permisos para cambiar propietario del volumen; por defecto deja los archivos con UID/GID 10001 (`appuser`). Se pueden ajustar con `FILES_UID` y `FILES_GID`.
 - La restauración DB/archivos no es una transacción atómica; mantener los servicios detenidos y verificar integridad antes de reiniciarlos.
+
+
+## 7. Code Studio workspace
+
+- Los archivos del workspace se guardan en PostgreSQL, ligados al propietario y al proyecto. No se requiere un volumen adicional para estos archivos; los adjuntos de File Manager sí requieren `/data/clourithai/files`.
+- Límites de workspace: 512 KiB por archivo, 10 MiB y 500 archivos por proyecto. Los ZIP se limitan a 10 MiB comprimidos y descomprimidos; se rechazan traversal, enlaces, archivos especiales, entradas cifradas, rutas de secretos, contenido binario y ratios de compresión sospechosos.
+- La vista previa HTML es estática y aislada. No permite scripts, formularios ni conexiones de red. No usarla como prueba de ejecución de una aplicación real.
