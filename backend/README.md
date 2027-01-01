@@ -1,17 +1,62 @@
-# ClourithAI Core API — scaffold
+# ClourithAI Core API — prototipo interno v4
 
-Estado: prototipo interno en la rama `v4-architecture`. No está desplegado ni conectado a la web de producción.
+Estado: desarrollo en la rama `v4-architecture`. No está desplegado ni conectado a la web de producción.
 
 ## Funciones
 - `GET /healthz`: comprobación básica.
 - `GET /readyz`: comprueba Ollama y la base de datos.
 - `GET /api/v1/models`: inventario de modelos instalados en Ollama.
 - `POST /api/v1/chat`: conversación con Ollama y persistencia de turnos.
-- Mantiene contexto de los últimos `CONVERSATION_CONTEXT_MESSAGES` mensajes por sesión.
-- Solo permite seleccionar modelos que aparezcan en el inventario local de Ollama; no descarga modelos a partir de peticiones de chat.
-- Acepta `sessionId` para compatibilidad con el frontend y `session_id` internamente.
-- Token Bearer obligatorio en producción.
-- CORS configurable y limitado por defecto a `https://app.clourithai.es`.
+- Contexto de los últimos `CONVERSATION_CONTEXT_MESSAGES` mensajes por sesión.
+- Selección de modelo limitada al inventario local de Ollama.
+- `POST /api/v1/memories`: crea un recuerdo explícito.
+- `GET /api/v1/memories/search`: búsqueda textual y filtros por ámbito, proyecto/sesión, categoría y estado.
+- `GET /api/v1/memories/{id}`, `PATCH` y `DELETE`: consulta, edición y borrado de recuerdos.
+- Los ámbitos son `global`, `project` y `session`.
+- Los estados son `candidate`, `verified`, `contested` y `archived`.
+- Cada recuerdo conserva procedencia, importancia, confianza y fecha de última verificación.
+- Los recuerdos aportados explícitamente por el usuario se crean como `verified` por defecto; los datos propuestos por agentes/modelos deben enviarse como `candidate` con `source_type` y `source_ref` identificables.
+
+## API de memoria
+
+Ejemplo de recuerdo global explícito:
+
+```json
+{
+  "content": "El proyecto ClourithAI prioriza modelos locales y evita APIs de pago por defecto.",
+  "scope": "global",
+  "category": "project_preference",
+  "importance": 5,
+  "confidence": 1.0,
+  "status": "verified",
+  "source_type": "user",
+  "source_ref": "explicit-user-instruction"
+}
+```
+
+Ejemplo de propuesta de aprendizaje de otro modelo:
+
+```json
+{
+  "content": "Propuesta de conocimiento pendiente de contrastar.",
+  "scope": "global",
+  "category": "learned_knowledge",
+  "importance": 2,
+  "confidence": 0.45,
+  "status": "candidate",
+  "source_type": "ollama:qwen2.5:7b",
+  "source_ref": "learning-run-id"
+}
+```
+
+La búsqueda actual es textual (`ILIKE`), no vectorial. Embeddings y recuperación semántica se implementarán en otra fase cuando exista un modelo local de embeddings y una estrategia de evaluación.
+
+## Reglas de memoria
+- La API no guarda recuerdos por inferencia: solo cuando un cliente autorizado llama expresamente a la ruta de creación.
+- Las salidas de modelos/agentes deben entrar como `candidate`; no se promocionan solas a `verified`.
+- No enviar contraseñas, tokens, claves privadas ni secretos.
+- El borrado elimina el registro de memoria; una futura capa de auditoría deberá registrar cambios sin duplicar el contenido sensible.
+- La búsqueda no concede autorización: en esta fase la API usa un token de servicio, no identidad/propiedad por usuario.
 
 ## Variables
 - `ENVIRONMENT=development` (usar `production` al desplegar).
@@ -20,12 +65,12 @@ Estado: prototipo interno en la rama `v4-architecture`. No está desplegado ni c
 - `OLLAMA_MODEL=qwen2.5:3b`.
 - `ALLOWED_ORIGINS=https://app.clourithai.es`.
 - `REQUEST_TIMEOUT_SECONDS=120`.
-- `DATABASE_URL=sqlite+aiosqlite:///./clourithai.db` para pruebas. En staging/producción usar PostgreSQL, por ejemplo `postgresql+asyncpg://usuario:clave@postgres:5432/clourithai`.
+- `DATABASE_URL=sqlite+aiosqlite:///./clourithai.db` para pruebas. En despliegue usar PostgreSQL, por ejemplo `postgresql+asyncpg://usuario:clave@postgres:5432/clourithai`.
 - `CONVERSATION_CONTEXT_MESSAGES=20`.
 
-## Importante
-El bootstrap usa `metadata.create_all` solo para acelerar el prototipo. Antes de staging/producción debe sustituirse por migraciones Alembic versionadas. El contenedor debe montar un volumen persistente si se usa SQLite. PostgreSQL será la base de datos prevista para el despliegue.
-
-El endpoint todavía no implementa autenticación de usuarios, autorización por propietario de sesión, streaming, borrado/exportación ni protección CSRF. El token de servicio no debe incluirse en el navegador. No exponer esta API públicamente hasta implementar un BFF/login seguro.
-
-No cambiar el webhook v3 de producción durante esta fase.
+## Seguridad y despliegue
+- El bootstrap actual usa `metadata.create_all` solo para acelerar el prototipo. Alembic está añadido como dependencia, pero las migraciones versionadas aún deben generarse y probarse antes de staging.
+- El endpoint todavía no implementa autenticación de usuarios, autorización por propietario de sesión/memoria, rate limiting, streaming, exportación ni borrado de conversaciones.
+- El token de servicio no debe incluirse en el navegador. No exponer esta API públicamente hasta implementar un BFF/login seguro.
+- No conectar la memoria al frontend ni a la producción durante esta fase.
+- No cambiar el webhook v3 de producción.
