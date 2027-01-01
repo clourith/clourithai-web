@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.automation as automation
+import app.automation_worker as automation_worker
 import app.main as core
 from app.db import AutomationAccessGrant, AutomationTemplate, Base, Project, Task, TaskRun, User
 
@@ -18,6 +19,8 @@ class FakeResponse:
 
 
 class FakeAsyncClient:
+    calls = 0
+
     def __init__(self, *args, **kwargs):
         self.timeout = kwargs.get("timeout")
 
@@ -28,6 +31,7 @@ class FakeAsyncClient:
         return False
 
     async def post(self, url, content, headers):
+        type(self).calls += 1
         assert url == "https://n8n.example.test/webhook/approved-workflow"
         assert headers["X-ClourithAI-Signature"]
         assert headers["X-ClourithAI-Run-ID"]
@@ -126,7 +130,11 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         current["id"] = "user-a"
         confirmed = client.post(f"/api/v1/automations/runs/{run_id}/confirm")
         assert confirmed.status_code == 200
-        assert confirmed.json()["status"] == "succeeded"
+        assert confirmed.json()["status"] == "queued"
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+        completed_runs = client.get("/api/v1/automations/runs").json()["runs"]
+        assert next(item for item in completed_runs if item["id"] == run_id)["status"] == "succeeded"
+        assert FakeAsyncClient.calls == 1
 
         # Idempotency returns the existing run instead of dispatching it twice.
         duplicate = client.post(
@@ -152,7 +160,9 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         current["id"] = "user-a"
         task_confirmed = client.post(f"/api/v1/automations/runs/{task_requested.json()['id']}/confirm")
         assert task_confirmed.status_code == 200
-        assert task_confirmed.json()["status"] == "succeeded"
+        assert task_confirmed.json()["status"] == "queued"
+        assert asyncio.run(automation_worker.process_one_run(sessions)) is True
+        assert FakeAsyncClient.calls == 2
         task_history = client.get("/api/v1/tasks/00000000-0000-0000-0000-0000000000a1/runs")
         assert task_history.status_code == 200
         assert task_history.json()["runs"][0]["id"] == task_run_id
