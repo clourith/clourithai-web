@@ -100,6 +100,54 @@ async def search_agent_catalog(
     }
 
 
+DEPENDENCY_MANIFESTS = {
+    "requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock",
+    "pipfile", "pipfile.lock", "package.json", "package-lock.json", "pnpm-lock.yaml",
+    "yarn.lock", "go.mod", "go.sum", "cargo.toml", "cargo.lock", "gemfile",
+    "gemfile.lock", "composer.json", "composer.lock", "pom.xml", "build.gradle",
+    "build.gradle.kts",
+}
+
+
+def classify_agent_tree(tree: list[dict[str, Any]], truncated: bool = False) -> dict[str, Any]:
+    manifests = []
+    scripts = []
+    workflows = []
+    for item in tree:
+        if not isinstance(item, dict) or item.get("type") != "blob":
+            continue
+        path = str(item.get("path") or "")
+        lower = path.lower()
+        basename = lower.rsplit("/", 1)[-1]
+        if basename in DEPENDENCY_MANIFESTS or basename.startswith("dockerfile"):
+            manifests.append(path)
+        if lower.startswith(".github/workflows/"):
+            workflows.append(path)
+        if basename in {"install.sh", "setup.py", "bootstrap.sh", "entrypoint.sh"} or (
+            lower.endswith(".sh") and item.get("mode") == "100755"
+        ):
+            scripts.append(path)
+    warnings = []
+    if truncated:
+        warnings.append("tree_truncated_inventory_incomplete")
+    if scripts:
+        warnings.append("executable_install_or_shell_scripts_require_manual_review")
+    if not manifests:
+        warnings.append("no_known_dependency_manifest_found")
+    return {
+        "manifest_paths": sorted(manifests)[:200],
+        "workflow_paths": sorted(workflows)[:100],
+        "executable_script_paths": sorted(scripts)[:100],
+        "manifest_count": len(manifests),
+        "workflow_count": len(workflows),
+        "executable_script_count": len(scripts),
+        "warnings": warnings,
+        "sbom_generated": False,
+        "vulnerability_scan_performed": False,
+        "code_executed": False,
+    }
+
+
 def assess_agent_metadata(repository: dict[str, Any], license_payload: dict[str, Any] | None,
                          release_payload: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
@@ -312,4 +360,46 @@ async def save_agent_review(
         "decision": row.decision, "license_id": row.license_id,
         "review_notes": row.review_notes, "installation_enabled": False,
         "message": "Review decision stored. This does not authorize code execution or installation.",
+    }
+
+
+@router.get("/catalog/supply-chain")
+async def inspect_agent_supply_chain(
+    repo: str = Query(min_length=3, max_length=200),
+    commit_sha: str = Query(pattern=r"^[0-9a-fA-F]{40}$"),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    sha = commit_sha.lower()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ClourithAI-AgentHub/0.1",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=False) as client:
+            response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{sha}",
+                                        params={"recursive": "1"})
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail="Pinned commit tree was not found")
+        if response.status_code != 200:
+            raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
+        payload = response.json()
+        tree = payload.get("tree", [])
+        if not isinstance(tree, list):
+            raise HTTPException(status_code=502, detail="GitHub returned an invalid tree")
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not inspect agent supply-chain metadata")
+    report = classify_agent_tree(tree, bool(payload.get("truncated")))
+    return {
+        "repository": repo,
+        "commit_sha": sha,
+        **report,
+        "disclaimer": "Inventario de rutas de manifiestos y scripts, no un SBOM, escaneo CVE ni auditoría. No se descargó ni ejecutó código.",
     }
