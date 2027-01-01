@@ -1324,9 +1324,10 @@ document.getElementById('markAllNotificationsRead')?.addEventListener('click', a
 async function loadAdminWorkspace() {
     if (currentUser?.role !== 'admin') return;
     try {
-        const [usersData, templatesData] = await Promise.all([
+        const [usersData, templatesData, auditData] = await Promise.all([
             apiRequest('/api/v1/admin/users'),
-            apiRequest('/api/v1/admin/automation-templates')
+            apiRequest('/api/v1/admin/automation-templates'),
+            apiRequest('/api/v1/admin/audit-events')
         ]);
         const usersList = document.getElementById('adminUsers');
         const userSelect = document.getElementById('grantUserSelect');
@@ -1391,6 +1392,22 @@ async function loadAdminWorkspace() {
         adminTemplates.replaceChildren();
         if (!templatesData.templates.length) addEmptyState(adminTemplates, 'Todavía no hay workflows registrados.');
         if (modelUserSelect.value) loadModelGrants(modelUserSelect.value);
+
+        const auditList = document.getElementById('adminAuditEvents');
+        auditList.replaceChildren();
+        if (!auditData.events.length) addEmptyState(auditList, 'Todavía no hay eventos administrativos.');
+        auditData.events.forEach(event => {
+            const row = document.createElement('article');
+            row.className = 'template-admin-row';
+            const info = document.createElement('div');
+            const title = document.createElement('b');
+            title.textContent = event.action;
+            const meta = document.createElement('small');
+            meta.textContent = [event.resource_type, event.resource_id, event.created_at ? new Date(event.created_at).toLocaleString() : ''].filter(Boolean).join(' · ');
+            info.append(title, meta);
+            row.appendChild(info);
+            auditList.appendChild(row);
+        });
 
         templatesData.templates.forEach(template => {
             const row = document.createElement('article');
