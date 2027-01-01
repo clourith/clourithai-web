@@ -1,0 +1,55 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "URL HTTPS de la interfaz ClourithAI"
+        required: true
+        default: "https://clourithai.es"
+  push:
+    branches: [v4-architecture]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.ts"
+      - "mobile/**"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout v4
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Prepare Android project
+        run: npx cap add android
+      - name: Sync Capacitor
+        run: npx cap sync android
+        env:
+          CLOURITHAI_APP_URL: ${{ github.event.inputs.app_url || vars.CLOURITHAI_APP_URL || 'https://clourithai.es' }}
+      - name: Build debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: clourithai-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
