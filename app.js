@@ -1755,30 +1755,48 @@ document.getElementById('pullModelForm').addEventListener('submit', async event 
         reserve_ram_gib: 4.0,
         confirm_limited: false
     };
-    const start = confirmLimited => apiRequest('/api/v1/model-hub/pull', {
+    const startPull = (confirmLimited, confirmSizeEstimate) => apiRequest('/api/v1/model-hub/pull', {
         method: 'POST',
-        body: JSON.stringify({ ...payload, confirm_limited: confirmLimited })
+        body: JSON.stringify({ ...payload, confirm_limited: confirmLimited, confirm_size_estimate: confirmSizeEstimate })
     });
     try {
-        let result;
-        try {
-            result = await start(false);
-        } catch (error) {
-            if (error.status === 409 && error.detail?.requires_confirmation) {
-                const assessment = error.detail.assessment || {};
-                const question = `${error.message}\nRAM estimada: ${formatBytes(assessment.estimated_runtime_ram_bytes)}\nEspacio estimado: ${formatBytes(assessment.estimated_disk_bytes)}\n\n¿Confirmas la descarga con estos límites?`;
-                if (!window.confirm(question)) {
-                    feedback.textContent = 'Descarga no iniciada. Puedes elegir un modelo más pequeño.';
-                    return;
+        let result = null;
+        let confirmLimited = false;
+        let confirmSizeEstimate = false;
+        for (let attempt = 0; attempt < 3 && !result; attempt += 1) {
+            try {
+                result = await startPull(confirmLimited, confirmSizeEstimate);
+            } catch (error) {
+                if (error.status === 409 && error.detail?.requires_size_confirmation && !confirmSizeEstimate) {
+                    const question = error.message + '\nEstimación introducida: ' + formatBytes(payload.estimated_size_bytes) +
+                        '\nNo se pudo verificar el tamaño en el registro oficial. ¿Confirmas que la estimación es correcta?';
+                    if (!window.confirm(question)) {
+                        feedback.textContent = 'Descarga no iniciada. Comprueba el tamaño y vuelve a intentarlo.';
+                        return;
+                    }
+                    confirmSizeEstimate = true;
+                    continue;
                 }
-                result = await start(true);
-            } else {
+                if (error.status === 409 && error.detail?.requires_confirmation && !confirmLimited) {
+                    const assessment = error.detail.assessment || {};
+                    const question = error.message + '\nRAM estimada: ' + formatBytes(assessment.estimated_runtime_ram_bytes) +
+                        '\nEspacio estimado: ' + formatBytes(assessment.estimated_disk_bytes) +
+                        '\n\n¿Confirmas la descarga con estos límites?';
+                    if (!window.confirm(question)) {
+                        feedback.textContent = 'Descarga no iniciada. Puedes elegir un modelo más pequeño.';
+                        return;
+                    }
+                    confirmLimited = true;
+                    continue;
+                }
                 throw error;
             }
         }
+        if (!result) throw new Error('No se pudo confirmar la descarga.');
         feedback.textContent = result.duplicate
             ? 'La descarga ya estaba en curso.'
-            : `Descarga en cola. Evaluación: ${result.assessment?.status || 'correcta'}.`;
+            : 'Descarga en cola. Evaluación: ' + (result.assessment?.status || 'correcta') +
+              ' · Tamaño: ' + (result.size_source || 'estimación') + '.';
         loadModelHub();
     } catch (error) {
         feedback.textContent = error.message;
