@@ -51,8 +51,14 @@ QWEN4_MIN_OLLAMA_VERSION = (0, 40, 21)
 VERSION_PATTERN = re.compile(r"^(?:v)?(\d+)\.(\d+)\.(\d+)")
 
 
-async def read_bounded_ollama_json(response: httpx.Response, max_bytes: int = 2_000_000) -> dict[str, Any]:
-    """Read bounded Ollama metadata JSON and reject unexpectedly complex payloads."""
+async def read_bounded_ollama_json(
+    response: httpx.Response,
+    max_bytes: int = 2_000_000,
+    max_nodes: int = 50_000,
+) -> dict[str, Any]:
+    """Read bounded Ollama JSON and reject unexpectedly complex payloads."""
+    if max_bytes <= 0 or max_nodes <= 0:
+        raise ValueError("Ollama response limits must be positive")
     content_length = response.headers.get("content-length")
     if content_length is not None:
         try:
@@ -72,7 +78,7 @@ async def read_bounded_ollama_json(response: httpx.Response, max_bytes: int = 2_
         payload = json.loads(b"".join(chunks))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ValueError("Invalid Ollama metadata JSON") from exc
-    if not isinstance(payload, dict) or not registry_manifest_within_limits(payload):
+    if not isinstance(payload, dict) or not registry_manifest_within_limits(payload, max_nodes=max_nodes):
         raise ValueError("Invalid or overly complex Ollama metadata")
     return payload
 
