@@ -15,6 +15,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -290,12 +291,16 @@ async def create_user(payload: UserCreate, admin: User = Depends(require_admin),
     user = User(username=payload.username, username_normalized=normalized,
                 password_hash=password_hasher.hash(payload.password), role="user", is_active=True)
     db.add(user)
-    await db.flush()
-    db.add(AuditEvent(
-        actor_user_id=admin.id, target_user_id=user.id, action="user.created",
-        resource_type="user", resource_id=user.id, details_json=json.dumps({"role": "user"}),
-    ))
-    await db.commit()
+    try:
+        await db.flush()
+        db.add(AuditEvent(
+            actor_user_id=admin.id, target_user_id=user.id, action="user.created",
+            resource_type="user", resource_id=user.id, details_json=json.dumps({"role": "user"}),
+        ))
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Username already exists")
     await db.refresh(user)
     return {"id": user.id, "username": user.username, "role": user.role, "is_active": user.is_active}
 
@@ -436,7 +441,11 @@ async def add_my_credential(payload: ApiCredentialCreate, request: Request,
         row.key_version = "v1"
         row.masked_suffix = payload.api_key[-4:]
         row.is_active = True
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="An active credential already uses this label")
     await db.refresh(row)
     return {"id": row.id, "provider": row.provider, "label": row.label,
             "masked_suffix": row.masked_suffix, "is_active": row.is_active}
