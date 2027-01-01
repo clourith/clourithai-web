@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.db import ModelAccessGrant, ModelExecutionLease, User
@@ -21,27 +21,36 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> str | Non
     if user.role == "admin":
         return None
 
-    grant = (await db.execute(
+    grants = list((await db.execute(
         select(ModelAccessGrant)
         .where(
             ModelAccessGrant.user_id == user.id,
-            ModelAccessGrant.resource_type == "model",
-            ModelAccessGrant.resource_id == model,
+            or_(
+                and_(
+                    ModelAccessGrant.resource_type == "model",
+                    ModelAccessGrant.resource_id == model,
+                ),
+                and_(
+                    ModelAccessGrant.resource_type == "local_models",
+                    ModelAccessGrant.resource_id == "*",
+                ),
+            ),
         )
+        .order_by(ModelAccessGrant.resource_type, ModelAccessGrant.resource_id)
         .with_for_update()
-    )).scalar_one_or_none()
-    if grant is None:
-        grant = (await db.execute(
-            select(ModelAccessGrant)
-            .where(
-                ModelAccessGrant.user_id == user.id,
-                ModelAccessGrant.resource_type == "local_models",
-                ModelAccessGrant.resource_id == "*",
-            )
-            .with_for_update()
-        )).scalar_one_or_none()
+    )).scalars().all())
+    exact = next((row for row in grants if row.resource_type == "model"), None)
+    wildcard = next((row for row in grants if row.resource_type == "local_models"), None)
 
-    if grant is None or not grant.allowed or grant.max_concurrent is None:
+    # An explicit deny remains authoritative. An exact allow without its own
+    # concurrency value inherits the account-wide local-model cap.
+    if exact is not None and not exact.allowed:
+        return None
+    if exact is not None and exact.allowed and exact.max_concurrent is not None:
+        grant = exact
+    elif wildcard is not None and wildcard.allowed and wildcard.max_concurrent is not None:
+        grant = wildcard
+    else:
         return None
 
     now = datetime.now(timezone.utc)
