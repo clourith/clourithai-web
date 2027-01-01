@@ -31,3 +31,41 @@ def test_user_api_credentials_store_ciphertext_metadata_not_plaintext_key_field(
     }.issubset(columns)
     assert "api_key" not in columns
     assert "secret" not in columns
+
+
+def test_admin_action_proposals_are_persisted_but_execution_is_disabled():
+    from app.db import AdminActionProposal
+
+    table = AdminActionProposal.__table__
+    columns = set(table.columns.keys())
+    assert {
+        "created_by_user_id", "reviewed_by_user_id", "action_name",
+        "resource_type", "resource_id", "parameters_json", "summary",
+        "risk_level", "status", "idempotency_key", "execution_enabled",
+        "expires_at", "reviewed_at", "review_note", "executed_at",
+    }.issubset(columns)
+    assert table.c.execution_enabled.default.arg is False
+    assert table.c.execution_enabled.server_default.arg.text.lower() == "false"
+    assert any(
+        constraint.name == "uq_admin_action_proposal_idempotency"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_admin_action_proposal_execution_disabled"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_admin_action_proposal_status"
+        for constraint in table.constraints
+    )
+
+
+def test_admin_action_proposals_restrict_creator_deletion():
+    from app.db import AdminActionProposal
+
+    foreign_keys = {
+        fk.parent.name: fk.ondelete
+        for fk in AdminActionProposal.__table__.foreign_keys
+    }
+    assert foreign_keys["created_by_user_id"] == "RESTRICT"
+    assert foreign_keys["reviewed_by_user_id"] == "SET NULL"
