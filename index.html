@@ -180,6 +180,10 @@
             <label class="task-due-label">Fecha límite<input name="due_at" type="date"></label>
             <button class="primary-action" type="submit">Añadir tarea</button>
           </form>
+          <div class="panel-card project-activity-panel">
+            <div class="panel-title"><h3>Actividad reciente</h3><button class="secondary-action" id="refreshProjectEvents" type="button">Actualizar</button></div>
+            <div id="projectEvents" class="project-events"><div class="empty-state">Cargando actividad…</div></div>
+          </div>
           <div class="task-board" id="taskBoard">
             <section class="task-column" data-task-status="todo"><h4>Por hacer</h4><div id="taskBacklog" class="task-column-list"></div></section>
             <section class="task-column" data-task-status="in_progress"><h4>En curso</h4><div id="taskInProgress" class="task-column-list"></div></section>
