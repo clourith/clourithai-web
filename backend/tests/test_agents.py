@@ -306,12 +306,12 @@ def test_agent_lockfile_parser_is_bounded_and_handles_malformed_roots():
     import json
     from app.agents import parse_locked_dependencies, MAX_LOCKED_DEPENDENCIES
 
-    requirements = "\\n".join(f"package{i}==1.0.{i}" for i in range(20))
+    requirements = "\n".join(f"package{i}==1.0.{i}" for i in range(20))
     bounded = parse_locked_dependencies("requirements.txt", requirements, max_dependencies=3)
     assert len(bounded) == 3
     assert len(parse_locked_dependencies(
         "requirements.txt",
-        "\\n".join(f"package{i}==1.0.{i}" for i in range(MAX_LOCKED_DEPENDENCIES + 10)),
+        "\n".join(f"package{i}==1.0.{i}" for i in range(MAX_LOCKED_DEPENDENCIES + 10)),
     )) == MAX_LOCKED_DEPENDENCIES
     assert parse_locked_dependencies("package-lock.json", json.dumps(["not", "an", "object"])) == []
     assert parse_locked_dependencies("package-lock.json", json.dumps({
