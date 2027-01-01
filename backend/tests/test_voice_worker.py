@@ -58,3 +58,35 @@ def test_voice_worker_transcribes_locally_and_deletes_temporary_audio(monkeypatc
     assert response.json()["audio_retained"] is False
     assert observed["exists_during_transcription"] is True
     assert not Path(observed["path"]).exists()
+
+
+def test_voice_worker_never_downloads_a_missing_model(monkeypatch, tmp_path):
+    import pytest
+    missing = tmp_path / "not-installed"
+    monkeypatch.setattr(voice_worker, "MODEL_PATH", missing)
+    monkeypatch.setattr(voice_worker, "_model", None)
+
+    health = TestClient(voice_worker.app).get("/healthz")
+    assert health.json()["model_installed"] is False
+    with pytest.raises(RuntimeError, match="administrator must provision"):
+        voice_worker._get_model()
+
+
+def test_voice_worker_loads_only_an_admin_provisioned_local_path(monkeypatch, tmp_path):
+    import sys
+    model_path = tmp_path / "tiny"
+    model_path.mkdir()
+    calls = []
+
+    class FakeWhisperModel:
+        def __init__(self, model_path_arg, **kwargs):
+            calls.append((model_path_arg, kwargs))
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel))
+    monkeypatch.setattr(voice_worker, "MODEL_PATH", model_path)
+    monkeypatch.setattr(voice_worker, "_model", None)
+
+    loaded = voice_worker._get_model()
+    assert isinstance(loaded, FakeWhisperModel)
+    assert calls[0][0] == str(model_path)
+    assert len(calls) == 1
