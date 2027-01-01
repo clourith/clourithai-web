@@ -2300,7 +2300,9 @@ async function loadAutomations() {
             state.title = 'Estado interno: ' + run.status;
             row.append(info, state);
             const detailText = run.status === 'running'
-                ? (run.response_summary || 'n8n está procesando el workflow; la finalización se confirmará mediante callback firmado.')
+                ? (run.progress_stage
+                    ? ('Etapa: ' + run.progress_stage + (run.progress_percent !== null && run.progress_percent !== undefined ? ' · ' + run.progress_percent + '%' : ''))
+                    : (run.response_summary || 'n8n está procesando el workflow; la finalización se confirmará mediante callback firmado.'))
                 : run.status === 'queued'
                     ? 'La ejecución espera a que el worker la recoja.'
                     : run.status === 'dispatching'
