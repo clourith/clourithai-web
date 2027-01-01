@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     voice_max_audio_bytes: int = 20971520
     searxng_base_url: str = ""
     web_research_timeout_seconds: float = 15.0
+    coolify_base_url: str = "http://coolify:8080/api/v1"
+    coolify_api_token: str = ""
 
 
 settings = Settings()
