@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import app.automation as automation
 import app.automation_worker as automation_worker
 import app.main as core
-from app.db import AutomationAccessGrant, AutomationTemplate, Base, Project, Task, TaskRun, User
+from app.db import AutomationAccessGrant, AutomationRun, AutomationSchedule, AutomationTemplate, Base, Project, Task, TaskRun, User
 
 
 class FakeResponse:
@@ -331,3 +332,55 @@ def test_schedule_validation_requires_timezone_and_bounds():
         automation._validate_schedule(datetime.now(timezone.utc) + timedelta(days=91))
     scheduled = automation._validate_schedule(datetime.now(timezone.utc) + timedelta(minutes=5))
     assert scheduled is not None and scheduled.tzinfo is not None
+
+
+def test_recurring_schedule_worker_creates_one_run_and_skips_missed_intervals(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'recurring.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    due = datetime.now(timezone.utc) - timedelta(days=2)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="admin-recurring", username="admin-recurring",
+                username_normalized="admin-recurring", password_hash="unused",
+                role="admin", is_active=True,
+            ))
+            await db.flush()
+            db.add(AutomationTemplate(
+                id="template-recurring", workflow_key="daily-summary",
+                name="Resumen", description="Recurring test",
+                webhook_path="webhook/daily-summary", enabled=True,
+                requires_confirmation=False, created_by_user_id="admin-recurring",
+            ))
+            db.add(AutomationSchedule(
+                id="schedule-1", owner_user_id="admin-recurring",
+                template_id="template-recurring", interval_seconds=3600,
+                input_json='{"scope":"private"}', active=True, next_run_at=due,
+            ))
+            await db.commit()
+
+    asyncio.run(setup())
+    try:
+        assert asyncio.run(automation_worker.process_due_schedule(sessions)) is True
+        assert asyncio.run(automation_worker.process_due_schedule(sessions)) is False
+
+        async def verify():
+            async with sessions() as db:
+                schedule = await db.get(AutomationSchedule, "schedule-1")
+                runs = list((await db.execute(select(AutomationRun))).scalars().all())
+                assert schedule.active is True
+                assert schedule.last_run_at is not None
+                assert len(runs) == 1
+                assert runs[0].status == "queued"
+                assert runs[0].idempotency_key.startswith("schedule:schedule-1:")
+                next_run = schedule.next_run_at
+                if next_run.tzinfo is None:
+                    next_run = next_run.replace(tzinfo=timezone.utc)
+                assert next_run > datetime.now(timezone.utc)
+                assert runs[0].input_json == '{"scope":"private"}'
+        asyncio.run(verify())
+    finally:
+        asyncio.run(engine.dispose())
