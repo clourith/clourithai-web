@@ -64,6 +64,31 @@ def safe_result_url(value: Any) -> str | None:
         return None
 
 
+def search_json_within_limits(value: Any, max_depth: int = 100, max_nodes: int = 100_000) -> bool:
+    """Iteratively cap the shape of untrusted search JSON."""
+    stack: list[tuple[Any, int]] = [(iter([value]), 0)]
+    visited = 0
+    while stack:
+        iterator, depth = stack[-1]
+        try:
+            current = next(iterator)
+        except StopIteration:
+            stack.pop()
+            continue
+        visited += 1
+        if visited > max_nodes:
+            return False
+        if isinstance(current, dict):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current.values()), depth + 1))
+        elif isinstance(current, list):
+            if current and depth >= max_depth:
+                return False
+            stack.append((iter(current), depth + 1))
+    return True
+
+
 async def read_bounded_search_json(response: httpx.Response, max_bytes: int = 2_000_000) -> dict[str, Any]:
     """Stream untrusted SearXNG JSON with a decompressed body ceiling."""
     content_length = response.headers.get("content-length")
@@ -87,8 +112,8 @@ async def read_bounded_search_json(response: httpx.Response, max_bytes: int = 2_
         raise
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió JSON inválido")
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió un formato inválido")
+    if not isinstance(payload, dict) or not search_json_within_limits(payload):
+        raise HTTPException(status_code=502, detail="El motor de búsqueda devolvió un formato inválido o excesivamente complejo")
     return payload
 
 
