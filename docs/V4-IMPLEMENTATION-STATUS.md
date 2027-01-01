@@ -543,3 +543,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Se persiste únicamente la última etapa, porcentaje opcional (0–99) y secuencia; el 100 % queda reservado al callback terminal de éxito, evitando un historial ilimitado. La interfaz solo muestra porcentaje cuando n8n lo envía; no lo calcula a partir del tiempo transcurrido.
 - La finalización sigue dependiendo del callback firmado terminal; el éxito fija el porcentaje mostrado en 100 %. Las automatizaciones que no emitan eventos conservan el indicador honesto de estado/duración.
 - CI ha validado la migración, la ruta, las pruebas de firma/replay/monotonicidad y los builds en la rama de desarrollo. Sigue pendiente conectar un workflow real de n8n en staging; no se ha modificado producción.
+
+
+## Agent Hub — hardening de límites y resultados parciales (2027-01-01)
+
+- La lectura del árbol GitHub en los análisis de dependencias y estático usa streaming y un límite de 8 MB descomprimidos antes de parsear JSON. La estructura JSON se limita a 100 niveles y 500.000 nodos; el árbol se limita además a 50.000 entradas y se rechazan envelopes malformados.
+- Las respuestas GitHub Contents API se leen en streaming con límites previos de 1,5 MB para lockfiles y 400 KB para fuentes; los contenidos decodificados se limitan a 1 MB y 256 KB respectivamente. Se inspeccionan como máximo ocho lockfiles y veinte fuentes; el análisis de fuentes conserva su presupuesto global de 4 MB y 500 hallazgos.
+- La consulta OSV tiene un máximo de 200 versiones exactas por lote y 2 MB de respuesta descomprimida, además de límites estructurales JSON. Registros vulnerables inválidos y listas `vulns` nulas producen estado parcial; el frontend conserva los hallazgos parciales. Un análisis estático parcial sin hallazgos ya no se etiqueta como riesgo bajo, sino como no evaluado.
+- Estas mejoras son límites de disponibilidad y tratamiento honesto de resultados; no convierten el análisis heurístico en auditoría completa ni habilitan instalación.
+- CI: el límite de árbol de 8 MB y su prueba específica ya tienen ejecuciones satisfactorias. Las comprobaciones posteriores de profundidad JSON, estructura de árbol, riesgo parcial y lectura de Contents API están pendientes de completar GitHub Actions en los commits recientes; no se consideran verificadas hasta que sus ejecuciones terminen correctamente.
