@@ -22,6 +22,8 @@
 - Configurar el volumen persistente en `/data/clourithai/files`, con escritura para UID 10001 (`appuser`). El contenedor también necesita acceso a la carpeta de datos indicada para los modelos de embedding.
 - No montar el socket Docker ni el filesystem completo del host.
 
+**Réplicas de Core API:** ejecutar inicialmente una sola réplica. El coordinador de descargas de modelos usa actualmente un bloqueo y tareas en memoria del proceso; no es seguro escalar Core API horizontalmente ni permitir que dos procesos gestionen pulls simultáneos. Además, la recuperación de jobs activos se debe ejecutar desde un único proceso. No aumentar réplicas hasta implementar y probar coordinación distribuida de pulls (bloqueo transaccional/advisory en PostgreSQL y worker de descargas dedicado), recuperación con lease y pruebas de concurrencia multiinstancia.
+
 ### Automation Worker
 
 - Construir con `backend/Dockerfile.worker`.
