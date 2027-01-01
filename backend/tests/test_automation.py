@@ -446,3 +446,41 @@ def test_user_can_create_and_pause_only_eligible_recurring_automation(monkeypatc
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_normal_user_cannot_manage_automation_templates_or_user_grants(monkeypatch):
+    from fastapi import HTTPException
+
+    async def require_admin_for_test():
+        user = SimpleNamespace(id="user-no-automation-admin", role="user")
+        if user.role != "admin":
+            raise HTTPException(status_code=403, detail="Administrator permission required")
+        return user
+
+    core.app.dependency_overrides[automation.require_admin] = require_admin_for_test
+    monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
+    user_id = "00000000-0000-0000-0000-0000000000a1"
+    template_id = "00000000-0000-0000-0000-0000000000b1"
+    try:
+        client = TestClient(core.app)
+        responses = [
+            client.get("/api/v1/admin/automation-templates"),
+            client.post(
+                "/api/v1/admin/automation-templates",
+                json={
+                    "workflow_key": "restricted-workflow",
+                    "name": "Restricted workflow",
+                    "webhook_path": "webhook/restricted-workflow",
+                    "enabled": True,
+                    "requires_confirmation": True,
+                },
+            ),
+            client.get(f"/api/v1/admin/users/{user_id}/automation-grants"),
+            client.put(
+                f"/api/v1/admin/users/{user_id}/automation-grants/{template_id}",
+                json={"allowed": True},
+            ),
+        ]
+        assert [response.status_code for response in responses] == [403] * len(responses)
+    finally:
+        core.app.dependency_overrides.clear()
