@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,14 @@ class ApiCredentialCreate(BaseModel):
     provider: str = Field(min_length=2, max_length=80, pattern=r"^[a-zA-Z0-9_.-]+$")
     label: str = Field(min_length=1, max_length=120)
     api_key: str = Field(min_length=8, max_length=4096)
+
+    @field_validator("label")
+    @classmethod
+    def non_blank_label(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Credential label cannot be blank")
+        return value
 
 
 class ModelGrantUpdate(BaseModel):
