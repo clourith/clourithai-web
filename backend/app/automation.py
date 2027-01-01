@@ -276,7 +276,7 @@ async def automation_progress(
     now_epoch = int(datetime.now(timezone.utc).timestamp())
     if abs(now_epoch - timestamp_value) > 300:
         raise HTTPException(status_code=401, detail="Expired progress signature")
-    raw = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(payload.model_dump(exclude_unset=True), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
     signed = f"{x_clourithai_timestamp}.{run_id}.{digest}".encode("utf-8")
     expected = hmac.new(settings.automation_webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
@@ -323,7 +323,7 @@ async def automation_callback(
     now_epoch = int(datetime.now(timezone.utc).timestamp())
     if abs(now_epoch - timestamp_value) > 300:
         raise HTTPException(status_code=401, detail="Expired callback signature")
-    raw = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(payload.model_dump(exclude_unset=True), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
     signed = f"{x_clourithai_timestamp}.{run_id}.{digest}".encode("utf-8")
     expected = hmac.new(settings.automation_webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
