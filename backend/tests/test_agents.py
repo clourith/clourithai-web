@@ -272,3 +272,20 @@ def test_agent_github_content_decoder_rejects_malformed_and_oversized_base64():
     assert decode_github_file_content({
         "encoding": "none", "content": "safe"
     }, 100) is None
+
+
+
+def test_agent_github_tree_inventory_rejects_malformed_and_excessive_trees():
+    import pytest
+    from fastapi import HTTPException
+    from app.agents import MAX_GITHUB_TREE_ENTRIES, validate_github_tree
+
+    with pytest.raises(HTTPException) as malformed:
+        validate_github_tree({"tree": []})
+    assert malformed.value.status_code == 422
+
+    with pytest.raises(HTTPException) as excessive:
+        validate_github_tree([{}] * (MAX_GITHUB_TREE_ENTRIES + 1))
+    assert excessive.value.status_code == 422
+
+    assert validate_github_tree([{"path": "README.md"}, None]) == [{"path": "README.md"}]
