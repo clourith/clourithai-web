@@ -375,4 +375,4 @@ Agent Hub can produce a bounded CycloneDX 1.5 SBOM and query OSV for exact packa
 
 ### Project workspaces
 
-Projects support private text/code workspace files with owner-scoped CRUD, relative path validation, SHA-256, optimistic concurrency, a 512 KiB per-file limit, and 10 MiB/500-file per-project limits. `.env` and private-key files are rejected. The Code Studio UI can create, open, edit, save and delete files. Code execution, terminal access and executable previews remain disabled.
+Projects support private text/code workspace files with owner-scoped CRUD, relative path validation, SHA-256, optimistic concurrency, a 512 KiB per-file limit, and 10 MiB/500-file per-project limits. `.env` and private-key files are rejected. The Code Studio UI can create, open, edit, save, delete, export a workspace ZIP and import a bounded ZIP after validating paths, file types, sizes and compression ratios. Imported code is never executed. Code execution, terminal access and executable previews remain disabled.
