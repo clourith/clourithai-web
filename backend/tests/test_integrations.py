@@ -487,3 +487,70 @@ def test_github_credential_ciphertext_is_bound_to_owner_and_provider(monkeypatch
         assert exc.status_code == 409
     else:
         raise AssertionError("Revoked credentials must not decrypt")
+
+
+def test_github_write_helpers_report_ambiguous_network_failures(monkeypatch):
+    from fastapi import HTTPException
+
+    class ReadResponse:
+        status_code = 200
+        def json(self):
+            return {"object": {"sha": "a" * 40}, "sha": "b" * 40}
+
+    class MissingResponse:
+        status_code = 404
+
+    class LostWriteClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def get(self, url, headers, **kwargs):
+            if "/git/ref/heads/" in url:
+                return ReadResponse()
+            return MissingResponse()
+        async def post(self, url, headers, json):
+            raise integrations.httpx.ConnectError(
+                "connection lost after write began",
+                request=integrations.httpx.Request("POST", url),
+            )
+        async def put(self, url, headers, json):
+            raise integrations.httpx.ConnectError(
+                "connection lost after write began",
+                request=integrations.httpx.Request("PUT", url),
+            )
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", LostWriteClient)
+
+    branch_call = lambda: asyncio.run(integrations.github_create_branch(
+        "ghp-secret", "acme/demo", "feature/ambiguous", "main"
+    ))
+    file_payload = integrations.GitHubFileCommitCreate(
+        repository="acme/demo", path="src/ambiguous.py", content="x",
+        message="Add file", branch="main", confirm=True,
+    )
+    file_call = lambda: asyncio.run(integrations.github_commit_file(
+        "ghp-secret", "acme/demo", file_payload
+    ))
+    pr_payload = integrations.GitHubPullRequestCreate(
+        repository="acme/demo", title="Ambiguous PR", head="feature/ambiguous",
+        base="main", confirm=True,
+    )
+    pr_call = lambda: asyncio.run(integrations.github_create_pull_request(
+        "ghp-secret", "acme/demo", pr_payload
+    ))
+
+    for call, expected_text in (
+        (branch_call, "inspect the repository before retrying"),
+        (file_call, "inspect the file and commit history before retrying"),
+        (pr_call, "inspect open pull requests before retrying"),
+    ):
+        try:
+            call()
+        except HTTPException as error:
+            assert error.status_code == 409
+            assert expected_text in error.detail
+        else:
+            raise AssertionError("Ambiguous GitHub writes must not be reported as safely retryable")
