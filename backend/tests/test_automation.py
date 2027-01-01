@@ -183,6 +183,7 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         accepted_run = next(item for item in accepted_runs if item["id"] == run_id)
         assert accepted_run["status"] == "succeeded"
         assert accepted_run["finished_at"] is not None
+        assert accepted_run["progress_percent"] == 100
 
         # A signed callback marks the actual n8n workflow completion.
         callback_payload = {"status": "succeeded", "summary": "Workflow completado", "error_code": None}
