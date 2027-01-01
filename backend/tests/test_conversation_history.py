@@ -60,12 +60,23 @@ def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
         assert items[0]["id"] == "00000000-0000-0000-0000-000000000101"
         assert items[0]["title"] == "Primer mensaje privado"
         assert items[0]["preview"] == "Respuesta privada"
+        assert listed.json()["has_more"] is False
+        assert listed.json()["next_offset"] is None
+        page_two = client.get("/api/v1/conversations?limit=1&offset=1")
+        assert page_two.status_code == 200
+        assert page_two.json()["conversations"] == []
 
-        loaded = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000101/messages")
+        loaded = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000101/messages?limit=1")
         assert loaded.status_code == 200, loaded.text
         messages = loaded.json()["messages"]
-        assert [item["role"] for item in messages] == ["user", "assistant"]
+        assert [item["role"] for item in messages] == ["assistant"]
         assert messages[-1]["model"] == "qwen2.5:3b"
+        assert loaded.json()["has_more"] is True
+        assert loaded.json()["next_offset"] == 1
+        older = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000101/messages?limit=1&offset=1")
+        assert older.status_code == 200
+        assert [item["role"] for item in older.json()["messages"]] == ["user"]
+        assert older.json()["has_more"] is False
 
         forbidden = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000102/messages")
         assert forbidden.status_code == 404
