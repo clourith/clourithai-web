@@ -132,3 +132,49 @@ def test_invalid_tool_names_are_rejected_safely():
             assert exc.value.status_code == 400
 
     asyncio.run(run())
+
+def test_execute_tool_calls_returns_ollama_protocol_messages(monkeypatch):
+    async def fake_get(resource):
+        assert resource == "applications"
+        return [{"uuid": "app-1", "name": "staging"}]
+
+    monkeypatch.setattr(coolify_agent_tools, "_coolify_get", fake_get)
+    calls = [
+        {"function": {"name": "coolify_list_applications", "arguments": {}}},
+        {"function": {"name": "not_allowed", "arguments": {}}},
+        {"function": {"arguments": {}}},
+    ]
+    result = asyncio.run(coolify_agent_tools.execute_tool_calls(
+        calls, SimpleNamespace(role="admin")
+    ))
+    assert len(result) == 3
+    assert all(item["role"] == "tool" for item in result)
+    assert [item["tool_name"] for item in result] == [
+        "coolify_list_applications", "not_allowed", "unknown"
+    ]
+    assert '"read_only": true' in result[0]["content"]
+    assert '"error"' in result[1]["content"]
+    assert '"error"' in result[2]["content"]
+
+
+def test_execute_tool_calls_rejects_oversized_batch():
+    async def run():
+        with pytest.raises(HTTPException) as exc:
+            await coolify_agent_tools.execute_tool_calls(
+                [{"function": {"name": "coolify_list_services", "arguments": {}}}] * 5,
+                SimpleNamespace(role="admin"),
+            )
+        assert exc.value.status_code == 502
+
+    asyncio.run(run())
+
+
+def test_execute_tool_calls_keeps_admin_only_boundary():
+    async def run():
+        result = await coolify_agent_tools.execute_tool_calls(
+            [{"function": {"name": "coolify_list_services", "arguments": {}}}],
+            SimpleNamespace(role="user"),
+        )
+        assert '"error": "Administrator permission required"' in result[0]["content"]
+
+    asyncio.run(run())
