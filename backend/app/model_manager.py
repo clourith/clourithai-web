@@ -425,6 +425,9 @@ async def start_pull(payload: PullRequest) -> dict[str, Any]:
             db.add(job)
             await db.commit()
         job_tasks[job_id] = asyncio.create_task(run_pull(job_id, name))
+        # Let the task enter its guarded startup path before cancellation can
+        # acquire jobs_lock; otherwise a pre-start Task.cancel() skips its handler.
+        await asyncio.sleep(0)
     return {"job_id": job_id, "status": "queued", "duplicate": False,
             "assessment": assessment, "size_source": size_source}
 
