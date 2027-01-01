@@ -134,7 +134,9 @@ def test_automation_runs_require_owner_and_confirmation(monkeypatch, tmp_path):
         assert confirmed.json()["status"] == "queued"
         assert asyncio.run(automation_worker.process_one_run(sessions)) is True
         accepted_runs = client.get("/api/v1/automations/runs").json()["runs"]
-        assert next(item for item in accepted_runs if item["id"] == run_id)["status"] == "running"
+        accepted_run = next(item for item in accepted_runs if item["id"] == run_id)
+        assert accepted_run["status"] == "running"
+        assert accepted_run["finished_at"] is None
 
         # A signed callback marks the actual n8n workflow completion.
         callback_payload = {"status": "succeeded", "summary": "Workflow completado", "error_code": None}
