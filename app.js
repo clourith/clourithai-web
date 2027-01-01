@@ -274,6 +274,70 @@ async function loadCollaborationModels() {
     }
 }
 
+function renderAgentCards(container, items) {
+    container.replaceChildren();
+    if (!items?.length) {
+        addEmptyState(container, 'No hay proyectos que mostrar.');
+        return;
+    }
+    items.forEach(item => {
+        const card = document.createElement('article');
+        card.className = 'agent-card';
+        const title = document.createElement('a');
+        title.href = item.url || '#';
+        title.target = '_blank';
+        title.rel = 'noopener noreferrer';
+        title.textContent = item.name || 'Repositorio sin nombre';
+        const description = document.createElement('p');
+        description.textContent = item.description || 'Sin descripción disponible.';
+        const metadata = document.createElement('small');
+        metadata.textContent = [
+            '★ ' + (item.stars ?? 0),
+            'Licencia: ' + (item.license || 'No declarada'),
+            item.language || 'Lenguaje no declarado',
+            item.last_push ? 'Último push: ' + new Date(item.last_push).toLocaleDateString() : 'Actividad no disponible'
+        ].join(' · ');
+        const status = document.createElement('span');
+        status.className = 'agent-review-status';
+        status.textContent = item.archived ? 'Bloqueado · archivado' : 'Pendiente de revisión de seguridad';
+        const note = document.createElement('small');
+        note.textContent = 'Instalación: desactivada';
+        card.append(title, description, metadata, status, note);
+        container.appendChild(card);
+    });
+}
+
+async function loadAgents() {
+    const shortlist = document.getElementById('agentShortlist');
+    if (!shortlist || !currentUser) return;
+    addEmptyState(shortlist, 'Consultando proyectos conocidos…');
+    try {
+        const data = await apiRequest('/api/v1/agents/catalog/shortlist');
+        renderAgentCards(shortlist, data.results || []);
+    } catch (error) {
+        addEmptyState(shortlist, 'No se pudo cargar el catálogo: ' + error.message);
+    }
+}
+
+async function searchAgentCatalog(query) {
+    const results = document.getElementById('agentSearchResults');
+    if (!results) return;
+    addEmptyState(results, 'Buscando en GitHub…');
+    try {
+        const data = await apiRequest('/api/v1/agents/catalog/search?q=' + encodeURIComponent(query));
+        renderAgentCards(results, data.results || []);
+    } catch (error) {
+        addEmptyState(results, 'No se pudo completar la búsqueda: ' + error.message);
+    }
+}
+
+document.getElementById('agentSearchForm')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const query = String(new FormData(event.currentTarget).get('query') || '').trim();
+    if (query.length >= 2) searchAgentCatalog(query);
+});
+document.getElementById('refreshAgents')?.addEventListener('click', loadAgents);
+
 async function loadIntegrationWorkspace() {
     const connectionsEl = document.getElementById('integrationConnections');
     const credentialsEl = document.getElementById('integrationCredentials');
@@ -516,13 +580,14 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones' };
+    const labels = { home: 'Inicio', projects: 'Proyectos', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'automations') loadAutomations();
     if (view === 'admin' && currentUser?.role === 'admin') loadAdminWorkspace();
     if (view === 'models' && currentUser?.role === 'admin') loadModelHub();
     if (view === 'integrations') loadIntegrationWorkspace();
+    if (view === 'agents') loadAgents();
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
