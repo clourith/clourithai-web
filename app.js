@@ -1904,6 +1904,7 @@ taskBoard?.addEventListener('drop', async event => {
             body: JSON.stringify({ status: targetStatus })
         });
         await loadTasks();
+        await loadProjectEvents();
     } catch (error) {
         window.alert('No se pudo mover la tarea: ' + error.message);
         await loadTasks();
