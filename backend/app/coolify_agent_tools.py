@@ -142,17 +142,17 @@ def explicit_proposal_request(message: str) -> bool:
     if not isinstance(message, str) or len(message) > 12000:
         return False
     normalized = " ".join(message.casefold().split())
-    if re.search(r"\\b(no|nunca|evita|cancel[a-z]*)\\b.{0,45}\\b(propuesta|proponer|preparar)\\b", normalized):
+    if re.search(r"\b(no|nunca|evita|cancel[a-z]*)\b.{0,45}\b(propuesta|proponer|preparar)\b", normalized):
         return False
     asks_for_proposal = bool(re.search(
-        r"\\b(crea|crear|prepara|preparar|genera|generar|haz|hacer)\\b.{0,60}\\b(propuesta|propuestas)\\b",
+        r"\b(crea|crear|prepara|preparar|genera|generar|haz|hacer)\b.{0,60}\b(propuesta|propuestas)\b",
         normalized,
     ) or re.search(
-        r"\\b(propuesta|propuestas)\\b.{0,50}\\b(para|de)\\b.{0,35}\\b(crear|preparar|reiniciar|reinicia|redesplegar|redespliega|detener|deten|iniciar|arrancar|eliminar|borrar)\\b",
+        r"\b(propuesta|propuestas)\b.{0,50}\b(para|de)\b.{0,35}\b(crear|preparar|reiniciar|reinicia|redesplegar|redespliega|detener|deten|iniciar|arrancar|eliminar|borrar)\b",
         normalized,
     ))
     names_action = bool(re.search(
-        r"\\b(reiniciar|reinicia|reinicio|redesplegar|redespliega|redespliegue|detener|deten|parar|iniciar|inicia|arrancar|arranca|eliminar|elimina|borrar|borra)\\b",
+        r"\b(reiniciar|reinicia|reinicio|redesplegar|redespliega|redespliegue|detener|deten|parar|iniciar|inicia|arrancar|arranca|eliminar|elimina|borrar|borra)\b",
         normalized,
     ))
     return asks_for_proposal and names_action
