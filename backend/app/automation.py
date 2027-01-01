@@ -321,11 +321,6 @@ async def request_run(workflow_key: str, payload: RunCreate, request: Request,
         scheduled_for=scheduled_for,
     )
     db.add(row)
-    db.add(AuditEvent(
-        actor_user_id=admin.id, action="automation_template.created",
-        resource_type="automation_template", resource_id=row.id,
-        details_json=json.dumps({"workflow_key": row.workflow_key, "enabled": row.enabled}),
-    ))
     try:
         await db.commit()
     except IntegrityError:
@@ -521,6 +516,11 @@ async def admin_create_template(payload: TemplateCreate, request: Request,
     if not row.name:
         raise HTTPException(status_code=422, detail="Template name cannot be blank")
     db.add(row)
+    db.add(AuditEvent(
+        actor_user_id=admin.id, action="automation_template.created",
+        resource_type="automation_template", resource_id=row.id,
+        details_json=json.dumps({"workflow_key": row.workflow_key, "enabled": row.enabled}),
+    ))
     try:
         await db.commit()
     except IntegrityError:
