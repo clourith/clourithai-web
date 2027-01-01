@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     auth_pepper: str = ""
     credentials_encryption_key: str = ""
     auth_session_hours: int = 12
+    trusted_proxy_ips: str = ""
     ollama_base_url: str = "http://ollama-api:11434"
     ollama_model: str = "qwen2.5:3b"
     allowed_origins: str = "https://app.clourithai.es"
