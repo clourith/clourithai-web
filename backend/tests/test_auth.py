@@ -182,6 +182,39 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
             assert any(event["action"] == "user.created" and event["target_user_id"] == friend_id
                        for event in audit.json()["events"])
 
+            # Expiration through the listing endpoint is persisted and audited,
+            # including when explicitly filtering for expired proposals.
+            expiring_payload = dict(proposal_payload)
+            expiring_payload["idempotency_key"] = "test-proposal-expiry-0002"
+            expiring = client.post(
+                "/api/v1/admin/action-proposals",
+                headers={"X-CSRF-Token": csrf},
+                json=expiring_payload,
+            )
+            assert expiring.status_code == 201, expiring.text
+            expiring_id = expiring.json()["proposal"]["id"]
+            import sqlite3
+            with sqlite3.connect(tmp_path / "auth-test.db") as connection:
+                connection.execute(
+                    "UPDATE admin_action_proposals SET expires_at = ? WHERE id = ?",
+                    ((datetime.now(timezone.utc) - timedelta(hours=1)).replace(tzinfo=None).isoformat(sep=" "), expiring_id),
+                )
+                connection.commit()
+            expired_list = client.get("/api/v1/admin/action-proposals?status=expired")
+            assert expired_list.status_code == 200
+            assert any(item["id"] == expiring_id for item in expired_list.json()["proposals"])
+            expiry_audit = client.get("/api/v1/admin/audit-events")
+            assert expiry_audit.status_code == 200
+            expiry_events = [
+                event for event in expiry_audit.json()["events"]
+                if event["resource_id"] == expiring_id
+            ]
+            assert len(expiry_events) == 1
+            assert expiry_events[0]["action"] == "admin.proposal.expired"
+            assert expiry_events[0]["actor_user_id"] == proposal.json()["proposal"]["created_by_user_id"]
+            assert expiry_events[0]["details"]["execution_enabled"] is False
+            assert expiry_events[0]["details"]["trigger"] == "admin_list"
+
             with TestClient(core.app, base_url="https://testserver") as friend_client:
                 friend_login = friend_client.post(
                     "/api/v1/auth/login",

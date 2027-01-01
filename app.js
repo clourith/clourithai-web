@@ -2624,7 +2624,15 @@ async function loadAdminWorkspace() {
             const title = document.createElement('b');
             title.textContent = event.action;
             const meta = document.createElement('small');
-            meta.textContent = [event.resource_type, event.resource_id, event.created_at ? new Date(event.created_at).toLocaleString() : ''].filter(Boolean).join(' · ');
+            const actor = event.actor_user_id ? 'Administrador: ' + event.actor_user_id : 'Actor no disponible';
+            const details = event.details && typeof event.details === 'object'
+                ? Object.entries(event.details)
+                    .filter(([key]) => ['status', 'action_name', 'risk_level', 'execution_enabled', 'trigger'].includes(key))
+                    .map(([key, value]) => key + ': ' + String(value))
+                    .join(' · ')
+                : '';
+            meta.textContent = [actor, event.resource_type, event.resource_id, details,
+                event.created_at ? new Date(event.created_at).toLocaleString() : ''].filter(Boolean).join(' · ');
             info.append(title, meta);
             row.appendChild(info);
             auditList.appendChild(row);

@@ -15,7 +15,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -396,17 +396,38 @@ async def create_admin_action_proposal(
 async def list_admin_action_proposals(
     status_filter: str | None = Query(default=None, alias="status", pattern=r"^(pending|approved|rejected|expired|cancelled)$"),
     limit: int = Query(default=50, ge=1, le=100),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_auth_db),
 ):
     now = datetime.now(timezone.utc)
-    if status_filter is None:
-        await db.execute(
-            update(AdminActionProposal).where(
-                AdminActionProposal.status == "pending",
-                AdminActionProposal.expires_at <= now,
-            ).values(status="expired")
-        )
+    # Expire proposals under row locks and write one audit event in the same
+    # transaction. This also runs when filtering specifically for expired rows.
+    expired_rows = (await db.execute(
+        select(AdminActionProposal).where(
+            AdminActionProposal.status == "pending",
+            AdminActionProposal.expires_at <= now,
+        ).with_for_update(skip_locked=True)
+    )).scalars().all()
+    for row in expired_rows:
+        expires_at = row.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= now and row.status == "pending":
+            row.status = "expired"
+            db.add(AuditEvent(
+                actor_user_id=admin.id,
+                action="admin.proposal.expired",
+                resource_type="admin_action_proposal",
+                resource_id=row.id,
+                details_json=json.dumps({
+                    "status": "expired",
+                    "action_name": row.action_name,
+                    "risk_level": row.risk_level,
+                    "execution_enabled": False,
+                    "trigger": "admin_list",
+                }),
+            ))
+    if expired_rows:
         await db.commit()
     query = select(AdminActionProposal)
     if status_filter:
@@ -437,6 +458,19 @@ async def review_admin_action_proposal(
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= now:
         row.status = "expired"
+        db.add(AuditEvent(
+            actor_user_id=admin.id,
+            action="admin.proposal.expired",
+            resource_type="admin_action_proposal",
+            resource_id=row.id,
+            details_json=json.dumps({
+                "status": "expired",
+                "action_name": row.action_name,
+                "risk_level": row.risk_level,
+                "execution_enabled": False,
+                "trigger": "admin_review",
+            }),
+        ))
         await db.commit()
         raise HTTPException(status_code=409, detail="Proposal has expired")
     row.status = payload.decision
@@ -447,27 +481,16 @@ async def review_admin_action_proposal(
     db.add(AuditEvent(
         actor_user_id=admin.id, action=f"admin.proposal.{payload.decision}",
         resource_type="admin_action_proposal", resource_id=row.id,
-        details_json=json.dumps({"status": payload.decision, "execution_enabled": False}),
+        details_json=json.dumps({
+            "status": payload.decision,
+            "action_name": row.action_name,
+            "risk_level": row.risk_level,
+            "execution_enabled": False,
+        }),
     ))
     await db.commit()
     await db.refresh(row)
     return {"proposal": _proposal_payload(row), "executed": False, "execution_enabled": False}
-
-@admin_router.get("/audit-events")
-async def list_audit_events(_: User = Depends(require_admin), db: AsyncSession = Depends(get_auth_db)):
-    rows = (await db.execute(
-        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(100)
-    )).scalars().all()
-    return {"events": [
-        {
-            "id": row.id, "actor_user_id": row.actor_user_id,
-            "target_user_id": row.target_user_id, "action": row.action,
-            "resource_type": row.resource_type, "resource_id": row.resource_id,
-            "details": json.loads(row.details_json or "{}"),
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-        }
-        for row in rows
-    ]}
 
 
 @admin_router.get("/users")
