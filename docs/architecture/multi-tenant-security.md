@@ -176,9 +176,9 @@ blind duplicate replays but does not claim distributed exactly-once execution.
 
 The Agent Hub security inventory is a read-only inspection feature. It never executes repository code, package lifecycle scripts, workflows or installers. The current v4-architecture implementation applies these explicit bounds:
 
-- GitHub recursive tree JSON is streamed and capped at 8,000,000 decompressed bytes before JSON parsing; the parsed tree is additionally limited to 50,000 entries. Truncated GitHub trees are rejected rather than treated as complete.
+- Both the dependency inventory and static source scanner stream GitHub recursive tree JSON and cap it at 8,000,000 decompressed bytes before parsing. Decoded JSON is limited to 100 nesting levels and 500,000 nodes, and the parsed tree is additionally limited to 50,000 entries. Truncated GitHub trees are rejected rather than treated as complete.
 - At most eight supported lockfiles are inspected per repository revision. Each lockfile is limited to 1,000,000 decoded bytes, and lockfile parsing is capped at 5,000 exact dependencies per file.
-- At most 200 exact dependency versions are sent to OSV in one batch. The OSV response is streamed and capped at 2,000,000 decompressed bytes; malformed, oversized or incomplete responses are never reported as a clean scan.
+- At most 200 exact dependency versions are sent to OSV in one batch. The OSV response is streamed and capped at 2,000,000 decompressed bytes, with the same 100-level/500,000-node JSON structure limits; malformed, oversized or incomplete responses are never reported as a clean scan.
 - OSV vulnerability records require a valid non-empty identifier. Invalid records, malformed aliases, truncated vulnerability lists and missing batch results mark the scan partial. The UI displays findings from partial results and explicitly warns that additional findings may be missing.
 - These limits are availability safeguards, not proof of package safety. The report covers only exact versions found in supported lockfiles and is not a full dependency graph, malware scan, license review or installation approval.
 
