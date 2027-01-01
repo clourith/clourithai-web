@@ -603,22 +603,29 @@ async def review_agent_repository(
     base = f"{GITHUB_API}/repos/{owner}/{name}"
     try:
         async with httpx.AsyncClient(timeout=12.0, headers=headers, follow_redirects=False) as client:
-            response = await client.get(base)
-            if response.status_code == 404:
-                raise HTTPException(status_code=404, detail="GitHub repository not found")
-            if response.status_code == 403:
-                raise HTTPException(status_code=429, detail="GitHub rate limit or permission denied")
-            if response.status_code != 200:
-                raise HTTPException(status_code=502, detail="Could not retrieve GitHub repository metadata")
-            repository = response.json()
-            license_response, release_response, commit_response = await asyncio.gather(
-                client.get(f"{base}/license"),
-                client.get(f"{base}/releases/latest"),
-                client.get(f"{base}/commits/{repository.get('default_branch') or 'HEAD'}"),
+            async with client.stream("GET", base) as response:
+                if response.status_code == 404:
+                    raise HTTPException(status_code=404, detail="GitHub repository not found")
+                if response.status_code == 403:
+                    raise HTTPException(status_code=429, detail="GitHub rate limit or permission denied")
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail="Could not retrieve GitHub repository metadata")
+                repository = await read_bounded_json_response(response, 1_000_000)
+            if not isinstance(repository, dict):
+                raise HTTPException(status_code=502, detail="GitHub returned invalid or oversized repository metadata")
+
+            async def fetch_metadata(url: str) -> Any | None:
+                async with client.stream("GET", url) as metadata_response:
+                    if metadata_response.status_code != 200:
+                        return None
+                    return await read_bounded_json_response(metadata_response, 1_000_000)
+
+            license_payload, release_payload, commit_payload = await asyncio.gather(
+                fetch_metadata(f"{base}/license"),
+                fetch_metadata(f"{base}/releases/latest"),
+                fetch_metadata(f"{base}/commits/{repository.get('default_branch') or 'HEAD'}"),
             )
-            license_payload = license_response.json() if license_response.status_code == 200 else None
-            release_payload = release_response.json() if release_response.status_code == 200 else None
-            pinned_commit_sha = commit_response.json().get("sha") if commit_response.status_code == 200 else None
+            pinned_commit_sha = commit_payload.get("sha") if isinstance(commit_payload, dict) else None
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError):
@@ -643,15 +650,16 @@ async def curated_agent_shortlist() -> dict[str, Any]:
     ]
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "ClourithAI-AgentHub/0.1"}
     results = []
-    async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=10.0, headers=headers, follow_redirects=False) as client:
         for name in candidates:
             try:
-                response = await client.get(f"{GITHUB_API}/repos/{name}")
-                if response.status_code == 200:
-                    results.append(normalize_repo(response.json()))
+                async with client.stream("GET", f"{GITHUB_API}/repos/{name}") as response:
+                    payload = await read_bounded_json_response(response, 1_000_000) if response.status_code == 200 else None
+                if isinstance(payload, dict):
+                    results.append(normalize_repo(payload))
                 else:
                     results.append({"name": name, "review_status": "metadata_unavailable", "installation_enabled": False})
-            except httpx.HTTPError:
+            except (httpx.HTTPError, ValueError):
                 results.append({"name": name, "review_status": "metadata_unavailable", "installation_enabled": False})
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
