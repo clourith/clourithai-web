@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, require_admin, validate_csrf
 from app.config import settings
-from app.db import AuditEvent, AutomationAccessGrant, AutomationRun, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User, UserNotification
+from app.db import AuditEvent, AutomationAccessGrant, AutomationRun, AutomationSchedule, AutomationTemplate, Project, SessionLocal, Task, TaskRun, User, UserNotification
 
 router = APIRouter(tags=["automation-center"])
 WORKFLOW_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,79}$")
@@ -52,6 +52,18 @@ class TemplateUpdate(BaseModel):
 class RunCreate(BaseModel):
     input: dict = Field(default_factory=dict)
     scheduled_for: datetime | None = None
+    model_config = ConfigDict(extra="forbid")
+
+
+class ScheduleCreate(BaseModel):
+    interval_seconds: int = Field(ge=900, le=2_592_000)
+    input: dict = Field(default_factory=dict)
+    confirm: bool
+    model_config = ConfigDict(extra="forbid")
+
+
+class ScheduleUpdate(BaseModel):
+    active: bool
     model_config = ConfigDict(extra="forbid")
 
 
@@ -603,3 +615,123 @@ async def admin_set_user_automation_grant(user_id: UUID, template_id: UUID,
     ))
     await db.commit()
     return {"user_id": target.id, "template_id": template.id, "allowed": grant.allowed}
+
+
+def schedule_out(row: AutomationSchedule) -> dict:
+    return {
+        "id": row.id, "template_id": row.template_id,
+        "interval_seconds": row.interval_seconds, "input": json.loads(row.input_json or "{}"),
+        "active": row.active, "next_run_at": row.next_run_at.isoformat(),
+        "last_run_at": row.last_run_at.isoformat() if row.last_run_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/api/v1/automations/schedules")
+async def list_my_schedules(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(
+        select(AutomationSchedule).where(AutomationSchedule.owner_user_id == user.id)
+        .order_by(AutomationSchedule.created_at.desc()).limit(100)
+    )).scalars().all()
+    return {"schedules": [schedule_out(row) for row in rows]}
+
+
+@router.post("/api/v1/automations/{workflow_key}/schedules", status_code=201)
+async def create_recurring_schedule(
+    workflow_key: str,
+    payload: ScheduleCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    if not payload.confirm:
+        raise HTTPException(status_code=409, detail="Explicit confirmation is required to create a recurring automation")
+    if not WORKFLOW_KEY_RE.fullmatch(workflow_key):
+        raise HTTPException(status_code=404, detail="Automation template not found")
+    encoded = json.dumps(payload.input, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="Automation input exceeds 32 KB")
+    template = (await db.execute(select(AutomationTemplate).where(
+        AutomationTemplate.workflow_key == workflow_key,
+        AutomationTemplate.enabled.is_(True),
+    ))).scalar_one_or_none()
+    if template is None:
+        raise HTTPException(status_code=404, detail="Automation template not found or disabled")
+    if template.requires_confirmation:
+        raise HTTPException(
+            status_code=409,
+            detail="This workflow requires per-run confirmation and cannot be scheduled unattended",
+        )
+    if user.role != "admin":
+        grant = (await db.execute(select(AutomationAccessGrant).where(
+            AutomationAccessGrant.user_id == user.id,
+            AutomationAccessGrant.template_id == template.id,
+            AutomationAccessGrant.allowed.is_(True),
+        ))).scalar_one_or_none()
+        if grant is None:
+            raise HTTPException(status_code=403, detail="This automation has not been enabled for your account")
+    _validate_bridge_config()
+    now = datetime.now(timezone.utc)
+    row = AutomationSchedule(
+        owner_user_id=user.id,
+        template_id=template.id,
+        interval_seconds=payload.interval_seconds,
+        input_json=encoded,
+        active=True,
+        next_run_at=now + timedelta(seconds=payload.interval_seconds),
+    )
+    db.add(row)
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="automation.schedule.created",
+        resource_type="automation_schedule",
+        details_json=json.dumps({"workflow_key": workflow_key, "interval_seconds": payload.interval_seconds}),
+    ))
+    await db.commit()
+    await db.refresh(row)
+    return schedule_out(row)
+
+
+@router.patch("/api/v1/automations/schedules/{schedule_id}")
+async def update_recurring_schedule(
+    schedule_id: UUID,
+    payload: ScheduleUpdate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    row = (await db.execute(select(AutomationSchedule).where(
+        AutomationSchedule.id == str(schedule_id),
+        AutomationSchedule.owner_user_id == user.id,
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Automation schedule not found")
+    if payload.active:
+        template = await db.get(AutomationTemplate, row.template_id)
+        if template is None or not template.enabled or template.requires_confirmation:
+            raise HTTPException(status_code=409, detail="Workflow is not eligible for unattended recurring execution")
+        if user.role != "admin":
+            grant = (await db.execute(select(AutomationAccessGrant).where(
+                AutomationAccessGrant.user_id == user.id,
+                AutomationAccessGrant.template_id == template.id,
+                AutomationAccessGrant.allowed.is_(True),
+            ))).scalar_one_or_none()
+            if grant is None:
+                raise HTTPException(status_code=403, detail="Automation permission is not enabled")
+        row.next_run_at = datetime.now(timezone.utc) + timedelta(seconds=row.interval_seconds)
+    row.active = payload.active
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="automation.schedule.enabled" if payload.active else "automation.schedule.paused",
+        resource_type="automation_schedule",
+        resource_id=row.id,
+        details_json="{}",
+    ))
+    await db.commit()
+    await db.refresh(row)
+    return schedule_out(row)
