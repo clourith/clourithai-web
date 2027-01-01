@@ -368,3 +368,6 @@ A starter Compose stack is in `ops/searxng/`. Create the external Docker network
 ### Recurring automations
 
 Users can create interval schedules from enabled workflows that do not require per-run confirmation. Intervals are limited to 15 minutes–30 days and creation requires explicit confirmation, active provider/automation grants, and a configured n8n bridge. The worker materializes one queued run per due interval, coalesces missed intervals after downtime, and pauses schedules when ownership or permissions are no longer valid. Recurring execution remains subject to the normal signed n8n completion callback.
+
+
+Agent Hub can produce a bounded CycloneDX 1.5 SBOM and query OSV for exact package versions found in supported lockfiles (`requirements.txt`, `package-lock.json`, `Cargo.lock`, `poetry.lock`) at a verified pinned commit. It does not execute repository code. Coverage is partial and is not a security certification; agent installation remains disabled pending a dedicated sandbox and broader supply-chain review.
