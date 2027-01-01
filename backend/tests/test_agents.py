@@ -271,6 +271,14 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
     try:
         client = TestClient(core.app)
         listed = client.get("/api/v1/agents/reviews")
+        security_scan = client.get(
+            "/api/v1/agents/catalog/security-scan",
+            params={"repo": "example/agent", "commit_sha": "a" * 40},
+        )
+        static_scan = client.get(
+            "/api/v1/agents/catalog/static-scan",
+            params={"repo": "example/agent", "commit_sha": "a" * 40},
+        )
         created = client.post(
             "/api/v1/agents/reviews",
             json={
@@ -282,6 +290,8 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
             },
         )
         assert listed.status_code == 403
+        assert security_scan.status_code == 403
+        assert static_scan.status_code == 403
         assert created.status_code == 403
     finally:
         core.app.dependency_overrides.clear()
