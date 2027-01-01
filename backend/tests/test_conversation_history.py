@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         async with sessions() as db:
+            created = datetime.now(timezone.utc)
             db.add_all([
                 User(id="history-a", username="alice", username_normalized="alice",
                      password_hash="unused", role="user", is_active=True),
@@ -29,11 +31,12 @@ def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
             ])
             db.add_all([
                 Message(conversation_id="00000000-0000-0000-0000-000000000101",
-                       role="user", content="Primer mensaje privado"),
+                       role="user", content="Primer mensaje privado", created_at=created),
                 Message(conversation_id="00000000-0000-0000-0000-000000000101",
-                       role="assistant", content="Respuesta privada", model="qwen2.5:3b"),
+                       role="assistant", content="Respuesta privada", model="qwen2.5:3b",
+                       created_at=created + timedelta(microseconds=1)),
                 Message(conversation_id="00000000-0000-0000-0000-000000000102",
-                       role="user", content="No debe verse"),
+                       role="user", content="No debe verse", created_at=created),
             ])
             await db.commit()
 
