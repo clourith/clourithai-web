@@ -119,7 +119,7 @@ async def fetch_ollama_models() -> list[dict[str, Any]]:
         raise HTTPException(status_code=502, detail="No se pudo consultar el inventario local de Ollama")
 
 
-def model_advice(models: list[dict[str, Any]], hardware: dict[str, int]) -> list[dict[str, Any]]:
+def model_advice(models: list[dict[str, Any]], hardware: dict[str, int], gpu_vram_bytes: int = 0) -> list[dict[str, Any]]:
     advice = []
     for model in models:
         size = int(model.get("size") or 0)
@@ -135,6 +135,7 @@ def model_advice(models: list[dict[str, Any]], hardware: dict[str, int]) -> list
                 hardware["ram_available_bytes"],
                 hardware["cpu_cores"],
                 hardware["disk_free_bytes"],
+                gpu_vram_bytes=gpu_vram_bytes,
             ),
         })
     return sorted(advice, key=lambda item: {
@@ -199,15 +200,7 @@ async def simulate_hardware(payload: HardwareSimulation) -> dict[str, Any]:
         "ram_available_bytes": available,
         "disk_free_bytes": disk,
     }
-    results = model_advice(models, simulated)
-    if payload.gpu_vram_gib:
-        for item, model in zip(results, sorted(
-            [m for m in models if int(m.get("size") or 0) > 0],
-            key=lambda m: {
-                "recommended": 0, "limited": 1, "not_recommended": 2, "incompatible": 3, "unknown": 4
-            }.get(item["status"], 5)
-        )):
-            item["gpu_vram_simulated_bytes"] = int(payload.gpu_vram_gib * GIB)
+    results = model_advice(models, simulated, gpu_vram_bytes=int(payload.gpu_vram_gib * GIB))
     return {
         "simulated": True,
         "hardware": payload.model_dump(),
