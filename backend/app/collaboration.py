@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -210,7 +211,7 @@ async def run_collaboration(
 
     db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
     db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=primary))
-    conversation.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
     return {
