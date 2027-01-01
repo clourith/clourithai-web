@@ -441,6 +441,9 @@ async def add_my_credential(payload: ApiCredentialCreate, request: Request,
         row.key_version = "v1"
         row.masked_suffix = payload.api_key[-4:]
         row.is_active = True
+    # Flush first so database-generated credential IDs are available to
+    # associate the audit event with the exact credential.
+    await db.flush()
     db.add(AuditEvent(
         actor_user_id=user.id,
         target_user_id=user.id,
