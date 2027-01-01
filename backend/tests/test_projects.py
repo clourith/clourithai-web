@@ -177,8 +177,8 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         from io import BytesIO
         archive_buffer = BytesIO()
         with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("README.md", "# Proyecto\\n")
-            archive.writestr("src/utils.py", "def safe():\\n    return True\\n")
+            archive.writestr("README.md", "# Proyecto\n")
+            archive.writestr("src/utils.py", "def safe():\n    return True\n")
         imported = client.post(
             f"/api/v1/projects/{project_id}/workspace/import",
             files={"file": ("starter.zip", archive_buffer.getvalue(), "application/zip")},
@@ -202,7 +202,7 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
 
         binary_buffer = BytesIO()
         with zipfile.ZipFile(binary_buffer, "w") as archive:
-            archive.writestr("binary.dat", b"\\x00\\x01")
+            archive.writestr("binary.dat", b"\x00\x01")
         binary = client.post(
             f"/api/v1/projects/{project_id}/workspace/import",
             files={"file": ("binary.zip", binary_buffer.getvalue(), "application/zip")},
