@@ -1,8 +1,9 @@
 """Persistent per-user/model concurrency enforcement.
 
-The grant row is locked while a lease is reserved, so PostgreSQL serializes
+Grant rows are locked while leases are reserved, so PostgreSQL serializes
 reservations across API processes. Expiring leases recover capacity after a
-worker or process disappears unexpectedly.
+worker or process disappears unexpectedly. Exact-model and wildcard-local
+limits are enforced together when both are configured.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -17,7 +18,7 @@ from app.db import ModelAccessGrant, ModelExecutionLease, User
 LEASE_TTL = timedelta(minutes=15)
 
 
-async def acquire_model_execution_lease(db, user: User, model: str) -> str | None:
+async def acquire_model_execution_lease(db, user: User, model: str) -> list[str] | None:
     if user.role == "admin":
         return None
 
@@ -42,59 +43,66 @@ async def acquire_model_execution_lease(db, user: User, model: str) -> str | Non
     exact = next((row for row in grants if row.resource_type == "model"), None)
     wildcard = next((row for row in grants if row.resource_type == "local_models"), None)
 
-    # An explicit deny remains authoritative. An exact allow without its own
-    # concurrency value inherits the account-wide local-model cap.
+    # Explicit model denial remains authoritative. Otherwise enforce every
+    # configured cap: wildcard is account-wide, exact grants are model-scoped.
     if exact is not None and not exact.allowed:
         return None
-    if exact is not None and exact.allowed and exact.max_concurrent is not None:
-        grant = exact
-    elif wildcard is not None and wildcard.allowed and wildcard.max_concurrent is not None:
-        grant = wildcard
-    else:
+    limited_grants = [
+        grant for grant in (wildcard, exact)
+        if grant is not None and grant.allowed and grant.max_concurrent is not None
+    ]
+    if not limited_grants:
         return None
 
     now = datetime.now(timezone.utc)
-    await db.execute(delete(ModelExecutionLease).where(
-        ModelExecutionLease.user_id == user.id,
-        ModelExecutionLease.grant_resource_type == grant.resource_type,
-        ModelExecutionLease.grant_resource_id == grant.resource_id,
-        ModelExecutionLease.expires_at <= now,
-    ))
-    active = await db.scalar(select(func.count()).select_from(ModelExecutionLease).where(
-        ModelExecutionLease.user_id == user.id,
-        ModelExecutionLease.grant_resource_type == grant.resource_type,
-        ModelExecutionLease.grant_resource_id == grant.resource_id,
-        ModelExecutionLease.expires_at > now,
-    ))
-    if int(active or 0) >= grant.max_concurrent:
-        await db.commit()
-        raise HTTPException(
-            status_code=429,
-            detail="Has alcanzado el máximo de ejecuciones simultáneas permitido para este modelo.",
-            headers={"Retry-After": "5"},
+    for grant in limited_grants:
+        scope = (
+            ModelExecutionLease.user_id == user.id,
+            ModelExecutionLease.grant_resource_type == grant.resource_type,
+            ModelExecutionLease.grant_resource_id == grant.resource_id,
         )
+        await db.execute(delete(ModelExecutionLease).where(
+            *scope, ModelExecutionLease.expires_at <= now,
+        ))
+        active = await db.scalar(select(func.count()).select_from(ModelExecutionLease).where(
+            *scope, ModelExecutionLease.expires_at > now,
+        ))
+        if int(active or 0) >= grant.max_concurrent:
+            await db.commit()
+            raise HTTPException(
+                status_code=429,
+                detail="Has alcanzado el máximo de ejecuciones simultáneas permitido para este modelo.",
+                headers={"Retry-After": "5"},
+            )
 
-    lease_id = str(uuid4())
-    db.add(ModelExecutionLease(
-        id=lease_id,
-        user_id=user.id,
-        model=model,
-        grant_resource_type=grant.resource_type,
-        grant_resource_id=grant.resource_id,
-        expires_at=now + LEASE_TTL,
-    ))
+    expires_at = now + LEASE_TTL
+    lease_ids = []
+    for grant in limited_grants:
+        lease_id = str(uuid4())
+        lease_ids.append(lease_id)
+        db.add(ModelExecutionLease(
+            id=lease_id,
+            user_id=user.id,
+            model=model,
+            grant_resource_type=grant.resource_type,
+            grant_resource_id=grant.resource_id,
+            expires_at=expires_at,
+        ))
     await db.commit()
-    return lease_id
+    return lease_ids
 
 
-async def release_model_execution_lease(db, lease_id: str | None) -> None:
+async def release_model_execution_lease(db, lease_id: str | list[str] | tuple[str, ...] | None) -> None:
     if not lease_id:
+        return
+    lease_ids = [lease_id] if isinstance(lease_id, str) else list(lease_id)
+    if not lease_ids:
         return
     # Release in an independent session so a failed inference cannot commit
     # unrelated pending chat messages or other request changes.
     session_factory = async_sessionmaker(bind=db.bind, expire_on_commit=False)
     async with session_factory() as release_db:
         await release_db.execute(
-            delete(ModelExecutionLease).where(ModelExecutionLease.id == lease_id)
+            delete(ModelExecutionLease).where(ModelExecutionLease.id.in_(lease_ids))
         )
         await release_db.commit()
