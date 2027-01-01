@@ -191,7 +191,8 @@ def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatc
                 "/api/v1/model-hub/pull",
                 json={"name": "qwen2.5:3b", "estimated_size_bytes": 1_000_000_000},
             ),
-            client.delete(
+            client.request(
+                "DELETE",
                 "/api/v1/model-hub/installed/qwen2.5:3b",
                 json={"confirm": True},
             ),
