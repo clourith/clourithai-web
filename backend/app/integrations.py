@@ -409,6 +409,18 @@ async def connect_github(payload: GitHubConnectRequest, request: Request,
         row.scopes_json = json.dumps(scopes)
         row.status = "active"
         row.last_verified_at = now
+    await db.flush()
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="integration.connected",
+        resource_type="integration_connection",
+        resource_id=row.id,
+        details_json=json.dumps({
+            "provider": row.provider,
+            "external_username": row.external_username,
+            "scopes": scopes,
+        }),
+    ))
     await db.commit()
     await db.refresh(row)
     return {"id": row.id, "provider": row.provider, "label": row.label,
@@ -554,4 +566,11 @@ async def disconnect_integration(connection_id: UUID, request: Request,
     if row is None:
         raise HTTPException(status_code=404, detail="Integration connection not found")
     row.status = "revoked"
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="integration.disconnected",
+        resource_type="integration_connection",
+        resource_id=row.id,
+        details_json=json.dumps({"provider": row.provider, "label": row.label}),
+    ))
     await db.commit()
