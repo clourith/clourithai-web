@@ -9,7 +9,7 @@ from starlette.requests import Request
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.main as core
-from app.db import Base
+from app.db import Base, Conversation, Message
 
 
 def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
@@ -116,6 +116,27 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 # A different account cannot read another user private memory.
                 cross_account_memory = client.get(f"/api/v1/memories/{friend_memory_id}")
                 assert cross_account_memory.status_code == 404
+
+                # Conversation IDs are not bearer credentials: another account
+                # cannot append messages to a conversation it does not own.
+                import asyncio
+                async def seed_friend_conversation():
+                    async with test_sessions() as session:
+                        session.add(Conversation(id="00000000-0000-0000-0000-000000000099",
+                                                 user_id=friend_id))
+                        session.add(Message(
+                            conversation_id="00000000-0000-0000-0000-000000000099",
+                            role="user", content="Contenido privado de friend1",
+                        ))
+                        await session.commit()
+                asyncio.run(seed_friend_conversation())
+                cross_account_chat = client.post(
+                    "/api/v1/chat",
+                    headers={"X-CSRF-Token": csrf},
+                    json={"sessionId": "00000000-0000-0000-0000-000000000099",
+                          "message": "Intento de acceso cruzado"},
+                )
+                assert cross_account_chat.status_code == 404
                 blocked = client.patch(
                     f"/api/v1/admin/users/{friend_id}/status",
                     headers={"X-CSRF-Token": csrf},
