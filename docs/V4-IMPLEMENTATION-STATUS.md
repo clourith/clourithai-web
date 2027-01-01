@@ -301,3 +301,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La interfaz incorpora una vista Calendario/agenda con filtro de fechas y acceso al proyecto correspondiente. Se trata de una agenda de vencimientos, no todavía de un calendario mensual con arrastrar y soltar.
 
 - El tablero Kanban permite crear subtareas desde cada tarjeta y muestra la tarea principal asociada. La API ya validaba la pertenencia al mismo proyecto y rechazaba ciclos; la interfaz ahora expone esa capacidad.
+
+
+## Agent Hub — registro persistente de revisiones fijadas
+
+- Añadida tabla `agent_reviews` y migración Alembic `0017_agent_reviews`, con unicidad por repositorio y SHA de commit.
+- La revisión preliminar consulta el commit actual de la rama por defecto y devuelve su SHA verificado. Las decisiones administrativas se guardan ligadas a ese commit, no al nombre mutable de la rama.
+- Nuevas rutas de administrador para guardar y consultar revisiones. Antes de guardar, el backend verifica que el SHA existe en el repositorio GitHub indicado. Las decisiones permitidas son pendiente, bloqueado y aprobado para sandbox.
+- Cada decisión genera un evento de auditoría. La UI permite guardar notas y consultar el registro, con enlaces al commit fijado.
+- **Aprobado para sandbox no significa aprobado para instalación**: no se clona ni ejecuta código, no se conceden permisos y `installation_enabled` permanece en `false`. El análisis SBOM/CVE, escaneo de código y worker aislado siguen pendientes.
