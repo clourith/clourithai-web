@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.agents import AgentReviewCreate, assess_agent_metadata, normalize_repo
+from app.agents import AgentReviewCreate, assess_agent_metadata, classify_agent_tree, normalize_repo
 
 
 def test_agent_catalog_never_enables_unreviewed_installation():
@@ -106,3 +106,25 @@ def test_agent_review_record_requires_an_immutable_commit_sha_and_known_decision
         AgentReviewCreate(repository="example/agent", commit_sha="main")
     with pytest.raises(ValidationError):
         AgentReviewCreate(repository="example/agent", commit_sha="a" * 40, decision="install_now")
+
+
+def test_agent_supply_chain_inventory_lists_manifests_scripts_and_workflows_without_execution():
+    report = classify_agent_tree([
+        {"path": "pyproject.toml", "type": "blob", "mode": "100644"},
+        {"path": "requirements.txt", "type": "blob", "mode": "100644"},
+        {"path": "scripts/install.sh", "type": "blob", "mode": "100755"},
+        {"path": ".github/workflows/ci.yml", "type": "blob", "mode": "100644"},
+        {"path": "README.md", "type": "blob", "mode": "100644"},
+    ])
+    assert report["manifest_count"] == 2
+    assert report["executable_script_paths"] == ["scripts/install.sh"]
+    assert report["workflow_paths"] == [".github/workflows/ci.yml"]
+    assert "executable_install_or_shell_scripts_require_manual_review" in report["warnings"]
+    assert report["sbom_generated"] is False
+    assert report["vulnerability_scan_performed"] is False
+    assert report["code_executed"] is False
+
+
+def test_agent_supply_chain_inventory_marks_truncated_trees_incomplete():
+    report = classify_agent_tree([], truncated=True)
+    assert "tree_truncated_inventory_incomplete" in report["warnings"]
