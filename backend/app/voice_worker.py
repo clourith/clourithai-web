@@ -27,6 +27,11 @@ _transcribe_semaphore = None
 LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
 
 
+def _model_is_installed() -> bool:
+    # A directory alone is not a model. CTranslate2 requires its weight file.
+    return MODEL_PATH.is_dir() and (MODEL_PATH / "model.bin").is_file()
+
+
 def _get_model():
     global _model
     if _model is None:
@@ -34,7 +39,7 @@ def _get_model():
             if _model is None:
                 # Check the administrator-provisioned path before importing the
                 # inference runtime. A missing model must never trigger a download.
-                if not MODEL_PATH.is_dir():
+                if not _model_is_installed():
                     raise RuntimeError("Voice model is not installed locally; an administrator must provision it first")
                 from faster_whisper import WhisperModel
                 _model = WhisperModel(
@@ -58,7 +63,7 @@ def _get_transcribe_semaphore():
 @app.get("/healthz")
 async def healthz():
     return {"status": "ok", "service": "local-voice-worker", "model_size": MODEL_SIZE,
-            "model_installed": MODEL_PATH.is_dir()}
+            "model_installed": _model_is_installed()}
 
 
 @app.post("/transcribe")
