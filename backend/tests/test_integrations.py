@@ -120,6 +120,30 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         assert created_pr.status_code == 201
         assert created_pr.json()["number"] == 7
 
+        async def fake_commit_file(given_token, repository, payload):
+            assert given_token == token
+            assert repository == "alice/private-project"
+            return {"path": payload.path, "branch": payload.branch, "commit_sha": "b" * 40,
+                    "commit_url": "https://github.com/alice/private-project/commit/" + "b" * 40,
+                    "content_sha": "c" * 40}
+        monkeypatch.setattr(integrations, "github_commit_file", fake_commit_file)
+        unconfirmed_commit = client.post(
+            f"/api/v1/integrations/{connection_id}/github/files",
+            json={"repository": "alice/private-project", "path": "src/hello.py",
+                  "content": "print('hello')", "message": "Add hello", "branch": "feature",
+                  "confirm": False},
+        )
+        assert unconfirmed_commit.status_code == 409
+        committed_file = client.post(
+            f"/api/v1/integrations/{connection_id}/github/files",
+            json={"repository": "alice/private-project", "path": "src/hello.py",
+                  "content": "print('hello')", "message": "Add hello", "branch": "feature",
+                  "confirm": True},
+        )
+        assert committed_file.status_code == 201, committed_file.text
+        assert committed_file.json()["commit_sha"] == "b" * 40
+        assert token not in committed_file.text
+
         current["id"] = "user-b"
         assert client.get("/api/v1/integrations/connections").json()["connections"] == []
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
@@ -207,6 +231,51 @@ def test_github_pull_request_helper_validates_repo_and_returns_safe_fields(monke
     )
     with pytest.raises(HTTPException):
         asyncio.run(integrations.github_create_pull_request("ghp-secret", "acme/demo", bad_branch))
+
+
+def test_github_file_commit_helper_encodes_text_and_rejects_unsafe_paths(monkeypatch):
+    import base64
+    import pytest
+    from fastapi import HTTPException
+
+    class FakeResponse:
+        status_code = 201
+        def json(self):
+            return {"commit": {"sha": "d" * 40, "html_url": "https://github.com/acme/demo/commit/" + "d" * 40},
+                    "content": {"sha": "e" * 40}}
+
+    class FakeClient:
+        call = None
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def put(self, url, headers, json):
+            type(self).call = (url, headers, json)
+            return FakeResponse()
+
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", FakeClient)
+    payload = integrations.GitHubFileCommitCreate(
+        repository="acme/demo", path="src/hello.py", content="print('hola')",
+        message="Add greeting", branch="feature/hello", confirm=True,
+    )
+    result = asyncio.run(integrations.github_commit_file("ghp-secret", "acme/demo", payload))
+    assert result["path"] == "src/hello.py"
+    assert result["branch"] == "feature/hello"
+    assert result["commit_sha"] == "d" * 40
+    assert FakeClient.call[0] == "https://api.github.com/repos/acme/demo/contents/src/hello.py"
+    assert base64.b64decode(FakeClient.call[2]["content"]).decode() == "print('hola')"
+    assert FakeClient.call[2]["branch"] == "feature/hello"
+    assert FakeClient.call[1]["Authorization"] == "Bearer ghp-secret"
+
+    unsafe = integrations.GitHubFileCommitCreate(
+        repository="acme/demo", path="../outside.txt", content="x",
+        message="Bad path", branch="main", confirm=True,
+    )
+    with pytest.raises(HTTPException):
+        asyncio.run(integrations.github_commit_file("ghp-secret", "acme/demo", unsafe))
 
 
 def test_github_branch_helper_resolves_base_and_creates_branch(monkeypatch):
