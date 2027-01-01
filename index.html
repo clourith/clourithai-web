@@ -296,6 +296,20 @@
           <p class="module-note">Revisa observaciones recopiladas, duplicados exactos y evidencias pendientes antes de convertir conocimiento en memoria.</p>
           <div id="adminLearningRuns" class="module-list"><div class="empty-state">Cargando ejecuciones de aprendizaje…</div></div>
         </div>
+        <div class="panel-card module-panel admin-audit-panel">
+          <div class="panel-title">
+            <h3>Infraestructura · Coolify</h3>
+            <button class="secondary-action" id="refreshCoolifyAdmin" type="button">↻ Actualizar</button>
+          </div>
+          <p class="module-note">Vista de solo lectura de las aplicaciones, servicios y despliegues de tu infraestructura.</p>
+          <div id="coolifyConnectionStatus" class="module-list"><div class="empty-state">Comprobando conexión con Coolify…</div></div>
+          <div class="module-columns">
+            <div class="panel-card module-panel"><div class="panel-title"><h3>Aplicaciones</h3></div><div id="coolifyApplications" class="module-list"><div class="empty-state">Cargando aplicaciones…</div></div></div>
+            <div class="panel-card module-panel"><div class="panel-title"><h3>Servicios</h3></div><div id="coolifyServices" class="module-list"><div class="empty-state">Cargando servicios…</div></div></div>
+            <div class="panel-card module-panel"><div class="panel-title"><h3>Despliegues recientes</h3></div><div id="coolifyDeployments" class="module-list"><div class="empty-state">Cargando despliegues…</div></div></div>
+          </div>
+          <p class="module-note">Esta primera versión no permite desplegar, reiniciar, detener ni eliminar recursos.</p>
+        </div>
         <p class="module-note">No actives un workflow hasta que el receptor n8n valide la firma HMAC compartida y hayas revisado sus acciones. Crear una cuenta no comparte datos privados entre usuarios.</p>
       </section>
 
