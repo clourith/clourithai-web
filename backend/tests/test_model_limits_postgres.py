@@ -33,6 +33,7 @@ def test_postgres_model_limit_serializes_concurrent_reservations():
                     username_normalized=f"lease-{user_id[:8]}",
                     password_hash="unused", role="user", is_active=True,
                 ))
+                await db.flush()
                 db.add(ModelAccessGrant(
                     user_id=user_id, resource_type="local_models", resource_id="*",
                     allowed=True, max_concurrent=1,
