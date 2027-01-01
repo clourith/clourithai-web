@@ -201,6 +201,15 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         )
         assert committed_file.status_code == 201, committed_file.text
         assert committed_file.json()["commit_sha"] == "b" * 40
+        replayed_file = client.post(
+            f"/api/v1/integrations/{connection_id}/github/files",
+            headers=file_idempotency_headers,
+            json={"repository": "alice/private-project", "path": "src/hello.py",
+                  "content": "print('hello')", "message": "Add hello", "branch": "feature",
+                  "confirm": True},
+        )
+        assert replayed_file.status_code == 201
+        assert replayed_file.json() == committed_file.json()
         assert token not in committed_file.text
 
         current["id"] = "user-b"
