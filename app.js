@@ -1091,21 +1091,22 @@ async function githubOperationHeaders(operation, connectionId, payload) {
     delete canonicalPayload.confirm;
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(canonicalPayload)));
     const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    const storageKey = 'clourithai_github_operation_' + operation + '_' + connectionId;
-    let previous = null;
-    try { previous = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch (_) {}
-    const key = previous?.fingerprint === fingerprint && previous?.key
-        ? previous.key
-        : crypto.randomUUID();
-    try { sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key })); } catch (_) {}
+    const storageKey = 'clourithai_github_operation_' + operation + '_' + connectionId + '_' + fingerprint;
+    let key = null;
+    try { key = sessionStorage.getItem(storageKey); } catch (_) {}
+    if (!key) {
+        key = crypto.randomUUID();
+        try { sessionStorage.setItem(storageKey, key); } catch (_) {}
+    }
     return { headers: { 'Idempotency-Key': key }, storageKey, key };
 }
 
 function clearGithubOperationKey(operation) {
     if (!operation?.storageKey) return;
     try {
-        const saved = JSON.parse(sessionStorage.getItem(operation.storageKey) || 'null');
-        if (saved?.key === operation.key) sessionStorage.removeItem(operation.storageKey);
+        if (sessionStorage.getItem(operation.storageKey) === operation.key) {
+            sessionStorage.removeItem(operation.storageKey);
+        }
     } catch (_) {}
 }
 
