@@ -1,20 +1,20 @@
 from __future__ import annotations
 
-import os
 import asyncio
-from datetime import datetime, timezone
+import os
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from app.auth import require_admin
 from app.config import settings
 from app.db import SessionLocal
-from sqlalchemy import text
 
 
 router = APIRouter(prefix="/api/v1", tags=["hardware-advisor"])
