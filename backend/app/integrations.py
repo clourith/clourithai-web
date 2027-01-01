@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -15,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
 from app.config import settings
-from app.db import IntegrationConnection, ModelAccessGrant, SessionLocal, User, UserApiCredential
+from app.db import AuditEvent, IntegrationConnection, ModelAccessGrant, SessionLocal, User, UserApiCredential
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["integration-hub"])
 GITHUB_API = "https://api.github.com"
@@ -29,6 +30,17 @@ GITHUB_HEADERS = {
 class GitHubConnectRequest(BaseModel):
     credential_id: UUID
     label: str = Field(min_length=1, max_length=120)
+
+
+class GitHubPullRequestCreate(BaseModel):
+    repository: str = Field(min_length=3, max_length=200)
+    title: str = Field(min_length=1, max_length=256)
+    head: str = Field(min_length=1, max_length=255)
+    base: str = Field(min_length=1, max_length=255)
+    body: str = Field(default="", max_length=5000)
+    confirm: bool = False
+
+    model_config = {"extra": "forbid"}
 
 
 async def get_db():
@@ -117,6 +129,42 @@ async def owned_connection(db: AsyncSession, user: User, connection_id: str) -> 
     if credential is None:
         raise HTTPException(status_code=409, detail="The integration credential is unavailable or revoked")
     return row, credential
+
+
+async def github_create_pull_request(token: str, repository: str, payload: GitHubPullRequestCreate) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    if any(char in payload.head + payload.base for char in "\\r\\n"):
+        raise HTTPException(status_code=422, detail="Invalid branch name")
+    headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {token}"}
+    body = {"title": payload.title.strip(), "head": payload.head.strip(),
+            "base": payload.base.strip(), "body": payload.body}
+    if not body["title"] or not body["head"] or not body["base"]:
+        raise HTTPException(status_code=422, detail="Pull request title and branches are required")
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            response = await client.post(f"{GITHUB_API}/repos/{repository}/pulls", headers=headers, json=body)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="GitHub is temporarily unreachable")
+    if response.status_code == 401:
+        raise HTTPException(status_code=401, detail="GitHub credential is invalid or expired")
+    if response.status_code == 403:
+        raise HTTPException(status_code=403, detail="GitHub denied the operation; check pull request write permissions")
+    if response.status_code == 422:
+        raise HTTPException(status_code=422, detail="GitHub rejected the pull request data")
+    if response.status_code != 201:
+        raise HTTPException(status_code=502, detail="GitHub returned an unexpected response")
+    try:
+        result = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
+    return {
+        "number": result.get("number"),
+        "title": result.get("title"),
+        "url": result.get("html_url"),
+        "state": result.get("state"),
+        "draft": result.get("draft"),
+    }
 
 
 @router.get("/providers")
@@ -237,6 +285,33 @@ async def list_github_repositories(
     return {"connection_id": connection.id, "account": connection.external_username,
             "page": page, "per_page": per_page, "repositories": repositories,
             "write_enabled": False}
+
+
+
+@router.post("/{connection_id}/github/pull-requests", status_code=201)
+async def create_github_pull_request(
+    connection_id: UUID,
+    payload: GitHubPullRequestCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    if not payload.confirm:
+        raise HTTPException(status_code=409, detail="Explicit confirmation is required before creating a pull request")
+    connection, credential = await owned_connection(db, user, str(connection_id))
+    token = decrypt_user_credential(credential, user.id)
+    result = await github_create_pull_request(token, payload.repository, payload)
+    db.add(AuditEvent(
+        actor_user_id=user.id,
+        action="github.pull_request.created",
+        resource_type="github_repository",
+        resource_id=payload.repository,
+        details_json=json.dumps({"number": result.get("number"), "url": result.get("url")}),
+    ))
+    connection.last_verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"connection_id": connection.id, "repository": payload.repository, **result}
 
 
 @router.delete("/connections/{connection_id}", status_code=204)
