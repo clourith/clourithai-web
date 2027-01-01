@@ -15,9 +15,10 @@ retries are already available.
 - A 2xx response means n8n accepted the webhook. It does not mean the workflow
   completed. Completion is recorded by the authenticated callback.
 - The acceptance response is consumed as a stream and its body is intentionally discarded; only the HTTP status is needed. This prevents a webhook receiver from forcing the worker to buffer an unbounded response body.
-- A timeout, HTTP transport error, or HTTP 5xx after the outbound POST is initiated
-  is treated as an uncertain delivery, not proof of rejection. Explicit non-5xx
-  rejection responses remain terminal failures. The run remains
+- A timeout, HTTP transport error, HTTP 5xx, or unexpected worker exception during
+  dispatch is treated as an uncertain delivery, not proof of rejection. Explicit
+  non-5xx rejection responses and pre-dispatch validation/configuration failures
+  remain terminal failures. The run remains
   `running`, records `n8n_delivery_uncertain`, and remains eligible for its
   authenticated completion callback. If no callback arrives before the configured
   deadline, it expires to `callback_timeout`.
