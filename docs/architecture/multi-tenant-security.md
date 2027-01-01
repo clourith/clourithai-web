@@ -115,9 +115,11 @@ Se ha añadido una prueba de regresión en `backend/tests/test_auth.py` que crea
 
 - Ejecutar y revisar el resultado de CI del commit que incorpora la nueva prueba.
 - Ampliar pruebas negativas entre dos cuentas para cada recurso, incluidos resultados de workers, RAG, notificaciones y exportaciones.
-- Implementar y probar la aplicación efectiva de `max_concurrent` y `budget_limit_micros`: actualmente los campos se guardan en las concesiones, pero la ruta de chat no los aplica ni registra consumo presupuestario.
-- La colaboración multi-modelo vuelve a consultar los permisos antes de cada invocación; hay una prueba de regresión que revoca el permiso del revisor mientras se ejecuta el modelo principal y comprueba que el segundo modelo no se invoca.
+- `max_concurrent` ya se aplica en chat y colaboración mediante leases persistentes por usuario/modelo. La reserva bloquea la concesión en bases de datos que soportan `SELECT FOR UPDATE`, libera el slot al terminar y expira a los 15 minutos para recuperar capacidad tras una caída. Hay migración Alembic y pruebas de límite, liberación, wildcard y expiración. Falta validar el comportamiento de concurrencia real con PostgreSQL en staging; SQLite no demuestra serialización entre procesos.
+- `budget_limit_micros` sigue siendo metadato administrativo: no se aplica ni se registra consumo porque el backend actual ejecuta inferencia local y todavía no dispone de un flujo completo de proveedores API con medición fiable de costes. Debe implementarse junto con la capa de proveedores de pago, antes de habilitarla a usuarios.
+- La colaboración multi-modelo vuelve a consultar los permisos antes de cada invocación; hay una prueba de regresión que revoca el permiso del revisor mientras se ejecuta el modelo principal y comprueba que el segundo modelo no se invoca. Las invocaciones también respetan los leases de concurrencia.
 - Revisar la revocación de permisos durante trabajos ya encolados y la aplicación efectiva de límites/cuotas de proveedores.
-- Completar la verificación de despliegue en staging, migraciones, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
+- Validar la migración `0020_model_execution_leases` en PostgreSQL y realizar pruebas concurrentes multi-proceso en staging.
+- Completar la verificación de despliegue en staging, proxy privado y persistencia. No se debe desplegar esta rama en producción hasta superar estas comprobaciones.
 
 La existencia de código y pruebas no equivale a una certificación de seguridad ni demuestra que el entorno de producción esté protegido; el despliegue v4 permanece separado.
