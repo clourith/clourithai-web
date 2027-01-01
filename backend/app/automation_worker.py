@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
@@ -99,7 +99,7 @@ async def process_due_schedule(session_factory=SessionLocal) -> bool:
         elapsed = max(0.0, (now - due_at).total_seconds())
         intervals_elapsed = int(elapsed // schedule.interval_seconds) + 1
         schedule.last_run_at = now
-        schedule.next_run_at = due_at + __import__("datetime").timedelta(
+        schedule.next_run_at = due_at + timedelta(
             seconds=schedule.interval_seconds * intervals_elapsed
         )
         run = AutomationRun(
