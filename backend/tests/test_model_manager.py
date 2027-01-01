@@ -108,12 +108,16 @@ def test_model_size_uses_official_ollama_manifest(monkeypatch):
 
     class FakeResponse:
         status_code = 200
+        headers = {}
 
-        def json(self):
-            return {
-                "config": {"size": 10},
-                "layers": [{"size": 20}, {"size": 30}],
-            }
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_bytes(self):
+            yield b'{"config":{"size":10},"layers":[{"size":20},{"size":30}]}'
 
     class FakeClient:
         last_url = None
@@ -127,7 +131,7 @@ def test_model_size_uses_official_ollama_manifest(monkeypatch):
         async def __aexit__(self, *args):
             return False
 
-        async def get(self, url, headers):
+        def stream(self, method, url, headers):
             type(self).last_url = url
             return FakeResponse()
 
@@ -294,12 +298,16 @@ def test_namespaced_ollama_model_size_uses_namespace_manifest(monkeypatch):
 
     class FakeResponse:
         status_code = 200
+        headers = {}
 
-        def raise_for_status(self):
-            return None
+        async def __aenter__(self):
+            return self
 
-        def json(self):
-            return {"config": {"size": 100}, "layers": [{"size": 200}, {"size": 300}]}
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_bytes(self):
+            yield b'{"config":{"size":100},"layers":[{"size":200},{"size":300}]}'
 
     class FakeClient:
         last_url = None
@@ -313,7 +321,7 @@ def test_namespaced_ollama_model_size_uses_namespace_manifest(monkeypatch):
         async def __aexit__(self, *args):
             return False
 
-        async def get(self, url, headers):
+        def stream(self, method, url, headers):
             type(self).last_url = url
             return FakeResponse()
 
