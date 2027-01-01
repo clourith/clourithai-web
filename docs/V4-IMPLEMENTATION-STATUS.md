@@ -580,3 +580,9 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La búsqueda de modelos en Hugging Face ahora desactiva redirecciones, consume JSON por streaming con límite de 2 MB, limita la estructura a 100 niveles/50.000 nodos y normaliza como máximo los 50 resultados solicitados. Sigue siendo descubrimiento de metadatos: no confirma compatibilidad Ollama ni inicia descargas.
 - Los eventos NDJSON del pull de Ollama se procesan desde fragmentos de bytes y cada línea tiene un máximo de 65.536 bytes. Se reensamblan eventos fragmentados; una línea excesiva falla la operación en lugar de acumular memoria sin límite.
 - Se añadieron pruebas para respuestas Hugging Face válidas, excesivas, malformadas y anidadas, y para eventos Ollama fragmentados y excesivos. CI pendiente.
+
+
+### Automation Center — respuesta de aceptación n8n acotada
+
+- El worker envía el webhook n8n por streaming y descarta el cuerpo de respuesta; solo utiliza el código HTTP para distinguir aceptación/rechazo. Se mantiene la semántica 2xx=aceptado, callback firmado=finalizado.
+- Se adaptó la prueba de integración para simular el context manager de streaming y conservar la prueba de callback rápido que llega antes de la respuesta HTTP inicial. CI pendiente.
