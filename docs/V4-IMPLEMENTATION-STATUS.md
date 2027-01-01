@@ -436,3 +436,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - GitHub pull-request creation now validates repository identifiers and branch refs, including fork-owner syntax, before making external requests. Tests cover traversal-like branch names and invalid repository URLs.
 - CI runs for these latest changes were still in progress at the time of this documentation update; do not treat them as passed until GitHub Actions reports completed/success.
 - No production services, VPS configuration or main branch were changed.
+
+
+
+## Agent Hub — execution boundary verified
+
+- Audit of `backend/app/agents.py` confirms that the current Agent Hub performs repository metadata review, immutable-commit verification, bounded supply-chain inventory, OSV lookups and heuristic static scanning only.
+- Saving an administrator decision of `approved_for_sandbox` is a review record, not an installation or execution grant. The API response and review listings explicitly keep `installation_enabled=false`; the audit record records the decision.
+- No agent runner, subprocess execution, Docker socket integration or sandbox launch path is currently implemented in Agent Hub. This is intentional: third-party agent code must not execute inside the Core API or worker containers.
+- A future sandbox runner remains a separate module and must use isolated disposable execution, non-root identity, no host mounts or Docker socket, no production secrets, restricted egress, CPU/RAM/time/disk quotas, immutable commit pinning, administrator approval and teardown verification before it can be enabled.
+- Current status: static review and security metadata only; agent installation and execution are not yet implemented.
