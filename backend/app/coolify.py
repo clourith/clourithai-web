@@ -75,9 +75,9 @@ def _safe_items(payload: Any, resource: str) -> list[dict[str, Any]]:
                 # Keep only a small, bounded set of short strings.
                 if key == "domains":
                     safe_domains = [
-                        entry[:2048] for entry in value[:50]
+                        entry[:2048] for entry in value
                         if isinstance(entry, str) and len(entry) <= 2048
-                    ]
+                    ][:50]
                     safe_item[key] = safe_domains
                 continue
             if isinstance(value, str):
