@@ -45,7 +45,7 @@ def test_admin_action_proposals_are_persisted_but_execution_is_disabled():
         "expires_at", "reviewed_at", "review_note", "executed_at",
     }.issubset(columns)
     assert table.c.execution_enabled.default.arg is False
-    assert table.c.execution_enabled.server_default.arg.text.lower() == "false"
+    assert str(table.c.execution_enabled.server_default.arg).lower() == "false"
     assert any(
         constraint.name == "uq_admin_action_proposal_idempotency"
         for constraint in table.constraints
