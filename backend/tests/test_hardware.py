@@ -91,3 +91,27 @@ def test_cgroup_v1_fractional_cpu_quota_is_preserved(monkeypatch):
     assert limits["memory_limit_bytes"] == 6 * GIB
     assert limits["memory_current_bytes"] == 2 * GIB
     assert limits["cpu_quota_cores"] == 2.5
+
+
+
+def test_current_hardware_preserves_fractional_cpu_quota(monkeypatch):
+    from types import SimpleNamespace
+    from app.hardware import current_hardware
+
+    monkeypatch.setattr("app.hardware.read_memory_info", lambda: {
+        "MemTotal": 16 * GIB, "MemAvailable": 12 * GIB
+    })
+    monkeypatch.setattr("app.hardware.shutil.disk_usage", lambda _: SimpleNamespace(
+        total=100 * GIB, free=80 * GIB
+    ))
+    monkeypatch.setattr("app.hardware.read_cgroup_limits", lambda: {
+        "memory_limit_bytes": None,
+        "memory_current_bytes": None,
+        "cpu_quota_cores": 1.5,
+    })
+    monkeypatch.setattr("app.hardware.os.cpu_count", lambda: 8)
+    monkeypatch.setattr("app.hardware._read_text", lambda _: None)
+
+    hardware = current_hardware()
+    assert hardware["cpu_cores"] == 1.5
+    assert hardware["cgroup_cpu_quota_cores"] == 1.5
