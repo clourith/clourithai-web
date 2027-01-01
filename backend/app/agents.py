@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import re
+import base64
 import json
-import asyncio
+import re
+import tomllib
 from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import UUID
@@ -145,6 +146,82 @@ def classify_agent_tree(tree: list[dict[str, Any]], truncated: bool = False) -> 
         "sbom_generated": False,
         "vulnerability_scan_performed": False,
         "code_executed": False,
+    }
+
+
+def parse_locked_dependencies(path: str, raw_text: str) -> list[dict[str, str]]:
+    """Extract exact versions from supported lockfiles; never resolves or installs packages."""
+    dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
+    basename = path.rsplit("/", 1)[-1].lower()
+
+    def add(ecosystem: str, name: str, version: str) -> None:
+        name, version = name.strip(), version.strip()
+        if not name or not version or len(name) > 250 or len(version) > 100:
+            return
+        if any(ord(ch) < 32 for ch in name + version):
+            return
+        key = (ecosystem, name, version)
+        dependencies[key] = {"ecosystem": ecosystem, "name": name, "version": version}
+
+    if basename == "requirements.txt":
+        for line in raw_text.splitlines():
+            line = line.split("#", 1)[0].strip()
+            match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\\[[A-Za-z0-9_,.-]+\\])?==([A-Za-z0-9_.+-]+)", line)
+            if match:
+                add("PyPI", match.group(1), match.group(2))
+    elif basename == "package-lock.json":
+        payload = json.loads(raw_text)
+        packages = payload.get("packages", {})
+        if isinstance(packages, dict):
+            for package_path, details in packages.items():
+                if not isinstance(details, dict) or not package_path.startswith("node_modules/"):
+                    continue
+                name = package_path[len("node_modules/"):]
+                version = details.get("version")
+                if version:
+                    add("npm", name, str(version))
+        else:
+            def walk_legacy(items: dict[str, Any]) -> None:
+                for name, details in items.items():
+                    if not isinstance(details, dict):
+                        continue
+                    if details.get("version"):
+                        add("npm", name, str(details["version"]))
+                    nested = details.get("dependencies")
+                    if isinstance(nested, dict):
+                        walk_legacy(nested)
+            walk_legacy(payload.get("dependencies", {}))
+    elif basename in {"cargo.lock", "poetry.lock"}:
+        payload = tomllib.loads(raw_text)
+        for package in payload.get("package", []):
+            if isinstance(package, dict) and package.get("name") and package.get("version"):
+                add("Cargo" if basename == "cargo.lock" else "PyPI",
+                    str(package["name"]), str(package["version"]))
+    return list(dependencies.values())
+
+
+def make_cyclonedx_sbom(repository: str, commit_sha: str,
+                        dependencies: list[dict[str, str]]) -> dict[str, Any]:
+    components = []
+    for item in dependencies:
+        ecosystem = item["ecosystem"]
+        package_type = {"PyPI": "pypi", "npm": "npm", "Cargo": "cargo"}[ecosystem]
+        components.append({
+            "type": "library",
+            "name": item["name"],
+            "version": item["version"],
+            "purl": f"pkg:{package_type}/{item['name']}@{item['version']}",
+            "scope": "required",
+        })
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {
+            "component": {"type": "application", "name": repository, "version": commit_sha},
+            "properties": [{"name": "clourithai:sourceCommit", "value": commit_sha}],
+        },
+        "components": components,
     }
 
 
@@ -420,4 +497,119 @@ async def inspect_agent_supply_chain(
         "commit_sha": sha,
         **report,
         "disclaimer": "Inventario de rutas de manifiestos y scripts, no un SBOM, escaneo CVE ni auditoría. No se descargó ni ejecutó código.",
+    }
+
+
+@router.get("/catalog/security-scan")
+async def scan_agent_locked_dependencies(
+    repo: str = Query(min_length=3, max_length=200),
+    commit_sha: str = Query(pattern=r"^[0-9a-fA-F]{40}$"),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    """Build a bounded CycloneDX inventory and query OSV for exact lockfile versions."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise HTTPException(status_code=422, detail="Invalid GitHub repository identifier")
+    sha = commit_sha.lower()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ClourithAI-AgentHub/0.1",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers=headers, follow_redirects=False) as client:
+            commit_response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/commits/{sha}")
+            if commit_response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Pinned commit was not found")
+            if commit_response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
+            tree_sha = extract_commit_tree_sha(commit_response.json(), sha)
+            tree_response = await client.get(
+                f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{tree_sha}",
+                params={"recursive": "1"},
+            )
+            if tree_response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
+            tree_payload = tree_response.json()
+            tree = tree_payload.get("tree", [])
+            if tree_payload.get("truncated"):
+                raise HTTPException(status_code=422, detail="GitHub tree is truncated; security inventory would be incomplete")
+            lock_paths = [
+                str(item.get("path")) for item in tree
+                if isinstance(item, dict) and item.get("type") == "blob"
+                and str(item.get("path", "")).rsplit("/", 1)[-1].lower()
+                    in {"requirements.txt", "package-lock.json", "cargo.lock", "poetry.lock"}
+                and int(item.get("size") or 0) <= 1_000_000
+            ][:8]
+            dependencies: dict[tuple[str, str, str], dict[str, str]] = {}
+            for path in lock_paths:
+                content_response = await client.get(
+                    f"{GITHUB_API}/repos/{owner}/{name}/contents/{path}",
+                    params={"ref": sha},
+                )
+                if content_response.status_code != 200:
+                    continue
+                content_payload = content_response.json()
+                if content_payload.get("encoding") != "base64" or not isinstance(content_payload.get("content"), str):
+                    continue
+                raw = base64.b64decode(content_payload["content"], validate=False)
+                if len(raw) > 1_000_000:
+                    continue
+                try:
+                    parsed = parse_locked_dependencies(path, raw.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError, TypeError, json.JSONDecodeError):
+                    continue
+                for item in parsed:
+                    dependencies[(item["ecosystem"], item["name"], item["version"])] = item
+        items = list(dependencies.values())[:200]
+        osv_results: list[dict[str, Any]] = []
+        scan_status = "completed"
+        if items:
+            queries = [{
+                "package": {"name": item["name"], "ecosystem": item["ecosystem"]},
+                "version": item["version"],
+            } for item in items]
+            async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
+                osv_response = await client.post(
+                    "https://api.osv.dev/v1/querybatch",
+                    json={"queries": queries},
+                    headers={"Content-Type": "application/json"},
+                )
+            if osv_response.status_code != 200:
+                scan_status = "unavailable"
+            else:
+                payload = osv_response.json()
+                results = payload.get("results", [])
+                for item, result in zip(items, results):
+                    vulnerabilities = result.get("vulns") or []
+                    if vulnerabilities:
+                        osv_results.append({
+                            "package": item["name"],
+                            "ecosystem": item["ecosystem"],
+                            "version": item["version"],
+                            "vulnerabilities": [{
+                                "id": vuln.get("id"),
+                                "modified": vuln.get("modified"),
+                                "aliases": vuln.get("aliases", [])[:10],
+                            } for vuln in vulnerabilities[:50]],
+                        })
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=502, detail="Could not complete the pinned dependency security scan") from exc
+
+    return {
+        "repository": repo,
+        "commit_sha": sha,
+        "scan_status": scan_status,
+        "sbom": make_cyclonedx_sbom(repo, sha, items),
+        "dependency_count": len(items),
+        "lockfiles_inspected": lock_paths,
+        "vulnerable_packages": osv_results,
+        "vulnerable_package_count": len(osv_results),
+        "truncated": len(dependencies) > 200,
+        "code_executed": False,
+        "disclaimer": "SBOM y consulta OSV limitados a versiones exactas detectadas en lockfiles compatibles. No cubre dependencias transitivas no fijadas, binarios, vulnerabilidades privadas ni análisis estático completo. Un resultado sin alertas no certifica seguridad.",
     }
