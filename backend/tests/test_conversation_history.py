@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.main as core
+from app.db import Base, Conversation, Message, User
+
+
+def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'history.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                User(id="history-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="history-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+                Conversation(id="00000000-0000-0000-0000-000000000101", user_id="history-a"),
+                Conversation(id="00000000-0000-0000-0000-000000000102", user_id="history-b"),
+            ])
+            db.add_all([
+                Message(conversation_id="00000000-0000-0000-0000-000000000101",
+                       role="user", content="Primer mensaje privado"),
+                Message(conversation_id="00000000-0000-0000-0000-000000000101",
+                       role="assistant", content="Respuesta privada", model="qwen2.5:3b"),
+                Message(conversation_id="00000000-0000-0000-0000-000000000102",
+                       role="user", content="No debe verse"),
+            ])
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def override_user():
+        return SimpleNamespace(id="history-a", role="user")
+
+    core.app.dependency_overrides[core.get_db] = override_db
+    core.app.dependency_overrides[core.require_api_token] = override_user
+    try:
+        client = TestClient(core.app)
+        listed = client.get("/api/v1/conversations?limit=1")
+        assert listed.status_code == 200, listed.text
+        items = listed.json()["conversations"]
+        assert len(items) == 1
+        assert items[0]["id"] == "00000000-0000-0000-0000-000000000101"
+        assert items[0]["title"] == "Primer mensaje privado"
+        assert items[0]["preview"] == "Respuesta privada"
+
+        loaded = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000101/messages")
+        assert loaded.status_code == 200, loaded.text
+        messages = loaded.json()["messages"]
+        assert [item["role"] for item in messages] == ["user", "assistant"]
+        assert messages[-1]["model"] == "qwen2.5:3b"
+
+        forbidden = client.get("/api/v1/conversations/00000000-0000-0000-0000-000000000102/messages")
+        assert forbidden.status_code == 404
+        missing = client.get(f"/api/v1/conversations/{uuid4()}/messages")
+        assert missing.status_code == 404
+        invalid_limit = client.get("/api/v1/conversations?limit=1000")
+        assert invalid_limit.status_code == 422
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
