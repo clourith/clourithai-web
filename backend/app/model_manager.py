@@ -51,16 +51,42 @@ QWEN4_MIN_OLLAMA_VERSION = (0, 40, 21)
 VERSION_PATTERN = re.compile(r"^(?:v)?(\d+)\.(\d+)\.(\d+)")
 
 
+async def read_bounded_ollama_json(response: httpx.Response, max_bytes: int = 2_000_000) -> dict[str, Any]:
+    """Read bounded Ollama metadata JSON and reject unexpectedly complex payloads."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError as exc:
+            raise ValueError("Invalid Ollama response size") from exc
+        if declared < 0 or declared > max_bytes:
+            raise ValueError("Ollama response exceeds size limit")
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("Ollama response exceeds size limit")
+            chunks.append(chunk)
+        payload = json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise ValueError("Invalid Ollama metadata JSON") from exc
+    if not isinstance(payload, dict) or not registry_manifest_within_limits(payload):
+        raise ValueError("Invalid or overly complex Ollama metadata")
+    return payload
+
+
 async def ensure_runtime_compatibility(name: str) -> dict[str, Any]:
     """Fail closed for Qwen4 runtimes older than the model's documented minimum."""
     normalized = name.lower()
     if "qwen4" not in normalized and "qwen4exp" not in normalized:
         return {"required": False, "compatible": True, "runtime_version": None}
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            response = await client.get(ollama_url("/api/version"))
-            response.raise_for_status()
-            payload = response.json()
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            async with client.stream("GET", ollama_url("/api/version")) as response:
+                response.raise_for_status()
+                payload = await read_bounded_ollama_json(response, max_bytes=65_536)
         version_text = str(payload.get("version") or "")
         match = VERSION_PATTERN.match(version_text)
         if not match:
@@ -165,11 +191,14 @@ async def recover_interrupted_pull_jobs(session_factory=SessionLocal) -> int:
 
 async def installed_models() -> list[dict[str, Any]]:
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(ollama_url("/api/tags"))
-            response.raise_for_status()
-            payload = response.json()
-        return payload.get("models", []) if isinstance(payload, dict) else []
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            async with client.stream("GET", ollama_url("/api/tags")) as response:
+                response.raise_for_status()
+                payload = await read_bounded_ollama_json(response, max_bytes=2_000_000)
+        models = payload.get("models", [])
+        if not isinstance(models, list) or len(models) > 5_000:
+            raise ValueError("Invalid Ollama model inventory")
+        return [item for item in models if isinstance(item, dict)]
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Could not retrieve local Ollama inventory")
 
@@ -184,14 +213,14 @@ async def list_installed(current_user: User = Depends(require_admin)) -> dict[st
 async def model_details(name: str) -> dict[str, Any]:
     name = validate_model_ref(name)
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.post(ollama_url("/api/show"), json={"name": name})
-            if response.status_code == 404:
-                raise HTTPException(status_code=404, detail="Model is not installed")
-            response.raise_for_status()
-            data = response.json()
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            async with client.stream("POST", ollama_url("/api/show"), json={"name": name}) as response:
+                if response.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Model is not installed")
+                response.raise_for_status()
+                data = await read_bounded_ollama_json(response, max_bytes=1_000_000)
         return {"name": name, "details": data}
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Could not retrieve model details")
 
 
