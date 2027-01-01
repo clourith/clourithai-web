@@ -349,3 +349,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Añadido endpoint administrativo `/api/v1/system/services` que comprueba conectividad con la base de datos, Ollama, n8n, worker de voz y SearXNG configurado.
 - La vista de hardware/modelos muestra disponibilidad, no configurado o no disponible. Las comprobaciones tienen timeout corto y no exponen credenciales ni respuestas completas de servicios.
 - La disponibilidad HTTP no garantiza que un workflow, modelo o permiso concreto esté listo; la comprobación no sustituye pruebas funcionales.
+
+
+### Agent Hub — inventario SBOM y consulta de vulnerabilidades
+
+- El análisis administrativo ahora resuelve el SHA de árbol desde el commit fijado y consulta únicamente lockfiles permitidos dentro de ese commit.
+- Extrae versiones exactas de `requirements.txt`, `package-lock.json`, `Cargo.lock` y `poetry.lock` cuando son parseables, con límites de tamaño y cantidad.
+- Genera un SBOM CycloneDX 1.5 y consulta OSV en lote para esas versiones; muestra IDs de avisos y estado del servicio. No ejecuta scripts ni instala paquetes.
+- Cobertura parcial: no detecta dependencias sin pin, todos los formatos, binarios, vulnerabilidades privadas o problemas de código. Un resultado sin alertas no equivale a aprobación de seguridad. La instalación continúa desactivada.
