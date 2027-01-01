@@ -31,11 +31,11 @@
 - Automation Center avanzado: cola duradera, workers, scheduling, notificaciones, reintentos con backoff, progreso en tiempo real y puente TaskRun. La primera integración síncrona con n8n ya existe, aún requiere configurar/verificar el receptor HMAC en n8n.
 - File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
 - Web Research y navegador aislado.
-- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores.
+- Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints iniciales en backend; UI de credenciales/conexión y prueba con token real pendientes.
 - Agent installation pipeline: revisión de licencia/dependencias, pin de versiones, aislamiento, rollback y permisos mínimos.
 - Image Studio, Video Studio, Music Studio y Game Studio.
 - Code Studio completo, ejecución de proyectos en sandbox y conexión segura a repositorios.
-- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback.
+- ClourithAI Core de aprendizaje avanzado: evaluación multi-modelo, deduplicación, contradicciones, datasets versionados, LoRA/fine-tuning y rollback. La primera API de colaboración local (directo/doble revisión) está implementada, pendiente de CI y prueba real con Ollama.
 - Execution Lab aislado para investigación y pruebas autorizadas.
 - Desktop Companion para Windows, después macOS/Linux.
 - System Monitor completo, métricas históricas y alertas.
