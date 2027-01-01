@@ -24,17 +24,22 @@ _MODEL_SEMAPHORE = asyncio.Semaphore(1)
 class CollaborationRequest(BaseModel):
     session_id: UUID | None = Field(default=None, alias="sessionId")
     prompt: str = Field(min_length=1, max_length=12000)
-    mode: Literal["direct", "peer_review", "team"] = "peer_review"
+    mode: Literal["direct", "peer_review", "team", "council"] = "peer_review"
     primary_model: str | None = Field(default=None, min_length=1, max_length=200)
     reviewer_model: str | None = Field(default=None, min_length=1, max_length=200)
+    advisor_model: str | None = Field(default=None, min_length=1, max_length=200)
     max_output_tokens: int = Field(default=512, ge=64, le=2048)
 
     model_config = {"populate_by_name": True}
 
     @model_validator(mode="after")
     def reviewer_required_for_collaboration(self):
-        if self.mode in {"peer_review", "team"} and not self.reviewer_model:
+        if self.mode in {"peer_review", "team", "council"} and not self.reviewer_model:
             raise ValueError("A reviewer_model is required for collaborative modes")
+        if self.mode == "council" and not self.advisor_model:
+            raise ValueError("An advisor_model is required for council mode")
+        if self.mode != "council" and self.advisor_model:
+            raise ValueError("advisor_model is only accepted in council mode")
         if self.mode == "direct" and self.reviewer_model:
             raise ValueError("Direct mode accepts only one model")
         return self
@@ -127,7 +132,8 @@ async def collaboration_modes(user: User = Depends(get_current_user)):
         "modes": [
             {"id": "direct", "name": "Rápido", "models_required": 1},
             {"id": "peer_review", "name": "Doble revisión", "models_required": 2},
-            {"id": "team", "name": "Equipo", "models_required": 2, "note": "La primera versión usa dos modelos secuencialmente; el planificador multiagente llegará después."},
+            {"id": "team", "name": "Equipo", "models_required": 2, "note": "Dos modelos se revisan por turnos."},
+            {"id": "council", "name": "Consejo", "models_required": 3, "note": "Tres modelos trabajan por turnos: borrador, revisión y síntesis."},
         ],
         "provider": "ollama_local",
         "external_apis_enabled": False,
@@ -175,6 +181,8 @@ async def run_collaboration(
     inventory = await _installed_models()
     primary = payload.primary_model or settings.ollama_model
     models = [primary] if payload.mode == "direct" else [primary, payload.reviewer_model]
+    if payload.mode == "council":
+        models.append(payload.advisor_model)
     if len(set(models)) != len(models):
         raise HTTPException(status_code=422, detail="El modelo revisor debe ser distinto del modelo principal")
     allowed = await _allowed_models(user, db)
@@ -233,9 +241,27 @@ async def run_collaboration(
                 )
                 participants.append({"role": "reviewer", "model": payload.reviewer_model, "status": "completed", "stats": review_stats})
                 final_answer = review
+                if payload.mode == "council":
+                    council_prompt = (
+                        "Actúas como tercer miembro de un consejo de modelos. Sintetiza una respuesta final "
+                        "a la petición original, teniendo en cuenta el borrador y la revisión independiente. "
+                        "Resuelve discrepancias, conserva las conclusiones justificadas y señala incertidumbres. "
+                        "No reveles razonamiento privado paso a paso. Devuelve únicamente la respuesta final.\n\n"
+                        f"PETICIÓN ORIGINAL:\n{model_prompt}\n\n"
+                        f"BORRADOR DEL PRIMER MODELO:\n{draft}\n\n"
+                        f"REVISIÓN DEL SEGUNDO MODELO:\n{review}"
+                    )
+                    final_answer, advisor_stats = await _ask_model(
+                        client, payload.advisor_model,
+                        "Eres el sintetizador final de ClourithAI. Compara críticamente las dos aportaciones y redacta una respuesta fiable.",
+                        council_prompt, payload.max_output_tokens,
+                    )
+                    participants.append({"role": "advisor", "model": payload.advisor_model,
+                                         "status": "completed", "stats": advisor_stats})
     
     db.add(Message(conversation_id=session_id, role="user", content=payload.prompt, model=primary))
-    response_model = payload.reviewer_model if payload.mode != "direct" else primary
+    response_model = (payload.advisor_model if payload.mode == "council" else
+                      payload.reviewer_model if payload.mode != "direct" else primary)
     db.add(Message(conversation_id=session_id, role="assistant", content=final_answer, model=response_model))
     conversation.updated_at = datetime.now(timezone.utc)
     await db.commit()
@@ -249,10 +275,10 @@ async def run_collaboration(
         "draft": draft if payload.mode != "direct" else None,
         "review": review,
         "participants": participants,
-        "verification": "peer_review_only" if payload.mode != "direct" else "not_performed",
+        "verification": "three_model_council" if payload.mode == "council" else "peer_review_only" if payload.mode != "direct" else "not_performed",
         "knowledge_status": knowledge_status,
         "knowledge_sources": knowledge_sources,
         "elapsed_seconds": round(time.monotonic() - started, 2),
         "resource_policy": "sequential_model_execution",
-        "note": "La revisión entre modelos no demuestra que la respuesta sea cierta; usa pruebas o fuentes externas para verificar hechos.",
+        "note": "La colaboración entre modelos no demuestra que la respuesta sea cierta; usa pruebas o fuentes externas para verificar hechos.",
     }
