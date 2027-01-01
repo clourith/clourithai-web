@@ -473,3 +473,6 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - CI coverage includes the account cap and reactivation-above-cap rejection. Worker recovery uses PostgreSQL `FOR UPDATE SKIP LOCKED` so it does not overwrite a run currently locked by a completion callback. Callback-before-webhook-response ordering has a dedicated regression test.
 
 - Automation idempotency keys are now bound to the original request shape: workflow, input, scheduled time, and (for task runs) owning task. Reusing a key for a different request returns HTTP 409 instead of silently returning an unrelated run. UTC normalization handles SQLite's naive datetime round-trip in tests and PostgreSQL's timezone-aware values.
+
+### Integration credential protection
+- GitHub credentials are encrypted with AES-256-GCM and authenticated additional data binds each ciphertext to its owning user ID and provider. A credential cannot be decrypted in another user's context; revoked credentials are rejected. Integration access is rechecked against the user's provider grant on each use, and write operations require explicit confirmation and are audit-logged.
