@@ -235,6 +235,16 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
         )
         assert binary.status_code == 422
 
+        # Highly compressible entries are rejected before decompression to limit ZIP bombs.
+        bomb_buffer = BytesIO()
+        with zipfile.ZipFile(bomb_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("compressed-bomb.txt", b"A" * (512 * 1024))
+        bomb = client.post(
+            f"/api/v1/projects/{project_id}/workspace/import",
+            files={"file": ("bomb.zip", bomb_buffer.getvalue(), "application/zip")},
+        )
+        assert bomb.status_code == 413
+
         events = client.get(f"/api/v1/projects/{project_id}/events")
         assert events.status_code == 200
         event_types = {item["event_type"] for item in events.json()["events"]}
@@ -252,3 +262,21 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+def test_workspace_paths_reject_windows_and_secret_file_variants():
+    import pytest
+    from fastapi import HTTPException
+
+    invalid_paths = [
+        r"..\\outside.py",
+        r"C:\\Users\\alice\\secret.txt",
+        r"\\\\server\\share\\secret.txt",
+        ".env.local",
+        "src/id_ed25519",
+        "certificates/server.p12",
+        "src/credentials.json",
+    ]
+    for candidate in invalid_paths:
+        with pytest.raises(HTTPException) as error:
+            projects.safe_workspace_path(candidate)
+        assert error.value.status_code == 422
