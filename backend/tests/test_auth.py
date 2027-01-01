@@ -92,8 +92,18 @@ def test_login_session_csrf_and_logout(monkeypatch):
                 )
                 assert friend_login.status_code == 200
                 friend_csrf = friend_login.json()["csrf_token"]
+                friend_memory = friend_client.post(
+                    "/api/v1/memories",
+                    headers={"X-CSRF-Token": friend_csrf},
+                    json={"content": "Recuerdo privado de friend1"},
+                )
+                assert friend_memory.status_code == 201
+                friend_memory_id = friend_memory.json()["id"]
                 forbidden_admin = friend_client.get("/api/v1/admin/users")
                 assert forbidden_admin.status_code == 403
+                # A different account cannot read another user private memory.
+                cross_account_memory = client.get(f"/api/v1/memories/{friend_memory_id}")
+                assert cross_account_memory.status_code == 404
                 blocked = client.patch(
                     f"/api/v1/admin/users/{friend_id}/status",
                     headers={"X-CSRF-Token": csrf},
