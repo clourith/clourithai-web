@@ -113,7 +113,9 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_auth
     return user
 
 
-async def require_admin(user: User = Depends(get_current_user)) -> User:
+async def require_admin(request: Request, user: User = Depends(get_current_user)) -> User:
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        validate_csrf(request)
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Administrator permission required")
     return user
