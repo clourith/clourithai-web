@@ -302,6 +302,7 @@ async def search_private_knowledge(
 
 # Register local embedding-backed retrieval routes on the existing private knowledge router.
 import app.knowledge_rag  # noqa: E402,F401
+import app.artifact_generation  # noqa: E402,F401
 
 # Register structured DOCX/PDF/XLSX/ZIP generation on the private File Manager router.
 import app.artifact_generation  # noqa: E402,F401
