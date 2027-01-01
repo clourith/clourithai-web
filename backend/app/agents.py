@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import re
 import tomllib
@@ -300,7 +301,9 @@ def scan_source_text(path: str, source: str, max_findings: int = MAX_STATIC_FIND
     findings: list[dict[str, Any]] = []
     if max_findings <= 0:
         return findings
-    for line_number, line in enumerate(source.splitlines(), start=1):
+    # Iterate lazily: str.splitlines() materializes a list containing every
+    # line, which can multiply memory use for newline-heavy untrusted files.
+    for line_number, line in enumerate(io.StringIO(source), start=1):
         for rule_id, severity, pattern in STATIC_RULES:
             if pattern.search(line):
                 findings.append({
