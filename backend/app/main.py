@@ -474,8 +474,7 @@ async def create_memory(payload: MemoryCreate, db: AsyncSession = Depends(get_db
     return memory
 
 
-@app.get("/api/v1/memories/search", response_model=list[MemoryResponse],
-         dependencies=[Depends(require_admin)])
+@app.get("/api/v1/memories/search", response_model=list[MemoryResponse])
 async def search_memories(
     q: str | None = Query(default=None, max_length=500),
     scope: MemoryScope | None = None,
@@ -504,8 +503,7 @@ async def search_memories(
     return list((await db.execute(stmt)).scalars().all())
 
 
-@app.get("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
-         dependencies=[Depends(require_admin)])
+@app.get("/api/v1/memories/{memory_id}", response_model=MemoryResponse)
 async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
                     current_user: User = Depends(require_api_token)) -> Memory:
     memory = (await db.execute(select(Memory).where(
@@ -516,8 +514,7 @@ async def get_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
     return memory
 
 
-@app.patch("/api/v1/memories/{memory_id}", response_model=MemoryResponse,
-           dependencies=[Depends(require_admin)])
+@app.patch("/api/v1/memories/{memory_id}", response_model=MemoryResponse)
 async def update_memory(memory_id: UUID, payload: MemoryUpdate,
                         db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> Memory:
@@ -537,8 +534,7 @@ async def update_memory(memory_id: UUID, payload: MemoryUpdate,
     return memory
 
 
-@app.delete("/api/v1/memories/{memory_id}", status_code=204,
-            dependencies=[Depends(require_admin)])
+@app.delete("/api/v1/memories/{memory_id}", status_code=204)
 async def delete_memory(memory_id: UUID, db: AsyncSession = Depends(get_db),
                         current_user: User = Depends(require_api_token)) -> None:
     memory = (await db.execute(select(Memory).where(
