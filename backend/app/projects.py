@@ -4,11 +4,11 @@ import hashlib
 import json
 import re
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
@@ -570,3 +570,90 @@ async def export_project_workspace(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}-workspace.zip"'},
     )
+
+
+WORKSPACE_IMPORT_MAX_BYTES = 10 * 1024 * 1024
+
+
+@router.post("/projects/{project_id}/workspace/import", status_code=201)
+async def import_project_workspace_zip(
+    project_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _write_guard(request)
+    project = await owned_project(db, str(project_id), user.id)
+    if project.status == "archived":
+        raise HTTPException(status_code=409, detail="Cannot edit an archived project")
+    if not (file.filename or "").lower().endswith(".zip"):
+        raise HTTPException(status_code=415, detail="Only ZIP workspace archives are accepted")
+    raw = await file.read(WORKSPACE_IMPORT_MAX_BYTES + 1)
+    if len(raw) > WORKSPACE_IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Workspace ZIP exceeds the 10 MiB compressed upload limit")
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty workspace archive")
+
+    incoming: dict[str, str] = {}
+    total_bytes = 0
+    try:
+        with ZipFile(BytesIO(raw), "r") as archive:
+            entries = [info for info in archive.infolist() if not info.is_dir()]
+            if len(entries) > WORKSPACE_MAX_FILES:
+                raise HTTPException(status_code=413, detail="Workspace ZIP contains too many files")
+            for info in entries:
+                relative_path = safe_workspace_path(info.filename)
+                mode = (info.external_attr >> 16) & 0o170000
+                if mode == 0o120000 or (mode not in {0, 0o100000}):
+                    raise HTTPException(status_code=422, detail="Links and special files are not allowed in workspace ZIPs")
+                if info.flag_bits & 0x1:
+                    raise HTTPException(status_code=422, detail="Encrypted ZIP entries are not supported")
+                if info.file_size > WORKSPACE_FILE_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="A workspace ZIP file exceeds 512 KiB")
+                if info.file_size and (info.compress_size == 0 or info.file_size > max(1, info.compress_size) * 100):
+                    raise HTTPException(status_code=413, detail="Suspicious ZIP compression ratio")
+                total_bytes += info.file_size
+                if total_bytes > WORKSPACE_TOTAL_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Workspace ZIP exceeds the 10 MiB expanded limit")
+                content = archive.read(info).decode("utf-8")
+                if relative_path in incoming:
+                    raise HTTPException(status_code=422, detail="Duplicate paths in workspace ZIP")
+                incoming[relative_path] = content
+    except HTTPException:
+        raise
+    except (BadZipFile, RuntimeError, UnicodeDecodeError, OSError, ValueError):
+        raise HTTPException(status_code=422, detail="Invalid or unsupported workspace ZIP archive")
+
+    if not incoming:
+        raise HTTPException(status_code=422, detail="Workspace ZIP contains no regular files")
+    await db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
+    existing = (await db.execute(select(ProjectWorkspaceFile).where(
+        ProjectWorkspaceFile.project_id == project.id,
+        ProjectWorkspaceFile.owner_user_id == user.id,
+    ).with_for_update())).scalars().all()
+    existing_paths = {item.relative_path for item in existing}
+    duplicates = sorted(existing_paths.intersection(incoming))
+    if duplicates:
+        raise HTTPException(status_code=409, detail={
+            "message": "El ZIP contiene rutas que ya existen. No se ha importado ningún archivo.",
+            "conflicts": duplicates[:50],
+        })
+    if len(existing) + len(incoming) > WORKSPACE_MAX_FILES or sum(item.size_bytes for item in existing) + total_bytes > WORKSPACE_TOTAL_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Project workspace quota reached")
+
+    for relative_path, content in incoming.items():
+        encoded = content.encode("utf-8")
+        db.add(ProjectWorkspaceFile(
+            project_id=project.id,
+            owner_user_id=user.id,
+            relative_path=relative_path,
+            content=content,
+            sha256=hashlib.sha256(encoded).hexdigest(),
+            size_bytes=len(encoded),
+        ))
+    await add_event(db, project, user, "workspace.archive.imported", {
+        "file_count": len(incoming), "total_bytes": total_bytes,
+    })
+    await db.commit()
+    return {"imported": len(incoming), "total_bytes": total_bytes, "execution_enabled": False}
