@@ -128,3 +128,20 @@ No habilitar compartición ni ejecuciones programadas hasta completar las prueba
 - Se añade `backend/Dockerfile.worker` como imagen/servicio separado. En Coolify debe crearse un segundo servicio desde el mismo repositorio y contexto `backend`, usando ese Dockerfile. Debe compartir exactamente `DATABASE_URL`, `N8N_WEBHOOK_BASE_URL`, `AUTOMATION_WEBHOOK_SECRET` y `AUTOMATION_TIMEOUT_SECONDS` con Core; no debe publicar puertos. El worker debe arrancar solo después de aplicar migraciones y confirmar la conectividad a PostgreSQL y n8n.
 - El endpoint confirma que n8n aceptó la petición HTTP; no representa la finalización de pasos posteriores del workflow. Para seguimiento real, el workflow debe llamar a un callback autenticado de resultado que se implementará en una fase posterior.
 - La cancelación solo es garantizable antes de que el worker reclame/despache la ejecución. Una vez enviada a n8n, la cancelación remota requiere soporte explícito del workflow y todavía no se ofrece.
+
+
+## Callback autenticado de finalización n8n
+
+El webhook inicial solo confirma que n8n aceptó la solicitud. El estado permanece `running` hasta que el workflow envía el resultado final a `POST /api/v1/automation-callback/{run_id}`.
+
+El callback acepta únicamente `status` (`succeeded` o `failed`), `summary` (máximo 240 caracteres) y `error_code` (opcional, máximo 80). Debe enviar `X-ClourithAI-Timestamp` (Unix seconds) y `X-ClourithAI-Signature`.
+
+Firma HMAC-SHA256:
+1. Serializar el objeto JSON con claves ordenadas, separadores `,` y `:`, UTF-8 y sin espacios ASCII extra.
+2. Calcular `digest = SHA256(raw_body).hexdigest()`.
+3. Firmar el texto `timestamp.run_id.digest` con `AUTOMATION_WEBHOOK_SECRET`.
+4. Enviar el hexadecimal de HMAC-SHA256 en `X-ClourithAI-Signature`.
+
+Se rechazan timestamps con más de cinco minutos de diferencia. Los callbacks repetidos después de un estado terminal son idempotentes. El workflow de n8n debe guardar el run_id recibido y llamar al callback al terminar, tanto en éxito como en error; si no lo hace, la ejecución queda en `running` hasta intervención/recuperación.
+
+No incluir secretos, tokens de proveedores ni contenido privado innecesario en el callback. El secreto HMAC se configura en Core y n8n mediante credenciales/variables protegidas, nunca dentro del frontend ni en el repositorio.
