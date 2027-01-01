@@ -1995,3 +1995,50 @@ footer span {
 .integration-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .integration-actions .secondary-action { padding: 6px 9px; font-size: 10px; }
 .integration-actions .secondary-action:disabled { opacity: .45; cursor: not-allowed; }
+
+.agent-search-form {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.agent-search-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(116,139,219,.32);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #eaf0ff;
+  background: #101a31;
+  font: inherit;
+  font-size: 12px;
+}
+.agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.agent-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid rgba(116,139,219,.22);
+  border-radius: 10px;
+  background: rgba(13,22,43,.56);
+  min-width: 0;
+}
+.agent-card > a { color: #a9c0ff; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.agent-card p { margin: 0; color: #c1cce5; font-size: 11px; line-height: 1.5; }
+.agent-card small { color: #8f9fbe; font-size: 10px; line-height: 1.5; }
+.agent-review-status {
+  justify-self: start;
+  border: 1px solid rgba(223,170,93,.35);
+  border-radius: 20px;
+  padding: 4px 8px;
+  color: #e5c28d;
+  font-size: 10px;
+}
+@media (max-width: 620px) {
+  .agent-search-form { align-items: stretch; flex-direction: column; }
+  .agent-search-form button { width: 100%; }
+}
