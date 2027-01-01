@@ -44,6 +44,16 @@ fi
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 python3 "$SCRIPT_DIR/validate_archive.py" "$WORK_DIR/files.tar.gz"
+if [[ ! -s "$WORK_DIR/database.dump" ]]; then
+  echo "Database dump is missing or empty." >&2
+  exit 2
+fi
+# Inspect the dump before any destructive database operation.
+docker exec -i "$DB_CONTAINER" pg_restore --list < "$WORK_DIR/database.dump" > "$WORK_DIR/database.contents"
+if [[ ! -s "$WORK_DIR/database.contents" ]]; then
+  echo "Database dump inventory is empty; refusing restore." >&2
+  exit 2
+fi
 
 docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$WORK_DIR/database.dump"
 tar -xzf "$WORK_DIR/files.tar.gz" -C "$FILES_PATH"
