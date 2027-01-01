@@ -490,3 +490,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Planner mode persists the assistant response against the actual integrator/advisor model, not the worker model. This keeps conversation history and model attribution aligned with the model that generated the final response; a regression test checks the stored assistant message.
 
 - Planner output is normalized for whitespace and duplicate tasks (case-insensitive) are rejected before worker calls, preventing the planner from wasting model execution on repeated subtasks. A regression test covers normalized duplicates.
+
+
+## Multi-agent context budget
+
+- The collaboration endpoint caps serialized recent conversation history at 16,000 characters before adding the current request and retrieved private knowledge context. When the history exceeds the cap, the oldest portion is omitted and the most recent content is retained.
+- Invalid or non-user/assistant history entries are ignored when building the prompt. Automated tests cover the size cap, preservation of recent messages and role filtering.
+- This bounds one source of prompt growth; the current request, retrieved RAG excerpts and model outputs retain their own independent limits.
