@@ -260,6 +260,12 @@ def test_worker_blocks_queued_run_after_grant_revocation(tmp_path, monkeypatch):
                 row = await db.get(AutomationRun, "run-1")
                 assert row.status == "failed"
                 assert row.error_code == "permission_revoked"
+                from app.db import UserNotification
+                notifications = (await db.execute(select(UserNotification).where(
+                    UserNotification.user_id == "user-a"
+                ))).scalars().all()
+                assert len(notifications) == 1
+                assert notifications[0].event_type == "automation_failed"
         asyncio.run(verify())
     finally:
         asyncio.run(engine.dispose())
