@@ -9,7 +9,7 @@
 | Área | Estado real |
 |---|---|
 | Backend FastAPI y configuración | Base implementada; endurecimiento y pruebas de despliegue pendientes |
-| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0010; unión de ramas automation/integration validada por CI |
+| Persistencia SQLAlchemy y Alembic | Migraciones 0001–0011; unión de ramas y tabla de archivos privados validadas por CI |
 | Login multiusuario | Login, sesiones opacas, Argon2id, CSRF, bloqueo de cuentas y revocación de sesiones |
 | Permisos de modelos | Grants por usuario/recurso; catálogo/descargas/model manager reservados a admin |
 | Credenciales API personales | Almacenamiento cifrado y listado enmascarado; adaptadores que consuman/decrifren credenciales de forma efímera pendientes |
@@ -63,7 +63,7 @@
 - La ejecución `53085188244` pasó backend tests y migraciones tras reparar los fallos anteriores.
 - La ejecución `53085826908` pasó los tests de proyectos/tareas y migraciones para la primera implementación.
 - La ejecución `53085969566` pasó los tests y migraciones tras añadir prevención de ciclos en subtareas y validación de nombres no vacíos.
-- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.
+- La ejecución `53088983945` (commit `528abb3`) pasó 27 pruebas, migraciones Alembic, validación JavaScript, build Docker y Nginx.\n- La ejecución `53089724823` pasó 30 pruebas, migración `0011_user_files`, validación JavaScript, build Docker y Nginx.
 - Estos resultados son pruebas automatizadas de backend, no equivalen a una auditoría de seguridad ni a una prueba en el VPS.
 
 ## Siguiente orden de trabajo
