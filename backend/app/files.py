@@ -360,6 +360,7 @@ SCAFFOLD_TEMPLATES = {
     "static-web": {"name": "Web estática HTML/CSS/JavaScript", "description": "Sitio responsive sin dependencias de compilación."},
     "fastapi-api": {"name": "API Python FastAPI", "description": "API REST inicial con health check, dependencias y Dockerfile."},
     "python-cli": {"name": "Aplicación Python CLI", "description": "Proyecto Python con pyproject.toml y punto de entrada."},
+    "godot-2d": {"name": "Videojuego 2D Godot", "description": "Proyecto inicial Godot 4 con escena principal y personaje controlable."},
 }
 
 
@@ -381,6 +382,13 @@ def _scaffold_files(template_id: str, project_name: str, description: str) -> di
             "requirements.txt": "fastapi>=0.115,<1\nuvicorn[standard]>=0.30,<1\n",
             "Dockerfile": "FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY app ./app\nEXPOSE 8000\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8000\"]\n",
             "README.md": "# " + title + "\n\n" + safe_description + "\n\nStart locally with uvicorn app.main:app --reload.\n",
+        }
+    if template_id == "godot-2d":
+        return {
+            "project.godot": "; Engine configuration file.\nconfig_version=5\n\n[application]\nconfig/name=" + repr(title) + "\nrun/main_scene=\"res://scenes/main.tscn\"\n\n[display]\nwindow/size/viewport_width=1280\nwindow/size/viewport_height=720\nwindow/size/window_width_override=1280\nwindow/size/window_height_override=720\n",
+            "scenes/main.tscn": '[gd_scene load_steps=2 format=3]\\n\\n[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]\\n\\n[node name="Main" type="Node2D"]\\n\\n[node name="Player" type="CharacterBody2D" parent="."]\\nposition = Vector2(640, 360)\\nscript = ExtResource("1_player")\\n',
+            "scripts/player.gd": "extends CharacterBody2D\\n\\n@export var speed: float = 260.0\\n\\nfunc _physics_process(_delta: float) -> void:\\n    var direction := Input.get_vector(\"ui_left\", \"ui_right\", \"ui_up\", \"ui_down\")\\n    velocity = direction * speed\\n    move_and_slide()\\n",
+            "README.md": "# " + title + "\\n\\n" + safe_description + "\\n\\nAbre la carpeta con Godot 4 y ejecuta la escena principal. Configura los controles ui_left/right/up/down en Input Map si no están definidos.\\n",
         }
     if template_id == "python-cli":
         package_name = re.sub(r"[^a-z0-9-]+", "-", title.lower()).strip("-") or "new-project"
