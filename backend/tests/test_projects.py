@@ -146,6 +146,8 @@ def test_project_workspace_files_are_private_versioned_and_never_executed(monkey
 
         assert client.post(base, json={"relative_path": "../outside.py", "content": "x"}).status_code == 422
         assert client.post(base, json={"relative_path": ".env", "content": "SECRET=x"}).status_code == 422
+        assert client.post(base, json={"relative_path": ".env.development", "content": "SECRET=x"}).status_code == 422
+        assert client.post(base, json={"relative_path": "binary.txt", "content": "\\x00"}).status_code == 422
         assert client.post(base, json={"relative_path": "src/main.py", "content": "print('safe')"}).status_code == 201
         file_meta = client.get(base).json()
         assert file_meta["file_count"] == 1
