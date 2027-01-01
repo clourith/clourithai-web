@@ -377,7 +377,7 @@ async def github_create_branch(token: str, repository: str, branch: str, base: s
                 raise HTTPException(status_code=404, detail="Base branch was not found")
             if base_status >= 400:
                 raise HTTPException(status_code=502, detail="GitHub could not resolve the base branch")
-                        sha = (base_data.get("object") or {}).get("sha")
+            sha = (base_data.get("object") or {}).get("sha")
             if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
                 raise HTTPException(status_code=502, detail="GitHub returned an invalid base commit")
             write_started = True
