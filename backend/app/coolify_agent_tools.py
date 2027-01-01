@@ -70,6 +70,8 @@ async def execute_tool(name: str, arguments: Any, user: User) -> dict[str, Any]:
     """Execute an allowlisted, read-only Coolify query for an administrator."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Administrator permission required")
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=400, detail="Invalid Coolify tool name")
     if name in _TOOL_RESOURCES:
         if not isinstance(arguments, dict) or arguments:
             raise HTTPException(status_code=422, detail="Coolify list tools do not accept arguments")
