@@ -705,13 +705,24 @@ async function reviewAgentRepository(repository) {
         const report = await apiRequest('/api/v1/agents/catalog/review?repo=' + encodeURIComponent(repository));
         const checks = (report.checks || []).map(item => item.id + ': ' + item.status + ' — ' + item.detail).join('\\n');
         const pin = report.pinned_commit_sha || 'No verificado';
+        let supply = null;
+        if (report.commit_pin_verified) {
+            supply = await apiRequest(
+                '/api/v1/agents/catalog/supply-chain?repo=' + encodeURIComponent(repository) +
+                '&commit_sha=' + encodeURIComponent(pin)
+            );
+        }
         window.alert(
             'Revisión preliminar de ' + repository +
             '\\nEstado: ' + report.review_status +
             '\\nCommit fijado: ' + pin +
             '\\nInstalación habilitada: no' +
+            (supply ? '\\nManifiestos: ' + supply.manifest_count +
+                '\\nScripts ejecutables: ' + supply.executable_script_count +
+                '\\nWorkflows CI: ' + supply.workflow_count +
+                '\\nAvisos de cadena de suministro: ' + (supply.warnings.join(', ') || 'ninguno') : '') +
             '\\n\\n' + checks +
-            '\\n\\nNo es una auditoría de seguridad. Revisión manual obligatoria.'
+            '\\n\\nInventario preliminar solamente: no genera SBOM ni escanea CVE. Revisión manual obligatoria.'
         );
         if (currentUser?.role !== 'admin' || !report.commit_pin_verified) return;
         const decision = window.prompt(
