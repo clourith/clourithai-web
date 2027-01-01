@@ -78,7 +78,7 @@ def safe_workspace_path(value: str) -> str:
     if not path or path.startswith("/") or "\\\\" in path or any(ord(ch) < 32 for ch in path):
         raise HTTPException(status_code=422, detail="Invalid workspace path")
     parts = path.split("/")
-    if any(part in {"", ".", ".."} or part.startswith(".git") for part in parts):
+    if any(part in {"", ".", ".."} or part == ".git" for part in parts):
         raise HTTPException(status_code=422, detail="Invalid workspace path")
     if any(part.lower() in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"} or
            part.lower().endswith((".pem", ".key", ".p12", ".pfx")) for part in parts):
