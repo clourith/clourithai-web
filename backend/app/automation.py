@@ -141,8 +141,15 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             response = await client.post(f"{base}/{template.webhook_path}", content=raw, headers=headers)
         if 200 <= response.status_code < 300:
-            row.status = "succeeded"
-            row.response_summary = f"n8n accepted the request (HTTP {response.status_code})"
+            # HTTP 2xx means n8n accepted the webhook, not that the workflow finished.
+            # The workflow must POST its final status to the signed callback endpoint.
+            row.status = "running"
+            row.response_summary = f"n8n accepted the request (HTTP {response.status_code}); awaiting workflow callback"
+            row.finished_at = None
+            if task_run is not None:
+                task_run.status = "running"
+                task_run.summary = row.response_summary
+                task_run.finished_at = None
         else:
             row.status = "failed"
             row.error_code = "n8n_rejected_request"
@@ -159,6 +166,64 @@ async def _dispatch_run(db: AsyncSession, row: AutomationRun, template: Automati
         task_run.summary = row.response_summary
         task_run.error_code = row.error_code
     await db.commit()
+
+
+class AutomationCallback(BaseModel):
+    status: str = Field(pattern="^(succeeded|failed)$")
+    summary: str = Field(default="", max_length=240)
+    error_code: str | None = Field(default=None, max_length=80)
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/api/v1/automation-callback/{run_id}")
+async def automation_callback(
+    run_id: UUID,
+    payload: AutomationCallback,
+    x_clourithai_timestamp: str = Header(alias="X-ClourithAI-Timestamp"),
+    x_clourithai_signature: str = Header(alias="X-ClourithAI-Signature"),
+    db: AsyncSession = Depends(get_db),
+):
+    # This endpoint is called by n8n, not by an end-user session. Authenticate
+    # the exact body and run id with a short-lived HMAC to prevent forged results.
+    if len(settings.automation_webhook_secret.strip()) < 32:
+        raise HTTPException(status_code=503, detail="Automation callback is not configured")
+    try:
+        timestamp_value = int(x_clourithai_timestamp)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid callback signature")
+    now_epoch = int(datetime.now(timezone.utc).timestamp())
+    if abs(now_epoch - timestamp_value) > 300:
+        raise HTTPException(status_code=401, detail="Expired callback signature")
+    raw = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    signed = f"{x_clourithai_timestamp}.{run_id}.{digest}".encode("utf-8")
+    expected = hmac.new(settings.automation_webhook_secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_clourithai_signature):
+        raise HTTPException(status_code=401, detail="Invalid callback signature")
+
+    row = await db.get(AutomationRun, str(run_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Automation run not found")
+    if row.status in {"succeeded", "failed", "cancelled"}:
+        # Idempotent callbacks do not rewrite a terminal result.
+        return run_out(row)
+    if row.status != "running":
+        raise HTTPException(status_code=409, detail="Automation run is not awaiting a callback")
+    now = datetime.now(timezone.utc)
+    row.status = payload.status
+    row.response_summary = payload.summary.strip() or None
+    row.error_code = payload.error_code if payload.status == "failed" else None
+    row.finished_at = now
+    if row.task_run_id:
+        task_run = await db.get(TaskRun, row.task_run_id)
+        if task_run is not None:
+            task_run.status = payload.status
+            task_run.summary = row.response_summary
+            task_run.error_code = row.error_code
+            task_run.finished_at = now
+    await db.commit()
+    await db.refresh(row)
+    return run_out(row)
 
 
 @router.get("/api/v1/automations/templates")
