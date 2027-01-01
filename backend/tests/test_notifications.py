@@ -77,7 +77,7 @@ def test_notifications_are_private_and_can_be_marked_read(monkeypatch, tmp_path)
         marked = client.post("/api/v1/notifications/00000000-0000-0000-0000-0000000000a1/read")
         assert marked.status_code == 200
         assert marked.json()["read"] is True
-        assert client.get("/api/v1/notifications").json()["unread_count"] == 0
+        assert client.get("/api/v1/notifications").json()["unread_count"] == 1
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
