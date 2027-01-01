@@ -292,3 +292,10 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - Arrastrar y soltar, subtareas visuales, calendario y filtros avanzados siguen pendientes.
 
 - El formulario de creación de tareas permite establecer prioridad (baja, normal, alta o urgente) y fecha límite; el tablero muestra ambos datos. Las fechas se envían como timestamps con zona horaria.
+
+
+## Projects & Tasks — agenda de vencimientos
+
+- Añadido endpoint privado de calendario que devuelve tareas con fecha límite de los proyectos propiedad del usuario autenticado, dentro de un intervalo con zona horaria y máximo de 366 días.
+- La respuesta se limita a 500 eventos e incluye proyecto, tarea, estado, prioridad y vencimiento; la consulta nunca devuelve tareas de otras cuentas.
+- La interfaz incorpora una vista Calendario/agenda con filtro de fechas y acceso al proyecto correspondiente. Se trata de una agenda de vencimientos, no todavía de un calendario mensual con arrastrar y soltar.
