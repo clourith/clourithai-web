@@ -290,6 +290,15 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
 
 
 
+
+def test_external_json_structure_enforces_depth_and_node_budgets():
+    from app.agents import json_structure_within_limits
+
+    assert json_structure_within_limits({"results": [{"vulns": []}]})
+    assert not json_structure_within_limits([[[1]]], max_depth=2)
+    assert not json_structure_within_limits([1, 2, 3], max_nodes=3)
+
+
 def test_github_tree_json_reader_enforces_decompressed_byte_budget():
     import asyncio
     import httpx
