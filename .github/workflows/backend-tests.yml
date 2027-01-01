@@ -26,7 +26,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: PYTHONPATH=. pytest -q
       - name: Validate private semantic knowledge and automation callback routes
-        run: PYTHONPATH=. python -c "from app.main import app; paths = app.openapi()['paths']; assert '/api/v1/knowledge/reindex' in paths and '/api/v1/knowledge/retrieve' in paths and '/api/v1/automation-callback/{run_id}' in paths and '/api/v1/transcription' in paths and '/api/v1/notifications' in paths and '/api/v1/admin/audit-events' in paths"
+        run: PYTHONPATH=. python -c "from app.main import app; paths = app.openapi()['paths']; assert '/api/v1/knowledge/reindex' in paths and '/api/v1/knowledge/retrieve' in paths and '/api/v1/automation-callback/{run_id}' in paths and '/api/v1/transcription' in paths and '/api/v1/transcription/status' in paths and '/api/v1/notifications' in paths and '/api/v1/admin/audit-events' in paths"
       - name: Validate database migrations
         run: alembic upgrade head
         env:
