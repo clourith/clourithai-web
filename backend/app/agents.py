@@ -435,6 +435,28 @@ async def fetch_bounded_osv_batch(
             return response.status_code, None
 
 
+async def read_bounded_json_response(response: httpx.Response, max_bytes: int) -> Any | None:
+    """Decode a JSON response only when its decompressed body stays within budget."""
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > max_bytes:
+                return None
+        except ValueError:
+            return None
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in response.aiter_bytes():
+        received += len(chunk)
+        if received > max_bytes:
+            return None
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
 def decode_github_file_content(payload: Any, max_bytes: int) -> bytes | None:
     """Decode bounded GitHub Contents API base64 without accepting malformed input."""
     if not isinstance(payload, dict) or payload.get("encoding") != "base64":
@@ -753,13 +775,16 @@ async def scan_agent_locked_dependencies(
             if commit_response.status_code != 200:
                 raise HTTPException(status_code=502, detail="Could not verify pinned GitHub commit")
             tree_sha = extract_commit_tree_sha(commit_response.json(), sha)
-            tree_response = await client.get(
+            async with client.stream(
+                "GET",
                 f"{GITHUB_API}/repos/{owner}/{name}/git/trees/{tree_sha}",
                 params={"recursive": "1"},
-            )
-            if tree_response.status_code != 200:
-                raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
-            tree_payload = tree_response.json()
+            ) as tree_response:
+                if tree_response.status_code != 200:
+                    raise HTTPException(status_code=502, detail="Could not inspect pinned GitHub tree")
+                tree_payload = await read_bounded_json_response(tree_response, 8_000_000)
+            if not isinstance(tree_payload, dict):
+                raise HTTPException(status_code=422, detail="GitHub tree response is malformed or exceeds the inspection byte limit")
             tree = validate_github_tree(tree_payload.get("tree", []))
             if tree_payload.get("truncated"):
                 raise HTTPException(status_code=422, detail="GitHub tree is truncated; security inventory would be incomplete")
