@@ -25,6 +25,11 @@ def test_learning_pipeline_requires_review_before_memory_candidate(monkeypatch):
             yield session
 
     core.app.dependency_overrides[core.get_db] = override_get_db
+    async def override_admin():
+        from types import SimpleNamespace
+        return SimpleNamespace(id="test-admin", role="admin")
+
+    core.app.dependency_overrides[core.require_admin] = override_admin
     headers = {"Authorization": "Bearer test-token"}
 
     try:
