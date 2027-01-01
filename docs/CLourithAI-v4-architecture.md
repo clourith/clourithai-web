@@ -2,6 +2,8 @@
 
 Estado: diseño inicial, no desplegado. Esta rama no modifica `main` ni los servicios activos del VPS.
 
+- [Multi-Agent Collaboration Engine](MULTI-AGENT-COLLABORATION-ENGINE.md) — colaboración, debate y verificación entre modelos.
+
 ## 1. Objetivo
 
 Convertir ClourithAI en una plataforma modular de IA autoalojada, ampliable por componentes, con prioridad a modelos locales y sin APIs de pago por defecto. La interfaz actual seguirá siendo la puerta de entrada; el sistema nuevo se desarrollará y probará aparte antes de sustituir nada.
@@ -31,6 +33,7 @@ API Gateway / Auth / Session
    v
 ClourithAI Core (orquestador)
    |---- AI Router ---- Ollama / modelos locales / proveedores opcionales
+   |---- Collaboration Engine ---- planners, workers, peer review, debate y síntesis
    |---- Agent Hub ---- Hermes y agentes revisados
    |---- Memory Service ---- PostgreSQL + pgvector (o alternativa compatible)
    |---- Knowledge / RAG ---- documentos, fuentes y citas
