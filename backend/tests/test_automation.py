@@ -699,7 +699,7 @@ def test_cancel_queued_run_prevents_worker_dispatch(monkeypatch, tmp_path):
             ))
             await db.flush()
             db.add(AutomationRun(
-                id="run-cancel", template_id="template-cancel", user_id="user-cancel",
+                id="00000000-0000-0000-0000-00000000ca11", template_id="template-cancel", user_id="user-cancel",
                 idempotency_key="cancel-queued-0001", input_json="{}", status="queued",
             ))
             await db.commit()
@@ -717,14 +717,14 @@ def test_cancel_queued_run_prevents_worker_dispatch(monkeypatch, tmp_path):
     core.app.dependency_overrides[automation.get_current_user] = override_user
     monkeypatch.setattr(automation, "validate_csrf", lambda request: None)
     try:
-        response = TestClient(core.app).post("/api/v1/automations/runs/run-cancel/cancel")
+        response = TestClient(core.app).post("/api/v1/automations/runs/00000000-0000-0000-0000-00000000ca11/cancel")
         assert response.status_code == 200, response.text
         assert response.json()["status"] == "cancelled"
         assert asyncio.run(automation_worker.process_one_run(sessions)) is False
 
         async def verify():
             async with sessions() as db:
-                row = await db.get(AutomationRun, "run-cancel")
+                row = await db.get(AutomationRun, "00000000-0000-0000-0000-00000000ca11")
                 assert row.status == "cancelled"
         asyncio.run(verify())
     finally:
