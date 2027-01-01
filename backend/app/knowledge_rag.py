@@ -181,6 +181,12 @@ async def reindex_private_knowledge(
     db: AsyncSession = Depends(get_db),
 ):
     validate_csrf(request)
+    # Serialize index replacement per account on PostgreSQL. Without this row
+    # lock, two concurrent reindex requests can both delete the old index and
+    # race to insert duplicate (chunk_id, embedding_model) rows.
+    await db.execute(
+        select(User.id).where(User.id == user.id).with_for_update()
+    )
     chunks = list((await db.execute(
         select(FileTextChunk)
         .where(FileTextChunk.owner_user_id == user.id)
