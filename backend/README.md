@@ -295,7 +295,7 @@ The login UI and proxy are code-complete but not yet end-to-end tested against a
 - The reviewer is instructed to treat the first model's draft as untrusted content and not to reveal private step-by-step reasoning.
 - Peer review is not factual verification. External evidence, code tests, and a durable multi-agent planner are future work.
 - No external API provider is called by this module. Direct Ollama calls are made only to the configured local endpoint.
-- CI run `53089092110` passed 27 tests, Alembic migrations, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
+- CI run `53089724823` passed 30 tests, Alembic migrations, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
 
 
 ## Integration Hub — GitHub read-only (initial implementation)
