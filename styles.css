@@ -2429,3 +2429,12 @@ footer span {
     border-radius: 10px;
     background: white;
 }
+
+
+.task-card[draggable="true"] { cursor: grab; }
+.task-card.is-dragging { opacity: .45; cursor: grabbing; }
+.task-column.is-drop-target {
+    outline: 2px dashed var(--accent, #6d8cff);
+    outline-offset: -5px;
+    background: rgba(109, 140, 255, .06);
+}
