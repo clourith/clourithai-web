@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.integrations as integrations
+import app.main as core
+from app.db import Base, IntegrationConnection, ModelAccessGrant, User, UserApiCredential
+
+
+def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'integrations.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    key = b"c" * 32
+    nonce = b"n" * 12
+    token = "ghp_test_personal_access_token"
+    ciphertext = AESGCM(key).encrypt(nonce, token.encode(), b"user-a:github")
+
+    async def setup():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add_all([
+                User(id="user-a", username="alice", username_normalized="alice",
+                     password_hash="unused", role="user", is_active=True),
+                User(id="user-b", username="bob", username_normalized="bob",
+                     password_hash="unused", role="user", is_active=True),
+                ModelAccessGrant(user_id="user-a", resource_type="provider",
+                                 resource_id="github", allowed=True),
+                UserApiCredential(
+                    id="credential-a", user_id="user-a", provider="github", label="Personal GitHub",
+                    encrypted_secret=base64.urlsafe_b64encode(ciphertext).decode(),
+                    nonce=base64.urlsafe_b64encode(nonce).decode(), key_version="v1",
+                    masked_suffix=token[-4:], is_active=True,
+                ),
+            ])
+            await db.commit()
+
+    asyncio.run(setup())
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    current = {"id": "user-a", "role": "user"}
+
+    async def override_user():
+        return SimpleNamespace(id=current["id"], role=current["role"])
+
+    async def fake_github_request(given_token, endpoint, params=None):
+        assert given_token == token
+        if endpoint == "/user":
+            return {"id": 12345, "login": "alice-gh"}, {"x-oauth-scopes": "repo, read:user"}
+        if endpoint == "/user/repos":
+            return [{
+                "id": 88, "full_name": "alice/private-project", "name": "private-project",
+                "description": "Private test", "html_url": "https://github.com/alice/private-project",
+                "private": True, "visibility": "private", "default_branch": "main",
+                "updated_at": "2027-01-01T00:00:00Z", "archived": False, "fork": False,
+                "permissions": {"pull": True, "push": False, "admin": False},
+            }], {}
+        raise AssertionError(endpoint)
+
+    core.app.dependency_overrides[integrations.get_db] = override_db
+    core.app.dependency_overrides[integrations.get_current_user] = override_user
+    monkeypatch.setattr(integrations, "validate_csrf", lambda request: None)
+    monkeypatch.setattr(integrations, "github_request", fake_github_request)
+    monkeypatch.setattr(integrations.settings, "credentials_encryption_key",
+                        base64.urlsafe_b64encode(key).decode())
+
+    try:
+        client = TestClient(core.app)
+        connected = client.post("/api/v1/integrations/github/connect",
+                                json={"credential_id": "credential-a", "label": "Mi GitHub"})
+        assert connected.status_code == 201, connected.text
+        result = connected.json()
+        assert result["external_username"] == "alice-gh"
+        assert result["write_enabled"] is False
+        assert "token" not in connected.text.lower()
+        connection_id = result["id"]
+
+        listed = client.get("/api/v1/integrations/connections")
+        assert listed.status_code == 200
+        assert len(listed.json()["connections"]) == 1
+        assert listed.json()["connections"][0]["external_username"] == "alice-gh"
+
+        repos = client.get(f"/api/v1/integrations/{connection_id}/github/repos")
+        assert repos.status_code == 200
+        assert repos.json()["repositories"][0]["private"] is True
+        assert repos.json()["write_enabled"] is False
+
+        current["id"] = "user-b"
+        assert client.get("/api/v1/integrations/connections").json()["connections"] == []
+        assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
+
+        current["id"] = "user-a"
+        revoked = client.delete(f"/api/v1/integrations/connections/{connection_id}")
+        assert revoked.status_code == 204
+        assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
+
+        async def verify_persisted():
+            async with sessions() as db:
+                row = await db.get(IntegrationConnection, connection_id)
+                assert row.status == "revoked"
+                credential = await db.get(UserApiCredential, "credential-a")
+                assert token not in credential.encrypted_secret
+
+        asyncio.run(verify_persisted())
+    finally:
+        core.app.dependency_overrides.clear()
+        asyncio.run(engine.dispose())
