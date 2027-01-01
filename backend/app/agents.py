@@ -269,6 +269,17 @@ STATIC_RULES = [
 MAX_STATIC_FINDINGS = 500
 
 
+def append_static_finding(
+    findings: list[dict[str, Any]], finding: dict[str, Any],
+    max_findings: int = MAX_STATIC_FINDINGS,
+) -> bool:
+    """Append one metadata-only finding if the global scan budget permits it."""
+    if len(findings) >= max(0, max_findings):
+        return False
+    findings.append(finding)
+    return True
+
+
 def scan_source_text(path: str, source: str, max_findings: int = MAX_STATIC_FINDINGS) -> list[dict[str, Any]]:
     """Return bounded metadata findings without retaining source snippets."""
     findings: list[dict[str, Any]] = []
@@ -766,9 +777,9 @@ async def scan_agent_source_code(
                 path = str(item.get("path") or "")
                 basename = path.rsplit("/", 1)[-1].lower()
                 if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example") or basename in {"id_rsa", "id_ed25519"} or basename.endswith((".pem", ".key", ".p12", ".pfx")):
-                    if len(findings) < MAX_STATIC_FINDINGS:
-                        findings.append({"path": path, "line": None, "rule": "secret_file_present", "severity": "high"})
-                    else:
+                    if not append_static_finding(
+                        findings, {"path": path, "line": None, "rule": "secret_file_present", "severity": "high"}
+                    ):
                         findings_truncated = True
                         skipped += 1
                     continue
