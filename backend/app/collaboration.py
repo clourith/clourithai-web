@@ -96,7 +96,12 @@ async def _ask_authorized_model(
     # End the read transaction before inference so the next model step sees
     # administrator grant changes committed while this model was running.
     await db.commit()
-    return await _ask_model(client, model, system, prompt, max_output_tokens)
+    from app.model_limits import acquire_model_execution_lease, release_model_execution_lease
+    lease_id = await acquire_model_execution_lease(db, user, model)
+    try:
+        return await _ask_model(client, model, system, prompt, max_output_tokens)
+    finally:
+        await release_model_execution_lease(db, lease_id)
 
 
 def parse_collaboration_plan(value: str) -> list[str]:
