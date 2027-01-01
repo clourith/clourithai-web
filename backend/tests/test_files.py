@@ -221,3 +221,34 @@ def test_code_studio_scaffold_is_saved_as_private_downloadable_zip(monkeypatch, 
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+
+def test_private_storage_target_rejects_traversal_and_absolute_paths(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import HTTPException
+
+    root = tmp_path / "private-storage"
+    root.mkdir()
+    monkeypatch.setattr(files.settings, "file_storage_path", str(root))
+
+    for storage_key in ("../outside.blob", "../../etc/passwd", str(tmp_path / "outside.blob")):
+        with pytest.raises(HTTPException) as error:
+            files._storage_target(storage_key)
+        assert error.value.status_code == 500
+
+
+def test_private_storage_target_rejects_symlink_escape(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import HTTPException
+
+    root = tmp_path / "private-storage"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (root / "user-a").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(files.settings, "file_storage_path", str(root))
+
+    with pytest.raises(HTTPException) as error:
+        files._storage_target("user-a/secret.blob")
+    assert error.value.status_code == 500
