@@ -37,6 +37,11 @@ jobs:
       - name: Validate backup and restore scripts
         run: bash -n ops/backup.sh ops/restore.sh
         working-directory: .
+      - name: Validate private SearXNG Compose configuration
+        run: docker compose -f ops/searxng/docker-compose.yml config --quiet
+        env:
+          SEARXNG_SECRET: ci-only-placeholder-secret
+        working-directory: .
       - name: Build Core API container
         run: docker build -t clourithai-core-ci -f Dockerfile .
       - name: Build dedicated automation worker container
