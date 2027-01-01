@@ -22,8 +22,8 @@
 | Knowledge Base | Búsqueda textual privada y recuperación semántica local con embeddings Ollama; índice separado por usuario/modelo, reindexado explícito y consulta top-k con similitud coseno; RAG conectado a colaboración/chat local, fuentes de documentos devueltas y mostradas en UI; extracción de texto de PDF/DOCX, límites de páginas/tamaño y prueba DOCX; pruebas de aislamiento y de inyección de contexto | OCR de documentos escaneados, evaluación de relevancia y prueba real en VPS pendientes. Requiere instalar el modelo de embeddings configurado (por defecto `nomic-embed-text`) y reindexar después de subir nuevos documentos |
 | Agent Hub | Catálogo inicial de proyectos conocidos y búsqueda GitHub integrada en UI; clasificación inicial; instalación permanece desactivada | Revisión profunda de licencia/dependencias, instalación aislada, rollback y permisos mínimos pendientes |
 | Projects & Tasks | CRUD privado, subtareas, estados, prioridades, fechas, eventos mínimos, archivado y aislamiento probado |
-| Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del envío, idempotencia y puente síncrono HMAC; cola duradera/worker y UI pendientes |
-| TaskRun | Tabla de datos solamente; API de ejecución y workers pendientes |
+| Automation Center | Plantillas n8n aprobadas por admin, grants por usuario, ejecuciones privadas, confirmación, cancelación antes del despacho, idempotencia, cola duradera con worker separado, revalidación de cuenta/grant al ejecutar y callback final HMAC con ventana anti-replay; UI avanzada, scheduling, reintentos y notificaciones pendientes |
+| TaskRun | API privada de ejecución asociada a tareas, historial por propietario, estados vinculados a AutomationRun y despacho por worker; callbacks actualizan estado final; cancelación remota después del despacho pendiente |
 | Multi-Agent Collaboration Engine | API local de modos directo/doble revisión/equipo de dos modelos, selección de modelos, grants por usuario, historial privado y ejecución secuencial; UI inicial integrada en el chat | Debate iterativo, planner de subtareas, cola duradera, cancelación granular y verificación factual con herramientas pendientes |
 
 ## Especificado, pero todavía no implementado
@@ -31,7 +31,7 @@
 
 - Interfaz de login, administración de usuarios y permisos.
 - UI de Projects/Tasks, Kanban, calendario y panel de actividad.
-- Automation Center avanzado: cola duradera, workers, scheduling, notificaciones, reintentos con backoff, progreso en tiempo real y puente TaskRun. La primera integración síncrona con n8n ya existe, aún requiere configurar/verificar el receptor HMAC en n8n.
+- Automation Center avanzado: scheduling, notificaciones, reintentos con backoff, progreso en tiempo real, callback HMAC configurado en los workflows n8n y pruebas reales en staging. El worker dedicado requiere servicio independiente en Coolify y compartir DB/configuración con Core.
 - File Manager, Knowledge Base avanzada y búsqueda semántica/vectorial.
 - Web Research y navegador aislado.
 - Integration Hub completo: GitHub escritura controlada, GitLab, Drive, correo, Discord/Telegram, MCP, webhooks y catálogo de conectores. GitHub read-only tiene endpoints y UI conectados; prueba con token real en staging pendiente.
@@ -129,3 +129,13 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La API Web Speech puede utilizar un servicio de reconocimiento del proveedor del navegador y su tratamiento del audio depende del navegador/configuración. Esta implementación no instala Whisper ni procesa el audio localmente en el VPS. Para dictado totalmente local se deberá añadir más adelante un motor Whisper.cpp/faster-whisper en infraestructura propia.
 
 - Validación CI del código de dictado: ejecución `53092296321` completada correctamente. Pasaron pytest, validación de rutas semánticas, migraciones, comprobación JavaScript, build Docker frontend y validación Nginx. La CI no sustituye una prueba manual de permisos de micrófono en un navegador real.
+
+
+## Automation Center — worker y callback de finalización
+
+- Todas las ejecuciones de tareas se despachan mediante el worker durable; el proceso API solo persiste y confirma la solicitud.
+- El worker vuelve a comprobar cuenta activa, plantilla habilitada y grant vigente justo antes del envío a n8n.
+- Se añade `backend/Dockerfile.worker` para un servicio separado sin puerto público.
+- Un HTTP 2xx de n8n ya no se interpreta como ejecución completada: el estado permanece `running` hasta el callback firmado HMAC `POST /api/v1/automation-callback/{run_id}`.
+- El callback autentica timestamp (ventana de cinco minutos), run_id y cuerpo; actualiza AutomationRun y TaskRun de forma atómica e idempotente.
+- Pendiente de staging: desplegar el servicio worker, configurar variables/secretos, actualizar los workflows n8n para llamar al callback y probar reintentos, fallos, reinicios y cancelación.
