@@ -211,6 +211,28 @@ def test_normal_user_cannot_access_model_catalog_or_management_routes(monkeypatc
         core.app.dependency_overrides.clear()
 
 
+
+def test_qwen4_35b_is_blocked_by_current_cpu_vps_memory(monkeypatch):
+    import app.model_manager as manager
+
+    gib = 1024 ** 3
+    monkeypatch.setattr(manager, "current_hardware", lambda: {
+        "cpu_cores": 8,
+        "ram_total_bytes": 24 * gib,
+        "ram_available_bytes": int(17.3 * gib),
+        "disk_free_bytes": 200 * gib,
+    })
+    payload = manager.PullRequest(
+        name="huihui_ai/Qwen4-abliterated:35b-a3b-UD-Q4_K_M",
+        context_length=4096,
+    )
+    with pytest.raises(HTTPException) as blocked:
+        manager.assess_model_pull(payload, model_size_bytes=37 * gib)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["download_started"] is False
+    assert blocked.value.detail["assessment"]["status"] == "not_recommended"
+
+
 def test_qwen4_requires_minimum_ollama_runtime(monkeypatch):
     import asyncio
     import app.model_manager as manager
