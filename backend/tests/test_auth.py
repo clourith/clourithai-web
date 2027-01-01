@@ -186,6 +186,33 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                 )
                 assert friend_revoke.status_code == 204
 
+                # The public model picker must expose only explicitly granted
+                # models; hiding a model in the UI is not the security boundary.
+                class InventoryResponse:
+                    def raise_for_status(self):
+                        return None
+
+                    def json(self):
+                        return {"models": [{"name": "qwen2.5:3b"}, {"name": "llama3:8b"}]}
+
+                class InventoryClient:
+                    def __init__(self, *args, **kwargs):
+                        pass
+
+                    async def __aenter__(self):
+                        return self
+
+                    async def __aexit__(self, *args):
+                        return False
+
+                    async def get(self, url):
+                        return InventoryResponse()
+
+                monkeypatch.setattr(core.httpx, "AsyncClient", InventoryClient)
+                inventory_denied = friend_client.get("/api/v1/models")
+                assert inventory_denied.status_code == 200
+                assert inventory_denied.json()["models"] == []
+
                 # Model access is deny-by-default for normal accounts and can
                 # only be granted or revoked by an administrator.
                 grant_url = f"/api/v1/admin/users/{friend_id}/model-grants"
@@ -200,6 +227,9 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     grant_url, headers={"X-CSRF-Token": csrf}, json=grant_payload,
                 )
                 assert granted.status_code == 200, granted.text
+                inventory_granted = friend_client.get("/api/v1/models")
+                assert inventory_granted.status_code == 200
+                assert [item["name"] for item in inventory_granted.json()["models"]] == ["qwen2.5:3b"]
                 listed_grants = client.get(grant_url)
                 assert listed_grants.status_code == 200
                 assert any(
@@ -214,6 +244,9 @@ def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
                     json={**grant_payload, "allowed": False},
                 )
                 assert revoked.status_code == 200, revoked.text
+                inventory_revoked = friend_client.get("/api/v1/models")
+                assert inventory_revoked.status_code == 200
+                assert inventory_revoked.json()["models"] == []
                 after_revoke = client.get(grant_url)
                 assert after_revoke.status_code == 200
                 assert any(
