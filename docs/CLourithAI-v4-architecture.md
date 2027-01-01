@@ -233,3 +233,54 @@ La web existente usa Nginx estático y `app.js` envía `{sessionId, message}` al
 - Una clave personal no permite saltarse las autorizaciones del administrador: se exige clave válida, permiso del proveedor/modelo y cuota/presupuesto aplicable.
 - El administrador puede revocar el permiso de un proveedor o modelo para una cuenta sin afectar a las demás. El detalle técnico y los tests obligatorios están en `docs/MULTIUSER-MODEL-CONTROL-AND-API-KEYS.md`.
 
+
+
+## 11. Integration Hub — servicios externos, APIs, web y MCP
+
+ClourithAI tendrá un Integration Hub para conectar servicios externos y sitios web sin acoplar cada integración al Core. El diseño es local-first: las conexiones externas son opcionales, se habilitan de forma explícita y nunca se requieren para el chat local con Ollama.
+
+### Tipos de conexión
+- Conectores nativos/API: adaptadores versionados para GitHub, GitLab, n8n, Coolify, Docker y otros servicios con API estable.
+- MCP: clientes MCP para descubrir herramientas y recursos de servidores aprobados, con permisos y esquemas revisados antes de habilitarlos.
+- Webhooks/eventos: recibir eventos autenticados y emitir callbacks firmados, con protección contra repetición.
+- Navegación web: investigación y lectura de páginas públicas; automatización de navegador solo mediante un worker aislado y con dominios/permisos permitidos.
+- Conectores comunitarios: catálogo de extensiones de terceros con repositorio, autor, licencia, versión fijada, actividad, dependencias, permisos solicitados y estado de revisión. Descubrir no equivale a instalar ni ejecutar.
+
+### Control por usuario y por acción
+Cada conexión tendrá propietario o ámbito (personal, shared, admin) y una política por usuario. Los permisos se separan por operación: read, write, admin, execute y delete; no se concede escritura por el mero hecho de permitir lectura. El administrador puede habilitar, limitar o revocar una conexión para usuarios concretos, y los usuarios pueden administrar sus conexiones personales dentro de los proveedores autorizados.
+
+### Credenciales y privacidad
+- OAuth con scopes mínimos cuando el proveedor lo soporte; en otro caso, API token personal o de servicio.
+- Secretos cifrados en servidor con AES-GCM y clave maestra externa a la base de datos; nunca en frontend, prompts, logs o respuestas.
+- Cada usuario usa sus propias credenciales por defecto. Las credenciales compartidas son una excepción explícita del administrador, con alcance y auditoría.
+- El backend resuelve la credencial del usuario propietario justo antes de ejecutar la herramienta y comprueba el permiso en cada invocación.
+- Revocar una conexión invalida sus credenciales/tokens y bloquea nuevas ejecuciones.
+
+### Ejemplo GitHub
+El conector GitHub podrá leer repositorios, ramas, commits, issues y pull requests; proponer cambios, crear ramas y PRs; y ejecutar operaciones de escritura solo si el usuario y el administrador tienen concedidos esos scopes. Borrar repositorios, cambiar configuración sensible, administrar organizaciones o fusionar PRs requerirá una confirmación reforzada y permiso explícito. Nunca se usará una cuenta personal del administrador para ocultar qué usuario inició la acción.
+
+### Seguridad de herramientas
+- Allowlist de conectores, herramientas, hosts y dominios; validación estricta de URLs para evitar SSRF y acceso a redes internas/metadata.
+- Workers separados, sin acceso al socket Docker, secretos globales ni filesystem del host.
+- Timeouts, límites de tamaño, rate limits, presupuestos y cancelación.
+- Aprobación previa para escrituras externas, despliegues, pagos, borrados o acciones irreversibles.
+- Registro de usuario, conexión, herramienta, operación, recurso objetivo, resultado y hora; nunca registrar secretos.
+- Los resultados externos se consideran datos no confiables: no pueden alterar políticas ni instrucciones del sistema.
+
+### API interna propuesta
+- GET /api/v1/integrations/catalog — conectores disponibles y estado de revisión.
+- GET /api/v1/integrations/connections — conexiones visibles para el usuario actual.
+- POST /api/v1/integrations/connections — crear conexión personal o compartida autorizada.
+- PATCH /api/v1/integrations/connections/{id}/permissions — administración de permisos por usuario/operación.
+- POST /api/v1/integrations/connections/{id}/revoke — revocar conexión.
+- POST /api/v1/integrations/tools/{tool_id}/invoke — invocación autenticada con comprobación de permisos y auditoría.
+
+### Orden de implementación
+1. GitHub como primer conector, inicialmente lectura de repositorios y metadatos.
+2. GitHub escritura controlada: ramas, commits y pull requests, con confirmaciones.
+3. n8n y Coolify mediante adaptadores internos limitados.
+4. MCP con registro de servidores aprobados y revisión de herramientas.
+5. Navegador aislado para páginas externas y automatización web.
+6. Catálogo de conectores de terceros y sistema de instalación/actualización/rollback.
+
+Este módulo está especificado como parte del objetivo v4; no debe considerarse disponible en producción hasta implementar adaptadores, migraciones, UI y pruebas de autorización multiusuario.
