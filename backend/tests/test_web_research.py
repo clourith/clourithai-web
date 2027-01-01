@@ -95,6 +95,13 @@ def test_web_research_returns_service_unavailable_when_not_configured(monkeypatc
 
 
 
+
+def test_searxng_json_structure_enforces_depth_and_node_budgets():
+    assert research.search_json_within_limits({"results": [{"title": "x"}]})
+    assert not research.search_json_within_limits([[[1]]], max_depth=2)
+    assert not research.search_json_within_limits([1, 2, 3], max_nodes=3)
+
+
 def test_searxng_json_reader_enforces_response_budget():
     import asyncio
     import httpx
