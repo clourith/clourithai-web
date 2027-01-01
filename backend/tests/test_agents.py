@@ -289,6 +289,40 @@ def test_normal_user_cannot_create_or_manage_agent_reviews(monkeypatch):
 
 
 
+
+def test_github_tree_json_reader_enforces_decompressed_byte_budget():
+    import asyncio
+    import httpx
+    from app.agents import read_bounded_json_response
+
+    class ChunkStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"tree":'
+            yield b'[]}'
+        async def aclose(self):
+            return None
+
+    async def run():
+        async with httpx.AsyncClient() as client:
+            valid = httpx.Response(200, content=b'{"tree":[]}')
+            assert await read_bounded_json_response(valid, 100) == {"tree": []}
+
+            oversized_header = httpx.Response(
+                200, content=b'{"tree":[]}', headers={"content-length": "500"}
+            )
+            assert await read_bounded_json_response(oversized_header, 100) is None
+
+            streamed = httpx.Response(
+                200, stream=ChunkStream(), headers={"content-type": "application/json"}
+            )
+            assert await read_bounded_json_response(streamed, 10) is None
+
+            malformed = httpx.Response(200, content=b"not-json")
+            assert await read_bounded_json_response(malformed, 100) is None
+
+    asyncio.run(run())
+
+
 def test_osv_batch_fetch_enforces_response_size_and_validates_json():
     import asyncio
     import httpx
