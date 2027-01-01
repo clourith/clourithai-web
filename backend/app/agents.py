@@ -717,7 +717,7 @@ async def scan_agent_locked_dependencies(
                     continue
                 try:
                     parsed = parse_locked_dependencies(path, raw.decode("utf-8"))
-                except (UnicodeDecodeError, ValueError, TypeError, json.JSONDecodeError):
+                except (UnicodeDecodeError, ValueError, TypeError, RecursionError):
                     continue
                 for item in parsed:
                     dependencies[(item["ecosystem"], item["name"], item["version"])] = item
