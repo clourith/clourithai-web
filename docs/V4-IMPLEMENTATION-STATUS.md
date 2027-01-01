@@ -312,3 +312,12 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - **Aprobado para sandbox no significa aprobado para instalación**: no se clona ni ejecuta código, no se conceden permisos y `installation_enabled` permanece en `false`. El análisis SBOM/CVE, escaneo de código y worker aislado siguen pendientes.
 
 - Añadido inventario preliminar de cadena de suministro para el árbol Git fijado por SHA: detecta manifiestos de dependencias, workflows CI y scripts de instalación/ejecución; avisa si el árbol GitHub está truncado. No clona ni ejecuta código y no afirma generar SBOM ni escanear CVE. El informe se muestra durante la revisión administrativa.
+
+
+## Web Research — SearXNG configurable
+
+- Añadido endpoint autenticado `GET /api/v1/research/search` y vista de investigación web en la interfaz.
+- El backend consulta un SearXNG configurado por el administrador mediante `SEARXNG_BASE_URL`; no se usa una API de búsqueda de pago ni se envían credenciales de usuario al motor.
+- Los resultados se normalizan, se eliminan etiquetas HTML de títulos y resúmenes y se descartan enlaces con esquemas inseguros, credenciales embebidas o hosts locales/IP privadas. Los enlaces se abren en una pestaña separada.
+- Si SearXNG no está configurado, la API responde 503 de forma explícita. El endpoint no crea citas verificadas ni resume páginas completas; devuelve resultados y snippets para que el usuario abra las fuentes.
+- Pendiente de staging: desplegar/configurar SearXNG en red privada, verificar disponibilidad, límites y política de privacidad del motor.
