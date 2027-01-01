@@ -143,3 +143,30 @@ account name, label, scopes and the non-secret revocation reason; access tokens,
 encrypted credential material and authorization headers must never be copied
 into audit details. Branch creation, file commits and pull-request creation
 retain their separate action audit events.
+
+
+## 10. GitHub write idempotency and reconciliation
+
+GitHub branch creation, file commits and pull-request creation require an
+owner-scoped connection, an explicit confirmation and a caller-supplied
+`Idempotency-Key`. A durable `integration_operations` row is committed before
+the external write. Its unique scope is owner + connection + operation + key;
+the stored SHA-256 request fingerprint prevents reusing a key with changed data.
+
+A successful operation stores its response and action audit event in the same
+local transaction. Repeating the same key and payload returns the stored result
+without another GitHub call or duplicate audit. Concurrent reservations are
+serialized by the database uniqueness constraint. Transport/server failures
+after the external write begins are recorded as `unknown`; the same key is
+non-replayable and the owner can inspect it through the operation-status route.
+The frontend retains the key in session storage until it receives a successful
+response.
+
+The reservation commit releases the initial connection locks, so the backend
+reacquires credential→connection locks before contacting GitHub. Credential
+revocation uses the same lock order. A process crash after GitHub accepts the
+write but before the local success transaction commits leaves an
+`in_progress` record. It is intentionally not replayed automatically: operators
+must inspect GitHub and reconcile the external state. The local database and
+GitHub REST API do not share an atomic transaction; this mechanism prevents
+blind duplicate replays but does not claim distributed exactly-once execution.
