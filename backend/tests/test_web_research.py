@@ -37,13 +37,15 @@ def test_invalid_searxng_endpoint_is_rejected():
 def test_web_research_search_requires_configured_engine_and_returns_normalized_results(monkeypatch):
     class FakeResponse:
         status_code = 200
+        headers = {"content-length": "150"}
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
         def raise_for_status(self):
             return None
-        def json(self):
-            return {"results": [
-                {"title": "<b>Clourith docs</b>", "url": "https://docs.example.org/",
-                 "content": "<p>Documentación <em>técnica</em>.</p>", "engine": "test"}
-            ]}
+        async def aiter_bytes(self):
+            yield b'{"results":[{"title":"<b>Clourith docs</b>","url":"https://docs.example.org/","content":"<p>Documentaci\\u00f3n <em>t\\u00e9cnica</em>.</p>","engine":"test"}]}'
 
     class FakeClient:
         call = None
@@ -53,7 +55,7 @@ def test_web_research_search_requires_configured_engine_and_returns_normalized_r
             return self
         async def __aexit__(self, *args):
             return False
-        async def get(self, url, params):
+        def stream(self, method, url, params):
             type(self).call = (url, params)
             return FakeResponse()
 
