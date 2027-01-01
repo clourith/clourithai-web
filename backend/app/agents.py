@@ -203,7 +203,8 @@ def parse_locked_dependencies(
     if limit == 0:
         return []
     if basename == "requirements.txt":
-        for line in raw_text.splitlines():
+        # Avoid allocating a second list proportional to an untrusted lockfile.
+        for line in io.StringIO(raw_text):
             if len(dependencies) >= limit:
                 break
             line = line.split("#", 1)[0].strip()
