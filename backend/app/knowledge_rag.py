@@ -112,7 +112,6 @@ async def reindex_private_knowledge(
         text("DELETE FROM file_chunk_embeddings WHERE owner_user_id = :owner AND embedding_model = :model"),
         {"owner": user.id, "model": EMBEDDING_MODEL},
     )
-    db.add_all([])  # Keep the transaction managed by this request's async session.
     for chunk, vector in vectors:
         await db.execute(
             text("""
