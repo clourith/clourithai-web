@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.auth import require_admin
 from app.db import ModelAccessGrant, User
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import settings
 from app.hardware import classify_model, current_hardware
@@ -126,14 +126,22 @@ def job_to_response(job: ModelPullJob) -> dict[str, Any]:
     }
 
 
-async def persist_job(job_id: str, **changes: Any) -> None:
+async def persist_job(job_id: str, **changes: Any) -> bool:
+    """Persist a pull-job transition without overwriting a concurrent terminal state."""
+    status = changes.get("status")
+    statement = update(ModelPullJob).where(ModelPullJob.id == job_id)
+    if status == "running":
+        statement = statement.where(ModelPullJob.status.in_({"queued", "running"}))
+    elif status in {"completed", "failed"}:
+        statement = statement.where(ModelPullJob.status.in_({"queued", "running"}))
+    elif status == "cancelled":
+        statement = statement.where(ModelPullJob.status == "cancelling")
+    elif status == "interrupted":
+        statement = statement.where(ModelPullJob.status.in_(ACTIVE_STATUSES))
     async with SessionLocal() as db:
-        job = await db.get(ModelPullJob, job_id)
-        if job is None:
-            return
-        for key, value in changes.items():
-            setattr(job, key, value)
+        result = await db.execute(statement.values(**changes))
         await db.commit()
+        return result.rowcount == 1
 
 
 async def recover_interrupted_pull_jobs(session_factory=SessionLocal) -> int:
@@ -443,14 +451,20 @@ async def get_pull_job(job_id: str) -> dict[str, Any]:
 @router.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_admin)])
 async def cancel_pull_job(job_id: str) -> dict[str, Any]:
     async with SessionLocal() as db:
-        job = await db.get(ModelPullJob, job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Download job not found")
-        if job.status not in ACTIVE_STATUSES:
-            raise HTTPException(status_code=409, detail="Download is no longer active")
-        job.status = "cancelling"
-        job.phase = "cancelling"
+        result = await db.execute(
+            update(ModelPullJob)
+            .where(
+                ModelPullJob.id == job_id,
+                ModelPullJob.status.in_({"queued", "running"}),
+            )
+            .values(status="cancelling", phase="cancelling")
+        )
         await db.commit()
+        if result.rowcount != 1:
+            job = await db.get(ModelPullJob, job_id)
+            if job is None:
+                raise HTTPException(status_code=404, detail="Download job not found")
+            raise HTTPException(status_code=409, detail="Download is no longer active")
     task = job_tasks.get(job_id)
     if task is None or task.done():
         await persist_job(
