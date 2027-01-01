@@ -2312,3 +2312,43 @@ footer span {
     .task-create-form { grid-template-columns: 1fr; }
     .task-create-form button { grid-column: auto; }
 }
+
+
+.calendar-range {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 12px 0 18px;
+}
+.calendar-range label {
+    display: grid;
+    gap: 6px;
+    color: var(--muted, #a4a8b5);
+    font-size: .82rem;
+}
+.calendar-range input {
+    min-width: 180px;
+}
+.calendar-events {
+    display: grid;
+    gap: 10px;
+}
+.calendar-event {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    border: 1px solid var(--border, rgba(255,255,255,.1));
+    border-radius: 12px;
+    background: var(--panel, rgba(255,255,255,.025));
+}
+.calendar-event > div {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+.calendar-event small { color: var(--muted, #a4a8b5); }
+@media (max-width: 560px) {
+    .calendar-event { align-items: flex-start; flex-direction: column; }
+}
