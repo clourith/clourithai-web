@@ -129,15 +129,15 @@ async def require_api_token(
     request: Request,
     authorization: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-) -> None:
+) -> User:
     # Service credentials remain server-to-server only. Browser requests use an
     # opaque HttpOnly session cookie; the API token is never exposed to the SPA.
     if settings.api_token and authorization:
         expected = f"Bearer {settings.api_token}"
         if hmac.compare_digest(authorization, expected):
-            return
+            raise HTTPException(status_code=403, detail="Service tokens cannot access user-scoped endpoints")
     elif not settings.api_token and settings.environment.lower() != "production":
-        return
+        raise HTTPException(status_code=401, detail="A user session is required")
 
     if settings.environment.lower() == "production" and (not settings.api_token or not settings.auth_pepper):
         raise HTTPException(status_code=503, detail="Service authentication is not configured")
