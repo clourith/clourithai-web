@@ -22,6 +22,16 @@ EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
 EMBED_BATCH_SIZE = 16
 MAX_REINDEX_CHUNKS = 2500
 MIN_SIMILARITY = 0.25
+MAX_EMBEDDING_DIMENSIONS = 16384
+
+
+def _validated_vector(value: object) -> list[float]:
+    if not isinstance(value, list) or not value or len(value) > MAX_EMBEDDING_DIMENSIONS:
+        raise ValueError("Ollama returned an invalid embedding shape")
+    vector = [float(item) for item in value]
+    if not all(math.isfinite(item) for item in vector):
+        raise ValueError("Ollama returned a non-finite embedding value")
+    return vector
 
 # Register the table in SQLAlchemy metadata as well as in Alembic so local
 # development/test databases created with Base.metadata.create_all stay aligned.
@@ -44,7 +54,9 @@ class KnowledgeQuery(BaseModel):
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
-    if not left or len(left) != len(right):
+    if not left or len(left) != len(right) or len(left) > MAX_EMBEDDING_DIMENSIONS:
+        return -1.0
+    if not all(math.isfinite(value) for value in (*left, *right)):
         return -1.0
     dot = sum(a * b for a, b in zip(left, right))
     left_norm = math.sqrt(sum(a * a for a in left))
@@ -70,18 +82,18 @@ async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[li
             )
             legacy.raise_for_status()
             vector = legacy.json().get("embedding")
-            if not isinstance(vector, list) or not vector:
-                raise ValueError("Ollama returned an empty legacy embedding")
-            vectors.append([float(item) for item in vector])
+            vectors.append(_validated_vector(vector))
         return vectors
     response.raise_for_status()
     payload = response.json()
     vectors = payload.get("embeddings")
     if not isinstance(vectors, list) or len(vectors) != len(inputs):
         raise ValueError("Ollama returned an unexpected embedding response")
-    if any(not isinstance(vector, list) or not vector for vector in vectors):
-        raise ValueError("Ollama returned an empty embedding")
-    return [[float(value) for value in vector] for vector in vectors]
+    normalized = [_validated_vector(vector) for vector in vectors]
+    dimensions = {len(vector) for vector in normalized}
+    if len(dimensions) != 1:
+        raise ValueError("Ollama returned embeddings with inconsistent dimensions")
+    return normalized
 
 
 async def _require_embedding_model(client: httpx.AsyncClient) -> None:
