@@ -331,3 +331,6 @@ El control del PC es una capacidad planificada; no está activo ni instalado en 
 ## 13. Project & Task Service
 
 La especificación detallada de propiedad, privacidad, entidades, API, integración con n8n, confirmaciones y pruebas de aceptación está en [docs/PROJECT-TASK-AUTOMATION-SPEC.md](PROJECT-TASK-AUTOMATION-SPEC.md). Cada proyecto y sus tareas pertenecen a una cuenta; la compartición queda desactivada hasta implementar permisos explícitos. Las ejecuciones externas usan la identidad y credenciales del usuario propietario, nunca las de otro usuario. Esta especificación no implica que el módulo esté implementado o desplegado.
+
+
+La especificación del protocolo local, emparejamiento, permisos por capacidad, confirmaciones, parada de emergencia, privacidad y actualizaciones del companion está en [docs/DESKTOP-COMPANION-SECURITY-SPEC.md](DESKTOP-COMPANION-SECURITY-SPEC.md). La aplicación no debe instalarse ni habilitarse hasta completar sus pruebas de aceptación.
