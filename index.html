@@ -169,7 +169,13 @@
             <input name="description" maxlength="12000" placeholder="Descripción (opcional)">
             <button class="primary-action" type="submit">Añadir tarea</button>
           </form>
-          <div class="task-list" id="taskList"></div>
+          <div class="task-board" id="taskBoard">
+            <section class="task-column"><h4>Por hacer</h4><div id="taskBacklog" class="task-column-list"></div></section>
+            <section class="task-column"><h4>En curso</h4><div id="taskInProgress" class="task-column-list"></div></section>
+            <section class="task-column"><h4>Bloqueadas</h4><div id="taskBlocked" class="task-column-list"></div></section>
+            <section class="task-column"><h4>Terminadas</h4><div id="taskDone" class="task-column-list"></div></section>
+            <section class="task-column"><h4>Canceladas</h4><div id="taskCancelled" class="task-column-list"></div></section>
+          </div>
         </section>
       </section>
 
