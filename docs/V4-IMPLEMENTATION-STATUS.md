@@ -105,3 +105,5 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - DOCX/PDF aceptan texto y encabezados Markdown básicos; XLSX recibe una matriz JSON y fuerza las celdas a texto para evitar inyección de fórmulas; ZIP acepta hasta 50 archivos de texto, solo nombres simples y sin rutas.
 - Los archivos generados respetan el límite configurado y se almacenan con SHA-256. DOCX/PDF generados también se incorporan a la indexación documental privada.
 - La UI del File Manager incluye un formulario para estos formatos. La generación directa por instrucciones desde el chat requiere un puente de herramientas, aún pendiente.
+
+- Validación CI de File Studio: ejecución `53091763661` completada correctamente: 33 pruebas, rutas semánticas en OpenAPI, migraciones Alembic, validación JavaScript, build Docker y Nginx. Incluye pruebas de generación DOCX/PDF/XLSX/ZIP, descarga privada, protección contra fórmulas en XLSX y rechazo de rutas ZIP.
