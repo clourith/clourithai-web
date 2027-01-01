@@ -123,19 +123,21 @@ loginForm.addEventListener('submit', async (event) => {
 async function logout() {
     logoutButton.disabled = true;
     try {
-        await fetch('/api/v1/auth/logout', {
+        const response = await fetch('/api/v1/auth/logout', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'X-CSRF-Token': csrfToken }
         });
-    } catch (error) {
-        console.error('Error cerrando sesión:', error);
-    } finally {
+        await parseResponse(response);
         if (currentUser) {
             sessionStorage.removeItem(SESSION_STORAGE_PREFIX + currentUser.id);
         }
-        logoutButton.disabled = false;
         showLogin('Has cerrado la sesión.');
+    } catch (error) {
+        console.error('Error cerrando sesión:', error);
+        addMessage('No he podido confirmar el cierre de sesión. Comprueba la conexión e inténtalo de nuevo.', 'assistant');
+    } finally {
+        logoutButton.disabled = false;
     }
 }
 
