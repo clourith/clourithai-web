@@ -106,3 +106,11 @@ def test_collaboration_runs_primary_then_reviewer(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+
+def test_explicit_model_denial_overrides_wildcard_grant():
+    assert collaboration._is_allowed("model-a", {"*", "!deny:model-a"}) is False
+    assert collaboration._is_allowed("model-b", {"*", "!deny:model-a"}) is True
+    assert collaboration._is_allowed("model-a", {"model-a"}) is True
+    assert collaboration._is_allowed("model-a", {"!deny:model-a"}) is False
