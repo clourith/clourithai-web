@@ -59,7 +59,8 @@ def test_postgres_model_limit_serializes_concurrent_reservations():
             assert len(leases) == 1, results
             assert len(denied) == 1 and denied[0].status_code == 429, results
 
-            await release_model_execution_lease(sessions(), leases[0])
+            async with sessions() as db:
+                await release_model_execution_lease(db, leases[0])
             async with sessions() as db:
                 await db.execute(delete(ModelExecutionLease).where(ModelExecutionLease.user_id == user_id))
                 await db.execute(delete(ModelAccessGrant).where(ModelAccessGrant.user_id == user_id))
