@@ -285,7 +285,7 @@ The Nginx image proxies `/api/` to `CORE_API_URL`. Configure this environment va
 The frontend includes authenticated login/session restoration, private conversation history, responsive module navigation, project/task and calendar views, Automation Center, Model Hub, Integration Hub, notifications, administrative controls, Agent Hub, Code Studio and file export actions. These features are implemented in the isolated branch and CI-tested; real browser/device testing against a deployed staging Core remains pending. No production deployment has been performed.
 
 
-## Multi-model collaboration (initial implementation)
+## Multi-model collaboration
 
 - `POST /api/v1/collaboration/run`: authenticated, CSRF-protected local Ollama orchestration.
 - `GET /api/v1/conversations?limit=...` and `GET /api/v1/conversations/{conversation_id}/messages?limit=...`: bounded private history listing and retrieval. Both enforce conversation ownership; the frontend sidebar uses these endpoints.
@@ -295,12 +295,12 @@ The frontend includes authenticated login/session restoration, private conversat
 - Each run is scoped to an owned conversation and reads/writes only that conversation's history.
 - A process-local semaphore serializes collaborative runs to reduce memory pressure on the CPU-only VPS.
 - The reviewer is instructed to treat the first model's draft as untrusted content and not to reveal private step-by-step reasoning.
-- Peer review is not factual verification. External evidence, code tests, and a durable multi-agent planner are future work.
+- Peer review and council/planner outputs are not factual verification. Planner mode now decomposes work into 2–4 bounded tasks and runs local worker/integrator models sequentially; external evidence and tool-based verification remain future work.
 - No external API provider is called by this module. Direct Ollama calls are made only to the configured local endpoint.
 - CI run `53090082437` passed 30 tests, Alembic migrations through `0012_file_text_chunks`, JavaScript validation, Docker build and Nginx validation. Real Ollama staging verification is still pending.
 
 
-## Integration Hub — GitHub read-only (initial implementation)
+## Integration Hub — GitHub read/write with explicit confirmation
 
 - `GET /api/v1/integrations/providers`: lists supported and planned providers.
 - `GET /api/v1/integrations/connections`: lists only the authenticated user's connections.
@@ -328,7 +328,7 @@ The frontend includes authenticated login/session restoration, private conversat
 - Text/code artifacts can also be created with `POST /api/v1/files/generated`; structured PDF/DOCX generation and XLSX export from Markdown tables are available through the chat export actions. Text and supported documents can be extracted and indexed into private chunks, with semantic embeddings/RAG served through the local Ollama endpoint. Upload, archive, page, chunk, response and storage limits are enforced. Antivirus scanning, OCR, retention policies and a full malware-inspection pipeline remain future work.
 
 
-## Private Knowledge Base — textual search (initial implementation)
+## Private Knowledge Base — private semantic search and RAG
 
 - `GET /api/v1/knowledge/search?q=...`: searches text chunks belonging only to the authenticated user.
 - UTF-8 text and code extensions from the File Manager allowlist are indexed at upload or artifact creation.
