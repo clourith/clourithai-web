@@ -1653,9 +1653,10 @@ async function loadAutomations() {
     const templateList = document.getElementById('automationTemplates');
     const runList = document.getElementById('automationRuns');
     try {
-        const [templatesData, runsData] = await Promise.all([
+        const [templatesData, runsData, scheduleData] = await Promise.all([
             apiRequest('/api/v1/automations/templates'),
-            apiRequest('/api/v1/automations/runs')
+            apiRequest('/api/v1/automations/runs'),
+            apiRequest('/api/v1/automations/schedules')
         ]);
         templateList.replaceChildren();
         if (!templatesData.templates.length) addEmptyState(templateList, 'No tienes workflows autorizados. Pide al administrador que habilite alguno.');
@@ -1700,9 +1701,79 @@ async function loadAutomations() {
                 } catch (error) { alert(error.message); run.disabled = false; }
             });
             actions.append(schedule, run);
+            if (!template.requires_confirmation) {
+                const recurring = document.createElement('button');
+                recurring.className = 'small-action';
+                recurring.type = 'button';
+                recurring.textContent = 'Crear repetición';
+                recurring.addEventListener('click', async () => {
+                    const minutesText = window.prompt('Repetir cada cuántos minutos (mínimo 15, máximo 43200):', '1440');
+                    if (!minutesText) return;
+                    const minutes = Number(minutesText);
+                    if (!Number.isInteger(minutes) || minutes < 15 || minutes > 43200) {
+                        window.alert('Indica un intervalo entero entre 15 y 43200 minutos.');
+                        return;
+                    }
+                    if (!window.confirm(
+                        'Se creará una programación que ejecutará "' + template.name +
+                        '" cada ' + minutes + ' minutos hasta que la pauses. ¿Confirmas?'
+                    )) return;
+                    recurring.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/automations/' + encodeURIComponent(template.workflow_key) + '/schedules', {
+                            method: 'POST',
+                            body: JSON.stringify({ interval_seconds: minutes * 60, input: {}, confirm: true })
+                        });
+                        await loadAutomations();
+                    } catch (error) {
+                        window.alert('No se pudo crear la programación: ' + error.message);
+                        recurring.disabled = false;
+                    }
+                });
+                actions.appendChild(recurring);
+            }
             card.append(info, actions);
             templateList.appendChild(card);
         });
+
+        const scheduleList = document.getElementById('automationSchedules');
+        if (scheduleList) {
+            scheduleList.replaceChildren();
+            if (!scheduleData.schedules?.length) addEmptyState(scheduleList, 'No hay programaciones recurrentes.');
+            scheduleData.schedules.forEach(item => {
+                const row = document.createElement('article');
+                row.className = 'run-row';
+                const info = document.createElement('div');
+                const title = document.createElement('b');
+                title.textContent = 'Cada ' + Math.round(item.interval_seconds / 60) + ' minutos';
+                const meta = document.createElement('small');
+                meta.textContent = 'Próxima: ' + new Date(item.next_run_at).toLocaleString() +
+                    (item.last_run_at ? ' · Última: ' + new Date(item.last_run_at).toLocaleString() : '');
+                info.append(title, meta);
+                const state = document.createElement('span');
+                state.className = 'status-text';
+                state.textContent = item.active ? 'Activa' : 'Pausada';
+                const toggle = document.createElement('button');
+                toggle.className = 'small-action';
+                toggle.type = 'button';
+                toggle.textContent = item.active ? 'Pausar' : 'Reanudar';
+                toggle.addEventListener('click', async () => {
+                    toggle.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/automations/schedules/' + encodeURIComponent(item.id), {
+                            method: 'PATCH',
+                            body: JSON.stringify({ active: !item.active })
+                        });
+                        await loadAutomations();
+                    } catch (error) {
+                        window.alert('No se pudo cambiar la programación: ' + error.message);
+                        toggle.disabled = false;
+                    }
+                });
+                row.append(info, state, toggle);
+                scheduleList.appendChild(row);
+            });
+        }
 
         runList.replaceChildren();
         if (!runsData.runs.length) addEmptyState(runList, 'Todavía no has solicitado ninguna ejecución.');
