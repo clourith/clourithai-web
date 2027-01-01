@@ -374,6 +374,11 @@ def test_github_tree_json_reader_enforces_decompressed_byte_budget():
             )
             assert await read_bounded_json_response(oversized_header, 100) is None
 
+            negative_header = httpx.Response(
+                200, content=b'{"tree":[]}', headers={"content-length": "-1"}
+            )
+            assert await read_bounded_json_response(negative_header, 100) is None
+
             streamed = httpx.Response(
                 200, stream=ChunkStream(), headers={"content-type": "application/json"}
             )
