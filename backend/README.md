@@ -358,3 +358,8 @@ Set `SEARXNG_BASE_URL` to the private base URL of a trusted SearXNG instance (fo
 ### Code Studio
 
 `GET /api/v1/files/scaffolds` lists the allowlisted starter templates. `POST /api/v1/files/scaffolds` creates a ZIP in the authenticated user's private file space, enforces their storage quota, and returns a private download URL. Generated code is not executed or deployed.
+
+
+### Private SearXNG deployment
+
+A starter Compose stack is in `ops/searxng/`. Create the external Docker network `clourithai-private` once, deploy the Compose stack, and attach the Core API container to that network. Set `SEARXNG_BASE_URL=http://searxng:8080` and a long random `SEARXNG_SECRET` in Coolify. SearXNG has no published host port in this template. Pin tested image versions before production use; the template currently uses upstream tags for initial setup only.
