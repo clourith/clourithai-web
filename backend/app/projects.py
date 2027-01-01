@@ -242,6 +242,51 @@ async def list_tasks(project_id: UUID, user: User = Depends(get_current_user),
     return {"tasks": [task_out(item) for item in items]}
 
 
+@router.get("/tasks/calendar")
+async def task_calendar(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    start_at = start or now
+    end_at = end or (now + __import__("datetime").timedelta(days=30))
+    if start_at.tzinfo is None or end_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Calendar range must include timezone information")
+    if end_at <= start_at or (end_at - start_at).days > 366:
+        raise HTTPException(status_code=422, detail="Calendar range must be positive and no longer than 366 days")
+    rows = (await db.execute(
+        select(Task, Project.name)
+        .join(Project, Project.id == Task.project_id)
+        .where(
+            Project.owner_user_id == user.id,
+            Task.due_at.is_not(None),
+            Task.due_at >= start_at,
+            Task.due_at <= end_at,
+        )
+        .order_by(Task.due_at, Task.position)
+        .limit(500)
+    )).all()
+    return {
+        "start": start_at.isoformat(),
+        "end": end_at.isoformat(),
+        "events": [
+            {
+                "task_id": task.id,
+                "project_id": task.project_id,
+                "project_name": project_name,
+                "title": task.title,
+                "status": task.status,
+                "priority": task.priority,
+                "due_at": task.due_at.isoformat() if task.due_at else None,
+            }
+            for task, project_name in rows
+        ],
+        "truncated": len(rows) == 500,
+    }
+
+
 @router.get("/tasks/{task_id}")
 async def get_task(task_id: UUID, user: User = Depends(get_current_user),
                    db: AsyncSession = Depends(get_db)):
