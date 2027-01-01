@@ -6,7 +6,7 @@ import tarfile
 from pathlib import PurePosixPath
 
 MAX_MEMBERS = 100_000
-MAX_UNCOMPRESSED_BYTES = 1 << 40
+MAX_UNCOMPRESSED_BYTES = 100 * (1 << 30)
 
 def validate_archive(path: str) -> None:
     members = 0
