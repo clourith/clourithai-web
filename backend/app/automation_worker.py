@@ -32,16 +32,25 @@ async def recover_interrupted_runs(session_factory=SessionLocal) -> int:
         ).with_for_update(skip_locked=True))).scalars().all()
         now = datetime.now(timezone.utc)
         for row in rows:
-            row.status = "failed"
-            row.error_code = "worker_interrupted"
-            row.finished_at = now
-            _add_failure_notification(db, row)
+            # The worker may have crashed before sending, during delivery, or
+            # after n8n accepted the webhook. None of those cases can be
+            # distinguished safely after restart, so preserve callback eligibility.
+            row.status = "running"
+            row.error_code = "n8n_delivery_uncertain"
+            row.response_summary = (
+                "El worker se interrumpió durante el despacho; n8n podría haber "
+                "aceptado la ejecución. Esperando callback firmado o vencimiento."
+            )
+            row.started_at = row.started_at or now
+            row.finished_at = None
             if row.task_run_id:
                 task_run = await db.get(TaskRun, row.task_run_id)
                 if task_run is not None:
-                    task_run.status = "failed"
-                    task_run.error_code = "worker_interrupted"
-                    task_run.finished_at = now
+                    task_run.status = "running"
+                    task_run.error_code = "n8n_delivery_uncertain"
+                    task_run.summary = row.response_summary
+                    task_run.started_at = task_run.started_at or now
+                    task_run.finished_at = None
             recovered += 1
         if recovered:
             await db.commit()
