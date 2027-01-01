@@ -215,7 +215,7 @@ async def _read_bounded_github_json(response: httpx.Response, max_bytes: int = 2
         payload = json.loads(b"".join(chunks))
     except HTTPException:
         raise
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise HTTPException(status_code=502, detail="GitHub returned an invalid response")
     return payload
 
