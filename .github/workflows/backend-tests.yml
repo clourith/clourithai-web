@@ -25,6 +25,8 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: PYTHONPATH=. pytest -q
+      - name: Validate private semantic knowledge routes
+        run: PYTHONPATH=. python -c "from app.main import app; paths = {route.path for route in app.routes}; assert '/api/v1/knowledge/reindex' in paths and '/api/v1/knowledge/retrieve' in paths"
       - name: Validate database migrations
         run: alembic upgrade head
         env:
