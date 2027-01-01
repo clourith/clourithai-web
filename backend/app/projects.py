@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
@@ -428,6 +428,7 @@ async def create_workspace_file(
     if project.status == "archived":
         raise HTTPException(status_code=409, detail="Cannot edit an archived project")
     relative_path = safe_workspace_path(payload.relative_path)
+    await db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     encoded = payload.content.encode("utf-8")
     if b"\\x00" in encoded:
         raise HTTPException(status_code=422, detail="Binary content is not supported in the workspace")
