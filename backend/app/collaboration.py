@@ -21,6 +21,25 @@ from app.knowledge_rag import retrieve_context_for_prompt
 router = APIRouter(prefix="/api/v1/collaboration", tags=["multi-agent-collaboration"])
 _MODEL_SEMAPHORE = asyncio.Semaphore(1)
 
+MAX_CONVERSATION_CONTEXT_CHARS = 16000
+
+
+def _bounded_conversation_context(history: list[dict], max_chars: int = MAX_CONVERSATION_CONTEXT_CHARS) -> str:
+    """Keep the newest conversation context within a predictable prompt budget."""
+    if max_chars < 1:
+        return ""
+    entries = [
+        ("Usuario: " if item.get("role") == "user" else "ClourithAI: ") + item.get("content", "")
+        for item in history
+        if item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str)
+    ]
+    context = "\n".join(entries)
+    if len(context) <= max_chars:
+        return context
+    marker = "[Se ha omitido parte del historial anterior por el límite de contexto.]\n"
+    tail_budget = max(0, max_chars - len(marker))
+    return marker[-max_chars:] + context[-tail_budget:] if tail_budget else marker[-max_chars:]
+
 
 class CollaborationRequest(BaseModel):
     session_id: UUID | None = Field(default=None, alias="sessionId")
@@ -231,10 +250,7 @@ async def run_collaboration(
         for item in reversed(previous)
         if item.role in {"user", "assistant"}
     ]
-    context_text = "\n".join(
-        ("Usuario: " if item["role"] == "user" else "ClourithAI: ") + item["content"]
-        for item in history
-    )
+    context_text = _bounded_conversation_context(history)
     model_prompt = (f"CONTEXTO RECIENTE DE ESTA CONVERSACIÓN:\n{context_text}\n\n" if context_text else "") + payload.prompt
     knowledge_sources: list[dict] = []
     knowledge_status = "not_indexed"
