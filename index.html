@@ -168,6 +168,10 @@
             <div><button class="text-action" id="backToProjects" type="button">← Todos los proyectos</button><h3 id="selectedProjectName"></h3><p id="selectedProjectDescription"></p></div>
             <button class="danger-action" id="archiveProject" type="button">Archivar proyecto</button>
           </div>
+          <div class="project-progress-panel">
+            <div class="project-progress-summary"><b id="projectProgressLabel">0 % completado</b><span id="projectTaskSummary">0 tareas</span></div>
+            <div class="project-progress-track" role="progressbar" aria-label="Progreso del proyecto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="projectProgressTrack"><div id="projectProgressFill"></div></div>
+          </div>
           <form class="inline-form task-create-form" id="createTaskForm">
             <input name="title" required maxlength="200" placeholder="Nueva tarea…">
             <input name="description" maxlength="12000" placeholder="Descripción (opcional)">
