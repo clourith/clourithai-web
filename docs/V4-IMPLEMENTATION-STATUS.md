@@ -282,3 +282,11 @@ Los módulos solo pasan a «implementados» cuando existe código, pruebas y doc
 - La ruta está protegida para administrador y cuenta con pruebas de duplicados y cobertura de revisión.
 
 - La vista de Administración incluye ahora un listado de ejecuciones de aprendizaje y una acción para consultar el informe de calidad y sus avisos. La interfaz no marca ni aprueba conocimiento automáticamente.
+
+
+## Projects & Tasks — tablero Kanban inicial
+
+- La vista de detalle del proyecto presenta tareas en cinco columnas: por hacer, en curso, bloqueadas, terminadas y canceladas.
+- Cada tarjeta muestra título, descripción, prioridad y fecha de vencimiento, y permite cambiar el estado mediante un selector conectado al endpoint privado de tareas.
+- Se conserva el aislamiento por propietario y la validación CSRF del backend. La interfaz se adapta a pantallas estrechas mediante desplazamiento horizontal de columnas.
+- Arrastrar y soltar, subtareas visuales, calendario y filtros avanzados siguen pendientes.
