@@ -233,7 +233,9 @@ async def automation_callback(
     if not hmac.compare_digest(expected, x_clourithai_signature):
         raise HTTPException(status_code=401, detail="Invalid callback signature")
 
-    row = await db.get(AutomationRun, str(run_id))
+    row = (await db.execute(
+        select(AutomationRun).where(AutomationRun.id == str(run_id)).with_for_update()
+    )).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Automation run not found")
     if row.status in {"succeeded", "failed", "cancelled"}:
