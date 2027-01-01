@@ -30,7 +30,7 @@ async def lifespan(_: FastAPI):
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
     from app.model_manager import recover_interrupted_pull_jobs
-    await recover_interrupted_pull_jobs()
+    await recover_interrupted_pull_jobs(SessionLocal)
     yield
     await engine.dispose()
 
