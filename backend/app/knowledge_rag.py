@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+from uuid import uuid4
+
+import httpx
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user, validate_csrf
+from app.config import settings
+from app.db import FileTextChunk, User
+
+from app.files import get_db, knowledge_router
+
+
+EMBEDDING_MODEL = os.getenv("CLOURITHAI_EMBEDDING_MODEL", "nomic-embed-text")
+EMBED_BATCH_SIZE = 16
+MAX_REINDEX_CHUNKS = 2500
+
+
+class KnowledgeQuery(BaseModel):
+    query: str = Field(min_length=3, max_length=1000)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+def _cosine(left: list[float], right: list[float]) -> float:
+    if not left or len(left) != len(right):
+        return -1.0
+    dot = sum(a * b for a, b in zip(left, right))
+    left_norm = math.sqrt(sum(a * a for a in left))
+    right_norm = math.sqrt(sum(b * b for b in right))
+    if not left_norm or not right_norm:
+        return -1.0
+    return dot / (left_norm * right_norm)
+
+
+async def _ollama_embed(client: httpx.AsyncClient, inputs: list[str]) -> list[list[float]]:
+    response = await client.post(
+        f"{settings.ollama_base_url.rstrip('/')}/api/embed",
+        json={"model": EMBEDDING_MODEL, "input": inputs},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    vectors = payload.get("embeddings")
+    if not isinstance(vectors, list) or len(vectors) != len(inputs):
+        raise ValueError("Ollama returned an unexpected embedding response")
+    if any(not isinstance(vector, list) or not vector for vector in vectors):
+        raise ValueError("Ollama returned an empty embedding")
+    return [[float(value) for value in vector] for vector in vectors]
+
+
+async def _require_embedding_model(client: httpx.AsyncClient) -> None:
+    response = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+    response.raise_for_status()
+    installed = {
+        item.get("name") for item in response.json().get("models", [])
+        if isinstance(item, dict)
+    }
+    if EMBEDDING_MODEL not in installed and f"{EMBEDDING_MODEL}:latest" not in installed:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "El modelo de embeddings no está instalado en Ollama.",
+                "required_model": EMBEDDING_MODEL,
+                "action": "El administrador debe instalarlo antes de indexar documentos.",
+            },
+        )
+
+
+@knowledge_router.post("/reindex")
+async def reindex_private_knowledge(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    chunks = list((await db.execute(
+        select(FileTextChunk)
+        .where(FileTextChunk.owner_user_id == user.id)
+        .order_by(FileTextChunk.file_id, FileTextChunk.chunk_index)
+        .limit(MAX_REINDEX_CHUNKS + 1)
+    )).scalars().all())
+    if len(chunks) > MAX_REINDEX_CHUNKS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"El índice supera el límite de {MAX_REINDEX_CHUNKS} fragmentos por operación.",
+        )
+    if not chunks:
+        return {"indexed": 0, "model": EMBEDDING_MODEL, "message": "No hay fragmentos de texto para indexar."}
+
+    vectors: list[tuple[FileTextChunk, list[float]]] = []
+    try:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            await _require_embedding_model(client)
+            for start in range(0, len(chunks), EMBED_BATCH_SIZE):
+                batch = chunks[start:start + EMBED_BATCH_SIZE]
+                embeddings = await _ollama_embed(client, [item.content for item in batch])
+                vectors.extend(zip(batch, embeddings))
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="El modelo local de embeddings ha agotado el tiempo.")
+    except (httpx.HTTPError, ValueError, TypeError):
+        raise HTTPException(status_code=502, detail="No se pudo generar el índice local de embeddings.")
+
+    await db.execute(
+        text("DELETE FROM file_chunk_embeddings WHERE owner_user_id = :owner AND embedding_model = :model"),
+        {"owner": user.id, "model": EMBEDDING_MODEL},
+    )
+    db.add_all([])  # Keep the transaction managed by this request's async session.
+    for chunk, vector in vectors:
+        await db.execute(
+            text("""
+                INSERT INTO file_chunk_embeddings
+                    (id, chunk_id, owner_user_id, embedding_model, embedding_json)
+                VALUES (:id, :chunk_id, :owner, :model, :embedding)
+            """),
+            {
+                "id": str(uuid4()),
+                "chunk_id": chunk.id,
+                "owner": user.id,
+                "model": EMBEDDING_MODEL,
+                "embedding": json.dumps(vector, separators=(",", ":")),
+            },
+        )
+    await db.commit()
+    return {
+        "indexed": len(vectors),
+        "model": EMBEDDING_MODEL,
+        "scope": "current_user_only",
+        "message": "Índice semántico privado actualizado.",
+    }
+
+
+@knowledge_router.post("/retrieve")
+async def retrieve_private_knowledge(
+    payload: KnowledgeQuery,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    validate_csrf(request)
+    rows = (await db.execute(
+        text("""
+            SELECT e.embedding_json, c.content, c.chunk_index, f.id AS file_id,
+                   f.original_name AS filename
+            FROM file_chunk_embeddings e
+            JOIN file_text_chunks c ON c.id = e.chunk_id
+            JOIN user_files f ON f.id = c.file_id
+            WHERE e.owner_user_id = :owner
+              AND c.owner_user_id = :owner
+              AND f.owner_user_id = :owner
+              AND e.embedding_model = :model
+            LIMIT 5000
+        """),
+        {"owner": user.id, "model": EMBEDDING_MODEL},
+    )).mappings().all()
+    if not rows:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Todavía no hay índice semántico para tus documentos.",
+                "action": "Ejecuta primero POST /api/v1/knowledge/reindex.",
+            },
+        )
+    try:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            await _require_embedding_model(client)
+            query_vector = (await _ollama_embed(client, [payload.query]))[0]
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="El modelo local de embeddings ha agotado el tiempo.")
+    except (httpx.HTTPError, ValueError, TypeError):
+        raise HTTPException(status_code=502, detail="No se pudo vectorizar la consulta.")
+
+    ranked = []
+    for row in rows:
+        try:
+            vector = json.loads(row["embedding_json"])
+            score = _cosine(query_vector, vector)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if score >= 0:
+            ranked.append((score, row))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    results = []
+    for score, row in ranked[:payload.limit]:
+        content = row["content"]
+        results.append({
+            "file_id": row["file_id"],
+            "filename": row["filename"],
+            "chunk_index": row["chunk_index"],
+            "similarity": round(score, 4),
+            "excerpt": content[:1200],
+        })
+    return {
+        "query": payload.query,
+        "results": results,
+        "count": len(results),
+        "search_type": "local_ollama_embeddings_cosine",
+        "embedding_model": EMBEDDING_MODEL,
+        "scope": "current_user_only",
+    }
