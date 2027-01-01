@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     app_name: str = "ClourithAI Core API"
     environment: str = "development"
     api_token: str = ""
+    admin_password_hash: str = ""
+    auth_pepper: str = ""
+    auth_session_hours: int = 12
     ollama_base_url: str = "http://ollama-api:11434"
     ollama_model: str = "qwen2.5:3b"
     allowed_origins: str = "https://app.clourithai.es"
