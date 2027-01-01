@@ -215,6 +215,9 @@ def test_github_connections_are_user_owned_and_read_only(monkeypatch, tmp_path):
         current["id"] = "user-b"
         assert client.get("/api/v1/integrations/connections").json()["connections"] == []
         assert client.get(f"/api/v1/integrations/{connection_id}/github/repos").status_code == 404
+        assert client.get(
+            f"/api/v1/integrations/connections/{connection_id}/operations/pull_request.create/github-pr-test-key-0001"
+        ).status_code == 404
 
         current["id"] = "user-a"
 
