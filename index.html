@@ -50,6 +50,7 @@
         <a class="nav-item" href="#" data-view="integrations"><span class="nav-icon">⇄</span> Conexiones</a>
         <a class="nav-item" href="#" data-view="agents"><span class="nav-icon">✧</span> Agentes</a>
         <a class="nav-item" href="#" data-view="research"><span class="nav-icon">⌕</span> Investigación web</a>
+        <a class="nav-item" href="#" data-view="code"><span class="nav-icon">⌘</span> Code Studio</a>
         <a class="nav-item" href="#" data-view="files"><span class="nav-icon">▤</span> Archivos</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
         <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
@@ -359,6 +360,32 @@
         <p class="module-note">ClourithAI puede consultar repositorios y crear pull requests con confirmación explícita. No crea ramas ni commits automáticamente. La creación depende de que tu token tenga permiso de escritura.</p>
       </section>
 
+
+      <section class="module-view hidden" id="codeView">
+        <div class="module-header">
+          <div><div class="eyebrow">CODE STUDIO · GENERACIÓN DE PROYECTOS</div><h2>Code Studio</h2><p>Crea estructuras iniciales descargables para tus aplicaciones y proyectos.</p></div>
+        </div>
+        <div class="panel-card module-panel">
+          <form class="stacked-form" id="codeScaffoldForm">
+            <label>Tipo de proyecto
+              <select name="template_id" id="codeScaffoldTemplate" required>
+                <option value="static-web">Web estática HTML/CSS/JavaScript</option>
+                <option value="fastapi-api">API Python FastAPI</option>
+                <option value="python-cli">Aplicación Python CLI</option>
+              </select>
+            </label>
+            <label>Nombre del proyecto<input name="project_name" required maxlength="100" placeholder="Mi nuevo proyecto"></label>
+            <label>Descripción<textarea name="description" rows="3" maxlength="500" placeholder="Qué quieres construir…"></textarea></label>
+            <button class="primary-action" type="submit">Generar proyecto ZIP</button>
+            <p class="form-feedback" id="codeScaffoldFeedback"></p>
+          </form>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Plantillas disponibles</h3></div>
+          <div id="codeScaffoldCatalog" class="module-list"><div class="empty-state">Cargando plantillas…</div></div>
+        </div>
+        <p class="module-note">Los proyectos se guardan en tus archivos privados y se descargan como ZIP. Esta fase no ejecuta código ni despliega aplicaciones automáticamente.</p>
+      </section>
 
       <section class="module-view hidden" id="researchView">
         <div class="module-header">
