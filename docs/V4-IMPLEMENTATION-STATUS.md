@@ -30,7 +30,7 @@
 
 
 - La interfaz de login, administración, proyectos/tareas, Kanban, calendario y actividad ya está conectada a sus APIs privadas. Sigue pendiente la revisión end-to-end con navegador real, cuentas admin/usuario, sesión expirada, permisos revocados y tamaños móviles.
-- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC y expiración por timeout ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff, progreso en tiempo real, configurar el worker/bridge y callbacks reales en Coolify/n8n, y pruebas end-to-end en staging.
+- Automation Center: cola duradera, worker separado, scheduling recurrente, notificaciones, callback HMAC, expiración por timeout, estados visibles y duración de ejecuciones con refresco periódico ya están implementados y cubiertos por pruebas. Siguen pendientes retries/backoff seguros, progreso interno por etapas comunicado por n8n, configurar el worker/bridge y callbacks reales en Coolify/n8n, y pruebas end-to-end en staging.
 - File Manager, File Studio y Knowledge Base con recuperación semántica privada ya tienen backend y UI inicial; OCR, evaluación de relevancia y prueba real en VPS siguen pendientes.
 - Navegador aislado y verificación/citación de páginas completas. Web Research tiene API SearXNG y UI; requiere desplegar el servicio privado.
 - Integration Hub: GitHub permite lectura, ramas, commits y pull requests con confirmación, permisos y auditoría; las pruebas actuales usan respuestas simuladas. Siguen pendientes prueba con token real en staging, OAuth y conectores GitLab, Drive, correo, Discord/Telegram, MCP y webhooks.
