@@ -212,7 +212,7 @@ TOKEN = "abcdefghijklmnopqrstuvwxyz123456"
 
 
 def test_agent_static_source_scan_caps_finding_count():
-    source = "\\n".join('os.system("unsafe")' for _ in range(1200))
+    source = "\n".join('os.system("unsafe")' for _ in range(1200))
     findings = scan_source_text("agent/install.py", source)
     assert len(findings) == 500
     assert findings[-1]["line"] == 500
