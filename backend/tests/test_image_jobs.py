@@ -1,4 +1,6 @@
 import hashlib
+import json
+import struct
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -10,6 +12,15 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import app.image_jobs as image_jobs
 import app.main as core
 from app.db import Base, ImageJob, ImageModel, ModelAccessGrant, User
+
+
+def _minimal_safetensors() -> bytes:
+    payload = b"\x00" * 1024
+    header = json.dumps({
+        "tensor": {"dtype": "U8", "shape": [len(payload)], "data_offsets": [0, len(payload)]}
+    }, separators=(",", ":")).encode("utf-8")
+    header += b" " * ((8 - len(header) % 8) % 8)
+    return struct.pack("<Q", len(header)) + header + payload
 
 
 @pytest.fixture
@@ -237,7 +248,7 @@ def test_admin_uploads_verifies_reviews_and_activates_checkpoint(image_api, tmp_
     client, sessions = image_api
     admin_id = "image-admin"
     model_id = str(uuid4())
-    checkpoint = b"safe-test-checkpoint" * 128
+    checkpoint = _minimal_safetensors()
     digest = hashlib.sha256(checkpoint).hexdigest()
     model_slug = f"test-model-{model_id[:8]}"
 
