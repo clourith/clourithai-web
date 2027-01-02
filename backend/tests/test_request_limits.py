@@ -124,3 +124,25 @@ def test_request_body_limit_does_not_apply_upload_budget_to_other_routes():
         route_limits={("POST", "/api/v1/files"): 12},
     )
     assert sent[0]["status"] == 413
+
+
+def test_request_body_limit_supports_wildcard_checkpoint_upload_route():
+    sent, _ = _run_middleware(
+        [(b"content-length", b"100")],
+        [{"type": "http.request", "body": b"x" * 100, "more_body": False}],
+        limit=8,
+        path="/api/v1/images/admin/models/abc-123/upload",
+        route_limits={("POST", "/api/v1/images/admin/models/*/upload"): 128},
+    )
+    assert sent[0]["status"] == 200
+
+
+def test_request_body_limit_wildcard_does_not_apply_to_neighbouring_routes():
+    sent, _ = _run_middleware(
+        [(b"content-length", b"100")],
+        [],
+        limit=8,
+        path="/api/v1/images/admin/models/abc-123/review",
+        route_limits={("POST", "/api/v1/images/admin/models/*/upload"): 128},
+    )
+    assert sent[0]["status"] == 413
