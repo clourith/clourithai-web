@@ -162,6 +162,53 @@ async def _set_job(job_id: str, session_factory=SessionLocal, **values) -> None:
         await db.commit()
 
 
+async def _finalize_completed_job(
+    job_id: str, storage_key: str, output_sha256: str, session_factory=SessionLocal
+) -> bool:
+    """Publish a result only if ownership, model state and permission still hold."""
+    async with session_factory() as db:
+        row = await db.scalar(select(ImageJob).where(
+            ImageJob.id == job_id
+        ).with_for_update())
+        if row is None or row.status != "running":
+            return False
+        owner = await db.get(User, row.owner_user_id)
+        model = await db.get(ImageModel, row.model_id)
+        denial = None
+        if row.cancel_requested:
+            denial = "cancelled"
+        elif owner is None or not owner.is_active:
+            denial = "owner_disabled"
+        elif model is None or model.status != "ready" or not model.enabled:
+            denial = "image_model_unavailable"
+        elif owner.role != "admin":
+            grant = await db.scalar(select(ModelAccessGrant.id).where(
+                ModelAccessGrant.user_id == owner.id,
+                ModelAccessGrant.resource_type == "image_model",
+                ModelAccessGrant.resource_id.in_([model.id, "*"]),
+                ModelAccessGrant.allowed.is_(True),
+            ))
+            if grant is None:
+                denial = "image_model_permission_revoked"
+        now = datetime.now(timezone.utc)
+        if denial:
+            row.status = "cancelled" if denial == "cancelled" else "failed"
+            row.error_code = denial
+            row.progress_stage = row.status
+            row.finished_at = now
+            await db.commit()
+            return False
+        row.status = "completed"
+        row.progress_percent = 100
+        row.progress_stage = "completed"
+        row.output_storage_key = storage_key
+        row.output_sha256 = output_sha256
+        row.finished_at = now
+        row.error_code = None
+        await db.commit()
+        return True
+
+
 async def _job_stop_reason(job_id: str, session_factory=SessionLocal) -> str | None:
     async with session_factory() as db:
         row = await db.get(ImageJob, job_id)
@@ -256,6 +303,7 @@ async def process_claimed_job(
         return
 
     temporary_path: Path | None = None
+    final_path: Path | None = None
     try:
         if not snapshot["owner_active"]:
             raise ValueError("owner_disabled")
@@ -359,16 +407,19 @@ async def process_claimed_job(
             os.fsync(tmp.fileno())
         os.replace(temporary_path, target)
         temporary_path = None
+        final_path = target
         digest = hashlib.sha256(image_bytes).hexdigest()
-        await _set_job(
-            job_id, session_factory, status="completed", progress_percent=100,
-            progress_stage="completed", output_storage_key=storage_key,
-            output_sha256=digest, finished_at=datetime.now(timezone.utc), error_code=None,
-        )
+        published = await _finalize_completed_job(job_id, storage_key, digest, session_factory)
+        if not published:
+            final_path.unlink(missing_ok=True)
+            return
+        final_path = None
     except Exception as exc:
         logger.exception("Image job %s failed", job_id)
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+        if final_path is not None:
+            final_path.unlink(missing_ok=True)
         await _set_job(
             job_id, session_factory, status="failed", progress_stage="failed",
             error_code=(str(exc) if isinstance(exc, (ValueError, TimeoutError)) else "image_worker_error")[:80],
