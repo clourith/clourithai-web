@@ -1,10 +1,12 @@
 import hashlib
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from PIL import Image
 
 from app.image_worker import (
@@ -97,7 +99,7 @@ def test_worker_claim_rechecks_grant_and_finalize_rechecks_revocation(tmp_path):
                 id=model_id, slug="sd15-worker", display_name="SD 1.5",
                 checkpoint_file="sd15.safetensors", sha256="a" * 64,
                 license_id="test", status="ready", enabled=True,
-                installed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+                installed_at=datetime.now(timezone.utc),
             ))
             db.add(ModelAccessGrant(
                 id=str(uuid4()), user_id=owner_id, resource_type="image_model",
@@ -114,9 +116,7 @@ def test_worker_claim_rechecks_grant_and_finalize_rechecks_revocation(tmp_path):
         assert claimed == job_id
         async with sessions() as db:
             grant = await db.scalar(
-                __import__("sqlalchemy").select(ModelAccessGrant).where(
-                    ModelAccessGrant.user_id == owner_id
-                )
+                select(ModelAccessGrant).where(ModelAccessGrant.user_id == owner_id)
             )
             await db.delete(grant)
             await db.commit()
