@@ -1715,7 +1715,7 @@ async function loadImageStudioStatus() {
         // Never enable generation based on backend reachability alone. The server
         // must explicitly expose a reviewed, enabled generation workflow.
         const enabled = data.generation_enabled === true;
-        [prompt, aspect, quality, generate, document.getElementById('imageModelSelect')].forEach(control => { if (control) control.disabled = !enabled; });
+        [prompt, aspect, quality, generate, document.getElementById('imageModelSelect'), document.getElementById('imageNegativePrompt')].forEach(control => { if (control) control.disabled = !enabled; });
     } catch (error) {
         state.textContent = 'No se pudo comprobar';
         state.className = 'service-status unavailable';
@@ -1723,7 +1723,7 @@ async function loadImageStudioStatus() {
             ? 'Tu sesión ha caducado. Inicia sesión de nuevo.'
             : 'No se pudo consultar el motor local: ' + error.message;
         availability.textContent = 'No verificado';
-        [prompt, aspect, quality, generate].forEach(control => { if (control) control.disabled = true; });
+        [prompt, aspect, quality, generate, document.getElementById('imageModelSelect'), document.getElementById('imageNegativePrompt')].forEach(control => { if (control) control.disabled = true; });
         if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
     }
 }
