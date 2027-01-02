@@ -17,7 +17,7 @@ RUN git init \
     && git checkout --detach FETCH_HEAD
 
 # Install the CPU-only PyTorch wheels explicitly before ComfyUI's pinned requirements.
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision \
     && pip install --no-cache-dir -r requirements.txt
 
 RUN useradd --create-home --uid 10002 comfyuser \
