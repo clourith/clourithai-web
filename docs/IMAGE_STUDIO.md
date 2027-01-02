@@ -136,3 +136,21 @@ El panel Image Studio incorpora un flujo inicial de instalación controlado por 
 El volumen `image_models` lo comparte el API con el worker en modo lectura y ComfyUI en modo lectura. Un servicio de inicialización fija permisos de directorio para el UID 10001 del API/worker; los checkpoints quedan legibles pero no modificables por ComfyUI. Nginx permite transferencias API de hasta 5 GiB y desactiva el buffering de la petición para el flujo de subida.
 
 **Limitación deliberada de esta primera versión:** la URL de procedencia se guarda como metadato, pero el servidor todavía no descarga archivos desde Internet. La instalación se realiza subiendo el archivo localmente como administrador. Esto evita que una URL registrada pueda convertirse en una petición SSRF o en una descarga arbitraria del servidor. Una futura descarga remota requerirá un descargador aislado con lista de dominios aprobados, validación de redirecciones, límites de tamaño y verificación del hash.
+
+
+## Procedencia remota: política de descarga segura
+
+La API ya no acepta una URL arbitraria como procedencia del catálogo. El campo source_url solo admite páginas canónicas HTTPS de huggingface.co, sin credenciales, puertos alternativos, query strings, fragmentos ni rutas directas /resolve/. Esta URL es exclusivamente informativa: no se descarga nada al registrar un modelo.
+
+La descarga remota no se habilitará mediante una petición HTTP genérica desde el proceso API. Antes de implementarla debe existir un descargador separado, invocado solo por una acción explícita del administrador, con estas barreras obligatorias:
+
+- Entrada por identificador de repositorio, revisión inmutable y nombre de archivo .safetensors; nunca una URL libre suministrada por el navegador.
+- Allowlist exacta de hosts oficiales necesarios para la entrega de Hugging Face. Cada salto de redirección se valida individualmente; máximo de redirecciones pequeño y sin degradar HTTPS.
+- Resolución DNS previa y rechazo de loopback, redes privadas, link-local, multicast, direcciones reservadas y endpoints de metadatos. La conexión TLS debe quedar fijada a la IP pública validada para impedir DNS rebinding entre comprobación y conexión.
+- Egress limitado al descargador; API, ComfyUI y workers de inferencia no reciben permisos generales de salida a Internet.
+- Límite estricto de bytes, tiempo total y velocidad mínima; descarga a un temporal no ejecutable, cálculo SHA-256 en streaming, comparación obligatoria con el hash que registró el administrador y validación Safetensors antes del movimiento atómico.
+- Sin extracción de archivos comprimidos, ejecución de código, plugins, scripts ni carga del checkpoint en el proceso descargador.
+- Cualquier error, redirección no permitida, cambio de hash, exceso de tamaño o fallo de validación elimina el temporal y deja el modelo sin instalar.
+- El resultado queda en estado pending_review, deshabilitado y sin grants automáticos. La revisión de licencia/origen, aprobación, activación y permisos siguen siendo acciones separadas del administrador.
+
+Hasta que la conexión TLS fijada a la IP validada y el aislamiento de egress estén probados con tests de red, el método admitido sigue siendo la subida local del checkpoint desde el panel de administración. Esta decisión es intencional: no se sacrifica la seguridad del VPS para automatizar una descarga.
