@@ -37,8 +37,11 @@ def checkpoint_path(model: ImageModel, models_dir: str | Path) -> Path:
     if not CHECKPOINT_NAME.fullmatch(model.checkpoint_file):
         raise ValueError("unsafe_checkpoint_filename")
     root = Path(models_dir).resolve()
-    target = (root / model.checkpoint_file).resolve()
-    if root not in target.parents or target.is_symlink() or not target.is_file():
+    candidate = root / model.checkpoint_file
+    if candidate.is_symlink():
+        raise ValueError("unsafe_checkpoint_symlink")
+    target = candidate.resolve()
+    if root not in target.parents or not target.is_file():
         raise ValueError("checkpoint_not_installed")
     return target
 
@@ -134,6 +137,14 @@ async def _load_job(job_id: str, session_factory=SessionLocal):
             "status": row.status, "cancel_requested": row.cancel_requested,
             "model_status": model.status if model else None,
             "model_enabled": model.enabled if model else False,
+            "owner_active": bool(await db.scalar(select(User.is_active).where(User.id == row.owner_user_id))),
+            "owner_role": await db.scalar(select(User.role).where(User.id == row.owner_user_id)),
+            "has_model_grant": bool(await db.scalar(select(ModelAccessGrant.id).where(
+                ModelAccessGrant.user_id == row.owner_user_id,
+                ModelAccessGrant.resource_type == "image_model",
+                ModelAccessGrant.resource_id.in_([row.model_id, "*"]),
+                ModelAccessGrant.allowed.is_(True),
+            ))),
             "checkpoint_file": model.checkpoint_file if model else None,
             "checkpoint_sha256": model.sha256 if model else None,
             "installed_at": model.installed_at if model else None,
@@ -168,12 +179,17 @@ def _private_output_path(storage_root: str | Path, owner_id: str, job_id: str) -
     owner = str(UUID(owner_id))
     job = str(UUID(job_id))
     root = Path(storage_root).resolve()
-    relative = f"images/{owner}/{job}.png"
-    target = (root / relative).resolve()
-    if root not in target.parents:
+    images_dir = root / "images"
+    owner_dir = images_dir / owner
+    images_dir.mkdir(parents=True, exist_ok=True)
+    if images_dir.is_symlink():
         raise ValueError("unsafe_output_path")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.parent.is_symlink() or target.exists() or target.is_symlink():
+    owner_dir.mkdir(parents=True, exist_ok=True)
+    if owner_dir.is_symlink():
+        raise ValueError("unsafe_output_path")
+    relative = f"images/{owner}/{job}.png"
+    target = owner_dir / f"{job}.png"
+    if target.exists() or target.is_symlink() or root not in target.resolve().parents:
         raise ValueError("output_path_conflict")
     return target, relative
 
@@ -197,6 +213,10 @@ async def process_claimed_job(
 
     temporary_path: Path | None = None
     try:
+        if not snapshot["owner_active"]:
+            raise ValueError("owner_disabled")
+        if snapshot["owner_role"] != "admin" and not snapshot["has_model_grant"]:
+            raise ValueError("image_model_permission_revoked")
         if snapshot["model_status"] != "ready" or not snapshot["model_enabled"] or not snapshot["installed_at"]:
             raise ValueError("image_model_unavailable")
         model = ImageModel(
@@ -265,7 +285,14 @@ async def process_claimed_job(
             params = urlencode({"filename": filename, "subfolder": "", "type": "output"})
             image_response = await client.get(f"{PRIVATE_COMFY_URL}/view?{params}")
             image_response.raise_for_status()
-            image_bytes = image_response.content
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in image_response.aiter_bytes():
+                total += len(chunk)
+                if total > MAX_OUTPUT_BYTES:
+                    raise ValueError("image_output_too_large")
+                chunks.append(chunk)
+            image_bytes = b"".join(chunks)
             _validate_png(image_bytes, snapshot["width"], snapshot["height"])
 
         target, storage_key = _private_output_path(storage_root, snapshot["owner_user_id"], job_id)
