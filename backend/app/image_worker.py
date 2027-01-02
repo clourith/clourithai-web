@@ -162,10 +162,49 @@ async def _set_job(job_id: str, session_factory=SessionLocal, **values) -> None:
         await db.commit()
 
 
-async def _is_cancel_requested(job_id: str, session_factory=SessionLocal) -> bool:
+async def _job_stop_reason(job_id: str, session_factory=SessionLocal) -> str | None:
     async with session_factory() as db:
         row = await db.get(ImageJob, job_id)
-        return row is None or row.status == "cancelled" or row.cancel_requested
+        if row is None or row.status == "cancelled":
+            return "cancelled"
+        if row.cancel_requested:
+            return "cancelled"
+        owner = await db.get(User, row.owner_user_id)
+        model = await db.get(ImageModel, row.model_id)
+        if owner is None or not owner.is_active:
+            return "owner_disabled"
+        if model is None or model.status != "ready" or not model.enabled:
+            return "image_model_unavailable"
+        if owner.role != "admin":
+            grant = await db.scalar(select(ModelAccessGrant.id).where(
+                ModelAccessGrant.user_id == owner.id,
+                ModelAccessGrant.resource_type == "image_model",
+                ModelAccessGrant.resource_id.in_([model.id, "*"]),
+                ModelAccessGrant.allowed.is_(True),
+            ))
+            if grant is None:
+                return "image_model_permission_revoked"
+        return None
+
+
+async def recover_interrupted_jobs(session_factory=SessionLocal) -> int:
+    """Fail running jobs after a single-worker process restart; never duplicate generation."""
+    recovered = 0
+    async with session_factory() as db:
+        rows = (await db.execute(
+            select(ImageJob).where(ImageJob.status == "running")
+            .with_for_update(skip_locked=True)
+        )).scalars().all()
+        now = datetime.now(timezone.utc)
+        for row in rows:
+            row.status = "failed"
+            row.error_code = "worker_interrupted"
+            row.progress_stage = "failed"
+            row.finished_at = now
+            recovered += 1
+        if recovered:
+            await db.commit()
+    return recovered
 
 
 def _validate_png(data: bytes, width: int, height: int) -> None:
@@ -255,10 +294,15 @@ async def process_claimed_job(
             started = time.monotonic()
             history: dict | None = None
             while time.monotonic() - started < 1800:
-                if await _is_cancel_requested(job_id, session_factory):
+                stop_reason = await _job_stop_reason(job_id, session_factory)
+                if stop_reason:
                     await _interrupt_comfy(client)
-                    await _set_job(job_id, session_factory, status="cancelled",
-                                   progress_stage="cancelled", finished_at=datetime.now(timezone.utc))
+                    final_status = "cancelled" if stop_reason == "cancelled" else "failed"
+                    await _set_job(
+                        job_id, session_factory, status=final_status,
+                        progress_stage=final_status, error_code=stop_reason,
+                        finished_at=datetime.now(timezone.utc),
+                    )
                     return
                 await asyncio.sleep(3)
                 history_response = await client.get(f"{PRIVATE_COMFY_URL}/history/{prompt_id}")
@@ -334,6 +378,9 @@ async def run_worker() -> None:
     poll_seconds = max(1.0, min(float(os.getenv("IMAGE_WORKER_POLL_SECONDS", "3")), 30.0))
     models_dir = os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models")
     storage_root = os.getenv("FILE_STORAGE_PATH", "/data/clourithai/files")
+    recovered = await recover_interrupted_jobs()
+    if recovered:
+        logger.warning("Marked %s interrupted image jobs as failed", recovered)
     logger.info("CPU image worker started")
     while True:
         try:
