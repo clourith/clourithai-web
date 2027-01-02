@@ -1,4 +1,4 @@
-from pathlib import Path\nfrom types import SimpleNamespace\nfrom uuid import uuid4
+import hashlib\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -184,7 +184,7 @@ def test_completed_image_download_uses_private_owner_scoped_storage(image_api, t
                 prompt="private image", width=512, height=512, steps=20,
                 status="completed", progress_percent=100,
                 progress_stage="completed", output_storage_key=storage_key,
-                output_sha256="a" * 64,
+                output_sha256=hashlib.sha256(b"fake-png-content").hexdigest(),
             ))
             await db.commit()
 
