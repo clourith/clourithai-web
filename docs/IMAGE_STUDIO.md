@@ -121,3 +121,18 @@ Se ha añadido el primer recorrido de ejecución, aún no habilitado:
 4. Configurar `IMAGE_BACKEND_URL=http://comfyui:8188` únicamente en staging, activar el perfil opcional con el worker todavía deshabilitado y comprobar conectividad privada.
 5. Ejecutar benchmark 512×512 con un checkpoint revisado; medir RAM pico, CPU y duración, comprobar cancelación, revocación y aislamiento multiusuario.
 6. Solo después, decidir si se habilita el worker en staging. Producción y VPS existente permanecen intactos.
+
+
+## Catálogo e instalación administrativa (2027-01-02)
+
+El panel Image Studio incorpora un flujo inicial de instalación controlado por el administrador:
+
+1. Registrar slug, nombre visible, nombre exacto `.safetensors`, SHA-256 esperado, licencia y URL de procedencia.
+2. Calcular el SHA-256 localmente y cargar el checkpoint desde el panel. El backend transmite el archivo por bloques, con límite de 5 GiB, nombre exacto, escritura temporal, hash coincidente y validación estructural del encabezado safetensors antes de moverlo atómicamente al volumen privado.
+3. Revisar manualmente origen y licencia; aprobar el modelo. La aprobación no lo activa.
+4. Activar el modelo explícitamente y conceder acceso individual a las cuentas que deban utilizarlo. Los permisos pueden revocarse desde el mismo panel.
+5. Desactivar un modelo antes de retirar su checkpoint. La retirada exige confirmación y se bloquea si existen trabajos activos.
+
+El volumen `image_models` lo comparte el API con el worker en modo lectura y ComfyUI en modo lectura. Un servicio de inicialización fija permisos de directorio para el UID 10001 del API/worker; los checkpoints quedan legibles pero no modificables por ComfyUI. Nginx permite transferencias API de hasta 5 GiB y desactiva el buffering de la petición para el flujo de subida.
+
+**Limitación deliberada de esta primera versión:** la URL de procedencia se guarda como metadato, pero el servidor todavía no descarga archivos desde Internet. La instalación se realiza subiendo el archivo localmente como administrador. Esto evita que una URL registrada pueda convertirse en una petición SSRF o en una descarga arbitraria del servidor. Una futura descarga remota requerirá un descargador aislado con lista de dominios aprobados, validación de redirecciones, límites de tamaño y verificación del hash.
