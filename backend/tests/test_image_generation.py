@@ -192,6 +192,9 @@ def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
     _authenticated_user()
     monkeypatch.setattr(images.settings, "image_backend_url", "http://comfyui:8188")
     monkeypatch.setenv("IMAGE_WORKER_ENABLED", "true")
+    async def worker_lock_held():
+        return True
+    monkeypatch.setattr(images, "_image_worker_lock_held", worker_lock_held)
     try:
         cases = [
             ({"queue_running": [["prompt-1", "id", {}]], "queue_pending": []}, "busy", 1, 0, True),
