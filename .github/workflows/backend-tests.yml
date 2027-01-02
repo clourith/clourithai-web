@@ -87,7 +87,10 @@ jobs:
         run: docker build -t clourithai-web-ci .
         working-directory: .
       - name: Validate pinned CPU-only ComfyUI Dockerfile
-        run: python3 -c "from pathlib import Path; p=Path('Dockerfile.comfyui').read_text(); assert 'COMFYUI_COMMIT=756a14f758682361d57a5332f837080b1624df5f' in p; assert 'download.pytorch.org/whl/cpu' in p; assert '\\\"--cpu\\\"' in p; assert 'USER comfyuser' in p; assert 'EXPOSE 8188' in p"
+        run: python3 -c "from pathlib import Path; p=Path('Dockerfile.comfyui').read_text(); assert 'COMFYUI_COMMIT=756a14f758682361d57a5332f837080b1624df5f' in p; assert 'download.pytorch.org/whl/cpu' in p; assert '\\\"--cpu\\\"' in p; assert 'USER comfyuser' in p; assert 'EXPOSE 8188' in p; assert '--disable-all-custom-nodes' in p"
+        working-directory: .
+      - name: Build pinned CPU-only ComfyUI container
+        run: docker build --pull=false -t clourithai-comfyui-cpu-ci -f Dockerfile.comfyui .
         working-directory: .
       - name: Validate generated Nginx configuration
         run: docker run --rm -e CORE_API_URL=http://127.0.0.1:8000 clourithai-web-ci nginx -t
