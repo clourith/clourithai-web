@@ -537,6 +537,28 @@
             <div><b>Privacidad</b><span>Motor previsto en red interna</span></div>
           </div>
         </div>
+        <div class="panel-card module-panel image-admin-panel" id="imageAdminPanel" hidden>
+          <div class="panel-title"><h3>Administración de modelos de imagen</h3><span class="service-status not_configured">Solo administrador</span></div>
+          <p class="module-note">Registra el modelo, calcula su SHA-256 en tu equipo y sube el archivo .safetensors. Se verificará antes de instalarlo. Aprobar y activar son pasos separados.</p>
+          <form id="imageModelRegisterForm" class="image-admin-form">
+            <label>Identificador<input name="slug" required minlength="2" maxlength="100" pattern="[a-z0-9][a-z0-9._-]+" placeholder="stable-diffusion-v1-5"></label>
+            <label>Nombre visible<input name="display_name" required minlength="2" maxlength="160" placeholder="Stable Diffusion 1.5"></label>
+            <label>Nombre exacto del archivo<input name="checkpoint_file" required maxlength="255" pattern="[A-Za-z0-9._-]+\.safetensors" placeholder="model.safetensors"></label>
+            <label>SHA-256 esperado<input name="sha256" required minlength="64" maxlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="64 caracteres hexadecimales"></label>
+            <label>Licencia<input name="license_id" required maxlength="120" placeholder="CreativeML OpenRAIL-M"></label>
+            <label>Origen (URL HTTPS)<input name="source_url" type="url" placeholder="https://huggingface.co/..."></label>
+            <button class="primary-action" type="submit">Registrar modelo</button>
+            <p class="form-feedback" id="imageAdminFeedback">El registro no descarga ni activa el modelo.</p>
+          </form>
+          <div class="image-admin-help">
+            <b>Calcular SHA-256 en Windows</b>
+            <code>Get-FileHash .\model.safetensors -Algorithm SHA256</code>
+            <b>En Linux</b>
+            <code>sha256sum model.safetensors</code>
+          </div>
+          <div class="panel-title"><h3>Catálogo local</h3><button class="secondary-action" id="refreshImageModels" type="button">Actualizar catálogo</button></div>
+          <div id="imageAdminModels" class="image-admin-models"><div class="empty-state">Cargando catálogo…</div></div>
+        </div>
         <div class="panel-card module-panel">
           <div class="panel-title"><h3>Crear una imagen</h3></div>
           <label class="image-prompt-label" for="imagePrompt">Describe la imagen que quieres crear</label>
