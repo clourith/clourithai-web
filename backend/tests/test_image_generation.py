@@ -94,3 +94,52 @@ def test_image_status_reports_comfyui_health_without_exposing_internal_url(monke
         assert "comfyui:8188" not in response.text
     finally:
         core.app.dependency_overrides.clear()
+
+
+def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url):
+            if url.endswith("/system_stats"):
+                return Response({"system": {}})
+            return Response(queue_payload)
+
+    _authenticated_user()
+    monkeypatch.setattr(images.settings, "image_backend_url", "http://comfyui:8188")
+    try:
+        cases = [
+            ({"queue_running": [["prompt-1", "id", {}]], "queue_pending": []}, "busy", 1, 0),
+            ({"queue_running": [], "queue_pending": [["prompt-2", "id", {}]]}, "busy", 0, 1),
+            ({"queue_running": [], "queue_pending": None}, "unknown", None, None),
+            ({"queue_running": []}, "unknown", None, None),
+            ([], "unknown", None, None),
+        ]
+        for queue_payload, expected_state, running, pending in cases:
+            monkeypatch.setattr(images.httpx, "AsyncClient", Client)
+            response = TestClient(core.app).get("/api/v1/images/status")
+            assert response.status_code == 200
+            body = response.json()
+            assert body["queue_state"] == expected_state
+            assert body["queue_running"] == running
+            assert body["queue_pending"] == pending
+            assert body["generation_enabled"] is False
+    finally:
+        core.app.dependency_overrides.clear()
