@@ -1524,6 +1524,9 @@ async function loadImageStudioStatus() {
     state.className = 'service-status not_configured';
     try {
         const data = await apiRequest('/api/v1/images/status');
+        const adminPanel = document.getElementById('imageAdminPanel');
+        if (adminPanel) adminPanel.hidden = currentUser?.role !== 'admin';
+        if (currentUser?.role === 'admin') await loadImageAdminModels();
         provider.textContent = data.provider === 'comfyui' ? 'ComfyUI local' : 'Motor local';
         message.textContent = data.message || 'Estado del motor actualizado.';
         state.textContent = data.state === 'ready' ? 'Motor conectado' :
@@ -1547,6 +1550,207 @@ async function loadImageStudioStatus() {
         if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
     }
 }
+
+async function loadImageAdminModels() {
+    const panel = document.getElementById('imageAdminPanel');
+    const list = document.getElementById('imageAdminModels');
+    if (!panel || !list || currentUser?.role !== 'admin') return;
+    panel.hidden = false;
+    list.replaceChildren();
+    const loading = document.createElement('div');
+    loading.className = 'empty-state';
+    loading.textContent = 'Cargando catálogo…';
+    list.append(loading);
+    try {
+        const data = await apiRequest('/api/v1/images/admin/models');
+        list.replaceChildren();
+        if (!data.models?.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-state';
+            empty.textContent = 'Todavía no hay modelos registrados.';
+            list.append(empty);
+            return;
+        }
+        data.models.forEach(model => {
+            const card = document.createElement('article');
+            card.className = 'image-admin-model';
+            const head = document.createElement('div');
+            head.className = 'image-admin-model-head';
+            const identity = document.createElement('div');
+            const title = document.createElement('strong');
+            title.textContent = model.display_name;
+            const slug = document.createElement('div');
+            slug.className = 'image-admin-model-meta';
+            slug.textContent = model.slug + ' · ' + model.status + (model.enabled ? ' · activo' : ' · inactivo');
+            identity.append(title, slug);
+            const status = document.createElement('span');
+            status.className = 'service-status ' + (model.enabled ? 'healthy' : 'not_configured');
+            status.textContent = model.enabled ? 'Habilitado' : 'Deshabilitado';
+            head.append(identity, status);
+            const meta = document.createElement('div');
+            meta.className = 'image-admin-model-meta';
+            meta.textContent = 'Archivo: ' + model.checkpoint_file + ' · Licencia: ' + model.license_id +
+                ' · Instalado: ' + (model.installed ? 'sí' : 'no') + ' · SHA-256: ' + model.sha256;
+            card.append(head, meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'image-admin-model-actions';
+            if (!model.installed) {
+                const file = document.createElement('input');
+                file.type = 'file';
+                file.accept = '.safetensors,application/octet-stream';
+                file.setAttribute('aria-label', 'Checkpoint para ' + model.display_name);
+                const upload = document.createElement('button');
+                upload.type = 'button';
+                upload.className = 'secondary-action';
+                upload.textContent = 'Subir checkpoint';
+                upload.addEventListener('click', async () => {
+                    const selected = file.files?.[0];
+                    if (!selected) {
+                        setImageAdminFeedback('Selecciona el archivo ' + model.checkpoint_file + '.', true);
+                        return;
+                    }
+                    if (selected.name !== model.checkpoint_file) {
+                        setImageAdminFeedback('El nombre del archivo no coincide con el registrado.', true);
+                        return;
+                    }
+                    upload.disabled = true;
+                    setImageAdminFeedback('Subiendo y verificando SHA-256 y estructura safetensors. No cierres esta página…');
+                    try {
+                        const body = new FormData();
+                        body.append('checkpoint', selected, selected.name);
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/upload', {
+                            method: 'POST', body
+                        });
+                        setImageAdminFeedback('Checkpoint instalado y verificado. Revisa la licencia y aprueba el modelo.');
+                        await loadImageAdminModels();
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo instalar el checkpoint: ' + error.message, true);
+                        upload.disabled = false;
+                    }
+                });
+                actions.append(file, upload);
+            }
+            if (model.installed && model.status !== 'ready') {
+                const approve = document.createElement('button');
+                approve.type = 'button';
+                approve.className = 'secondary-action';
+                approve.textContent = 'Aprobar modelo revisado';
+                approve.addEventListener('click', async () => {
+                    if (!window.confirm('Confirma que has revisado el origen y la licencia de este modelo.')) return;
+                    approve.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/review?approved=true', { method: 'POST' });
+                        setImageAdminFeedback('Modelo aprobado. Sigue deshabilitado hasta que lo actives.');
+                        await loadImageAdminModels();
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo aprobar: ' + error.message, true);
+                        approve.disabled = false;
+                    }
+                });
+                actions.append(approve);
+            }
+            if (model.status === 'ready') {
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = model.enabled ? 'secondary-action' : 'primary-action';
+                toggle.textContent = model.enabled ? 'Desactivar modelo' : 'Activar modelo';
+                toggle.addEventListener('click', async () => {
+                    const enabled = !model.enabled;
+                    if (enabled && !window.confirm('Activar este modelo para que pueda asignarse a usuarios?')) return;
+                    toggle.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/activation?enabled=' + enabled, { method: 'POST' });
+                        setImageAdminFeedback(enabled ? 'Modelo activado. Aún debes conceder acceso a cada usuario.' : 'Modelo desactivado.');
+                        await loadImageAdminModels();
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo cambiar el estado: ' + error.message, true);
+                        toggle.disabled = false;
+                    }
+                });
+                actions.append(toggle);
+            }
+            card.append(actions);
+
+            if (model.enabled) {
+                const grant = document.createElement('div');
+                grant.className = 'image-admin-grant';
+                const userLabel = document.createElement('label');
+                userLabel.textContent = 'ID de usuario';
+                const userInput = document.createElement('input');
+                userInput.type = 'text';
+                userInput.maxLength = 36;
+                userInput.placeholder = 'UUID de la cuenta';
+                userLabel.append(userInput);
+                const grantButton = document.createElement('button');
+                grantButton.type = 'button';
+                grantButton.className = 'secondary-action';
+                grantButton.textContent = 'Autorizar modelo';
+                grantButton.addEventListener('click', async () => {
+                    const userId = userInput.value.trim();
+                    if (!userId) {
+                        setImageAdminFeedback('Introduce el ID de usuario para conceder acceso.', true);
+                        return;
+                    }
+                    grantButton.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/grants', {
+                            method: 'POST',
+                            body: JSON.stringify({ user_id: userId, allowed: true, max_concurrent: 1 })
+                        });
+                        setImageAdminFeedback('Permiso concedido para el usuario indicado.');
+                        userInput.value = '';
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo conceder el permiso: ' + error.message, true);
+                    } finally {
+                        grantButton.disabled = false;
+                    }
+                });
+                grant.append(userLabel, grantButton);
+                card.append(grant);
+            }
+            list.append(card);
+        });
+    } catch (error) {
+        list.replaceChildren();
+        const failed = document.createElement('div');
+        failed.className = 'empty-state';
+        failed.textContent = 'No se pudo cargar el catálogo: ' + error.message;
+        list.append(failed);
+    }
+}
+
+function setImageAdminFeedback(message, isError = false) {
+    const feedback = document.getElementById('imageAdminFeedback');
+    if (!feedback) return;
+    feedback.textContent = message;
+    feedback.dataset.state = isError ? 'error' : 'success';
+}
+
+document.getElementById('imageModelRegisterForm')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form).entries());
+    values.source_url = values.source_url.trim() || null;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    setImageAdminFeedback('Registrando metadatos del modelo…');
+    try {
+        const result = await apiRequest('/api/v1/images/admin/models', {
+            method: 'POST',
+            body: JSON.stringify(values)
+        });
+        form.reset();
+        setImageAdminFeedback('Modelo registrado como pendiente de revisión. Ahora puedes subir el checkpoint desde el catálogo.');
+        await loadImageAdminModels();
+    } catch (error) {
+        setImageAdminFeedback('No se pudo registrar el modelo: ' + error.message, true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById('refreshImageModels')?.addEventListener('click', loadImageAdminModels);
 
 document.getElementById('refreshImageStudio')?.addEventListener('click', loadImageStudioStatus);
 
