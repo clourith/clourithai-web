@@ -273,3 +273,60 @@ def test_worker_stops_operation_when_singleton_lock_monitor_fails():
         await asyncio.gather(monitor, return_exceptions=True)
 
     asyncio.run(scenario())
+
+
+def test_worker_heartbeat_updates_timestamp_when_progress_is_unchanged(tmp_path):
+    import asyncio
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.db import Base, ImageJob, ImageModel, User
+    from app.image_worker import _set_job
+
+    owner_id, model_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
+
+    async def scenario():
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'heartbeat.db'}")
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id=owner_id, username="heartbeat-user", username_normalized="heartbeat-user",
+                password_hash="not-used", role="user", is_active=True,
+            ))
+            db.add(ImageModel(
+                id=model_id, slug="heartbeat-model", display_name="Heartbeat model",
+                checkpoint_file="heartbeat.safetensors", sha256="a" * 64,
+                license_id="test", status="ready", enabled=True,
+                installed_at=datetime.now(timezone.utc),
+            ))
+            db.add(ImageJob(
+                id=job_id, owner_user_id=owner_id, model_id=model_id,
+                idempotency_key="heartbeat-test-0001", prompt="test",
+                width=512, height=512, steps=20, status="running",
+                progress_percent=5, progress_stage="generating_on_cpu",
+            ))
+            await db.commit()
+
+        old_time = datetime.now(timezone.utc) - timedelta(minutes=5)
+        async with sessions() as db:
+            await db.execute(
+                update(ImageJob).where(ImageJob.id == job_id).values(updated_at=old_time)
+            )
+            await db.commit()
+
+        await _set_job(
+            job_id, sessions, progress_percent=5, progress_stage="generating_on_cpu"
+        )
+        async with sessions() as db:
+            job = await db.get(ImageJob, job_id)
+            activity = job.updated_at
+            if activity.tzinfo is None:
+                activity = activity.replace(tzinfo=timezone.utc)
+            assert activity > old_time
+            assert job.progress_percent == 5
+            assert job.progress_stage == "generating_on_cpu"
+        await engine.dispose()
+
+    asyncio.run(scenario())

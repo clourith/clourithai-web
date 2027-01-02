@@ -159,6 +159,8 @@ async def _set_job(job_id: str, session_factory=SessionLocal, **values) -> None:
             return
         for key, value in values.items():
             setattr(row, key, value)
+        # Explicit heartbeat: identical progress values do not mark the ORM row dirty.
+        row.updated_at = datetime.now(timezone.utc)
         await db.commit()
 
 
