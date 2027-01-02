@@ -1090,3 +1090,8 @@ app.include_router(web_research_router)
 # Coolify administration: read-only resource visibility, administrator only.
 from app.coolify import router as coolify_router
 app.include_router(coolify_router)
+
+
+# Telegram delivery: explicit admin-only forwarding from the web chat.
+from app.telegram_delivery import router as telegram_delivery_router
+app.include_router(telegram_delivery_router)
