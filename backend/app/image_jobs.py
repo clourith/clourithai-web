@@ -220,7 +220,7 @@ async def admin_upload_image_checkpoint(
         if digest.hexdigest().lower() != model.sha256.lower():
             raise HTTPException(status_code=422, detail="Checkpoint SHA-256 does not match the registered model")
         os.replace(temp_path, target)
-        os.chmod(target, 0o440)
+        os.chmod(target, 0o444)
         model.installed_at = datetime.now(timezone.utc)
         model.status = "pending_review"
         model.enabled = False
