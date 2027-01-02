@@ -5,6 +5,12 @@ server {
     index index.html;
 
     location /api/ {
+        # Administrator checkpoint uploads are streamed and capped by the API at 5 GiB.
+        client_max_body_size 5g;
+        client_body_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+        proxy_request_buffering off;
         proxy_pass ${CORE_API_URL}/api/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
