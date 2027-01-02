@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from fnmatch import fnmatchcase
 from typing import Any
 
 
@@ -34,7 +35,13 @@ class RequestBodyLimitMiddleware:
 
         method = str(scope.get("method", "GET")).upper()
         path = str(scope.get("path", ""))
-        max_body_bytes = self.route_limits.get((method, path), self.max_body_bytes)
+        max_body_bytes = self.route_limits.get((method, path))
+        if max_body_bytes is None:
+            max_body_bytes = next(
+                (limit for (route_method, pattern), limit in self.route_limits.items()
+                 if route_method == method and "*" in pattern and fnmatchcase(path, pattern)),
+                self.max_body_bytes,
+            )
 
         headers = {
             key.lower(): value
