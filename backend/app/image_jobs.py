@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import os
 from pathlib import Path
+from uuid import uuid4
 from uuid import UUID
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
@@ -70,9 +72,14 @@ def _model_response(model: ImageModel) -> dict:
         "slug": model.slug,
         "display_name": model.display_name,
         "license_id": model.license_id,
+        "source_url": model.source_url,
+        "checkpoint_file": model.checkpoint_file,
+        "sha256": model.sha256,
         "status": model.status,
         "enabled": model.enabled,
         "installed": model.installed_at is not None,
+        "installed_at": model.installed_at.isoformat() if model.installed_at else None,
+        "reviewed_by_user_id": model.reviewed_by_user_id,
     }
 
 
@@ -163,6 +170,142 @@ async def admin_register_image_model(
     await db.refresh(model)
     return {"model": _model_response(model), "download_started": False,
             "generation_enabled": False}
+
+
+@router.post("/admin/models/{model_id}/upload", status_code=status.HTTP_200_OK)
+async def admin_upload_image_checkpoint(
+    model_id: str,
+    request: Request,
+    checkpoint: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a checkpoint supplied by the administrator; never fetch remote URLs."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    validate_csrf(request)
+    model = await db.get(ImageModel, model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Image model not found")
+    if checkpoint.filename != model.checkpoint_file:
+        raise HTTPException(status_code=400, detail="Uploaded filename does not match the registered checkpoint")
+    if not model.checkpoint_file.endswith(".safetensors") or Path(model.checkpoint_file).name != model.checkpoint_file:
+        raise HTTPException(status_code=400, detail="Unsafe checkpoint filename")
+
+    root = Path(os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models"))
+    root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink():
+        raise HTTPException(status_code=500, detail="Model storage path is unsafe")
+    target = root / model.checkpoint_file
+    if target.exists() or target.is_symlink():
+        raise HTTPException(status_code=409, detail="Checkpoint already exists; remove it through the administrator workflow first")
+
+    max_bytes = 5 * 1024 * 1024 * 1024
+    temp_path = root / f".upload-{uuid4().hex}.tmp"
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as output:
+            while chunk := await checkpoint.read(1024 * 1024):
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail="Checkpoint exceeds the 5 GiB upload limit")
+                digest.update(chunk)
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if total < 1024:
+            raise HTTPException(status_code=400, detail="Checkpoint file is too small")
+        if digest.hexdigest().lower() != model.sha256.lower():
+            raise HTTPException(status_code=422, detail="Checkpoint SHA-256 does not match the registered model")
+        os.replace(temp_path, target)
+        os.chmod(target, 0o440)
+        model.installed_at = datetime.now(timezone.utc)
+        model.status = "pending_review"
+        model.enabled = False
+        model.reviewed_by_user_id = None
+        await db.commit()
+        await db.refresh(model)
+        return {"model": _model_response(model), "sha256_verified": True,
+                "generation_enabled": False, "requires_review": True}
+    except HTTPException:
+        temp_path.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Checkpoint could not be stored safely") from exc
+    finally:
+        await checkpoint.close()
+
+
+@router.post("/admin/models/{model_id}/review")
+async def admin_review_image_model(
+    model_id: str,
+    request: Request,
+    approved: bool,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    validate_csrf(request)
+    model = await db.get(ImageModel, model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Image model not found")
+    if approved:
+        if model.installed_at is None:
+            raise HTTPException(status_code=409, detail="Install and verify the checkpoint before approving it")
+        root = Path(os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models"))
+        target = root / model.checkpoint_file
+        if root.is_symlink() or target.is_symlink() or not target.is_file():
+            raise HTTPException(status_code=409, detail="Verified checkpoint is not present")
+        digest = hashlib.sha256()
+        with target.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest().lower() != model.sha256.lower():
+            model.installed_at = None
+            model.status = "unavailable"
+            model.enabled = False
+            await db.commit()
+            raise HTTPException(status_code=409, detail="Checkpoint checksum changed; model disabled")
+        model.status = "ready"
+        model.enabled = False
+        model.reviewed_by_user_id = user.id
+    else:
+        model.status = "disabled"
+        model.enabled = False
+        model.reviewed_by_user_id = user.id
+    await db.commit()
+    await db.refresh(model)
+    return {"model": _model_response(model), "generation_enabled": False}
+
+
+@router.post("/admin/models/{model_id}/activation")
+async def admin_set_image_model_activation(
+    model_id: str,
+    request: Request,
+    enabled: bool,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    validate_csrf(request)
+    model = await db.get(ImageModel, model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Image model not found")
+    if enabled and (model.status != "ready" or model.installed_at is None or not model.reviewed_by_user_id):
+        raise HTTPException(status_code=409, detail="Only reviewed and installed models can be enabled")
+    model.enabled = enabled
+    if not enabled and model.status == "ready":
+        model.status = "disabled"
+    elif enabled and model.status == "disabled":
+        model.status = "ready"
+    await db.commit()
+    await db.refresh(model)
+    return {"model": _model_response(model), "generation_enabled": False}
 
 
 @router.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
