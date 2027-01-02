@@ -205,3 +205,34 @@ def test_worker_singleton_lock_rejects_non_postgres_and_closes_connection(monkey
 
     asyncio.run(scenario())
 
+def test_worker_singleton_lock_waits_when_another_worker_owns_it(monkeypatch):
+    import asyncio
+    from app import image_worker
+
+    class FakeConnection:
+        dialect = SimpleNamespace(name="postgresql")
+        def __init__(self):
+            self.closed = False
+            self.committed = False
+        async def scalar(self, statement):
+            return False
+        async def commit(self):
+            self.committed = True
+        async def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+
+    class FakeEngine:
+        async def connect(self):
+            return connection
+
+    monkeypatch.setattr(image_worker, "engine", FakeEngine())
+
+    async def scenario():
+        acquired = await image_worker._try_acquire_worker_lock()
+        assert acquired is None
+        assert connection.committed is True
+        assert connection.closed is True
+
+    asyncio.run(scenario())
