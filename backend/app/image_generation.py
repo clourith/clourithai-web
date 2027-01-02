@@ -11,14 +11,14 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.config import settings
-from app.main import require_api_token
+from app.auth import get_current_user
 
 
 router = APIRouter(prefix="/api/v1/images", tags=["image-generation"])
 
 
 @router.get("/status")
-async def image_generation_status(_user=Depends(require_api_token)):
+async def image_generation_status(_user=Depends(get_current_user)):
     base_url = settings.image_backend_url.strip().rstrip("/")
     if not base_url:
         return {
