@@ -427,6 +427,28 @@ async def process_claimed_job(
         )
 
 
+def _comfy_queue_is_idle(payload: object) -> bool:
+    """Fail closed unless ComfyUI explicitly reports no running or pending prompts."""
+    if not isinstance(payload, dict):
+        return False
+    running = payload.get("queue_running")
+    pending = payload.get("queue_pending")
+    return (
+        isinstance(running, list) and not running
+        and isinstance(pending, list) and not pending
+    )
+
+
+async def comfy_backend_idle() -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
+            response = await client.get(f"{PRIVATE_COMFY_URL}/queue")
+            response.raise_for_status()
+            return _comfy_queue_is_idle(response.json())
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
 async def comfy_backend_ready() -> bool:
     try:
         async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
@@ -516,6 +538,10 @@ async def run_worker() -> None:
             try:
                 ready = await _await_with_lock_monitor(comfy_backend_ready(), monitor_task)
                 if not ready:
+                    await _await_with_lock_monitor(asyncio.sleep(poll_seconds), monitor_task)
+                    continue
+                queue_idle = await _await_with_lock_monitor(comfy_backend_idle(), monitor_task)
+                if not queue_idle:
                     await _await_with_lock_monitor(asyncio.sleep(poll_seconds), monitor_task)
                     continue
                 job_id = await _await_with_lock_monitor(claim_one_job(), monitor_task)
