@@ -2635,3 +2635,102 @@ footer span {
     .image-studio-grid { grid-template-columns: 1fr; }
     .image-studio-controls { grid-template-columns: 1fr; }
 }
+
+
+/* Image Studio administrator catalogue */
+.image-admin-panel[hidden] { display: none !important; }
+.image-admin-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.image-admin-form label,
+.image-admin-grant label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .88rem;
+}
+.image-admin-form input,
+.image-admin-grant input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(5, 10, 25, .65);
+  color: var(--text);
+  padding: 11px 12px;
+  font: inherit;
+}
+.image-admin-form button,
+.image-admin-form .form-feedback {
+  grid-column: 1 / -1;
+}
+.image-admin-help {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0 22px;
+  color: var(--muted);
+  font-size: .86rem;
+}
+.image-admin-help code {
+  display: block;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(5, 10, 25, .7);
+  padding: 9px 11px;
+  color: var(--cyan);
+}
+.image-admin-models {
+  display: grid;
+  gap: 12px;
+}
+.image-admin-model {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(7, 12, 29, .62);
+  padding: 15px;
+}
+.image-admin-model-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.image-admin-model-head strong { display: block; color: var(--text); }
+.image-admin-model-meta {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.image-admin-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: center;
+}
+.image-admin-model-actions input[type="file"] {
+  max-width: min(100%, 360px);
+  color: var(--muted);
+  font-size: .82rem;
+}
+.image-admin-grant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.image-admin-grant label { flex: 1 1 220px; }
+@media (max-width: 700px) {
+  .image-admin-form { grid-template-columns: 1fr; }
+  .image-admin-model-head { flex-direction: column; }
+  .image-admin-model-actions { align-items: stretch; }
+}
