@@ -1,10 +1,11 @@
 import hashlib
-import struct
+import io
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 
 from app.image_worker import (
     _private_output_path,
@@ -55,12 +56,13 @@ def test_workflow_is_server_owned_and_limits_to_one_image():
         build_server_workflow(job, "../../outside.safetensors")
 
 
-def test_png_validation_checks_signature_and_dimensions():
-    png_header = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR"
-    png_header += struct.pack(">II", 512, 512)
-    _validate_png(png_header, 512, 512)
+def test_png_validation_checks_signature_integrity_and_dimensions():
+    buffer = io.BytesIO()
+    Image.new("RGB", (512, 512), "white").save(buffer, format="PNG")
+    png_data = buffer.getvalue()
+    _validate_png(png_data, 512, 512)
     with pytest.raises(ValueError, match="dimensions"):
-        _validate_png(png_header, 256, 256)
+        _validate_png(png_data, 256, 256)
     with pytest.raises(ValueError, match="invalid_png"):
         _validate_png(b"not a png", 512, 512)
 
