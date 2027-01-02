@@ -134,6 +134,16 @@ def test_worker_claim_rechecks_grant_and_finalize_rechecks_revocation(tmp_path):
     asyncio.run(scenario())
 
 
+def test_comfy_queue_idle_check_fails_closed_and_waits_for_all_prompts():
+    from app.image_worker import _comfy_queue_is_idle
+
+    assert _comfy_queue_is_idle({"queue_running": [], "queue_pending": []}) is True
+    assert _comfy_queue_is_idle({"queue_running": [["id"]], "queue_pending": []}) is False
+    assert _comfy_queue_is_idle({"queue_running": [], "queue_pending": [["id"]]}) is False
+    assert _comfy_queue_is_idle({"queue_running": []}) is False
+    assert _comfy_queue_is_idle(None) is False
+
+
 def test_worker_is_disabled_unless_explicitly_enabled(monkeypatch):
     from app.image_worker import worker_enabled
 
