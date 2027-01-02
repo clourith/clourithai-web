@@ -5,15 +5,20 @@ Jobs remain queued until a separately reviewed worker is installed and enabled.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone\nimport hashlib
+from datetime import datetime, timezone
+import hashlib
+from pathlib import Path
+from uuid import UUID
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status\nfrom fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user, validate_csrf\nfrom app.config import settings
+from app.auth import get_current_user, validate_csrf
+from app.config import settings
 from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User
 
 router = APIRouter(prefix="/api/v1/images", tags=["image-generation"])
@@ -256,6 +261,13 @@ async def cancel_image_job(
     await db.commit()
     await db.refresh(job)
     return {"job": _job_response(job)}
+
+
+class ImageModelGrantUpdate(BaseModel):
+    user_id: str = Field(min_length=1, max_length=36)
+    allowed: bool
+    max_concurrent: int | None = Field(default=1, ge=1, le=4)
+    model_config = ConfigDict(extra="forbid")
 
 
 @router.post("/admin/models/{model_id}/grants")
