@@ -1572,6 +1572,16 @@ async function loadImageGallery() {
             progress.textContent = job.progress_percent + '%';
             header.append(status, progress);
             card.append(header);
+            const progressTrack = document.createElement('div');
+            progressTrack.className = 'image-job-progress';
+            progressTrack.setAttribute('role', 'progressbar');
+            progressTrack.setAttribute('aria-valuemin', '0');
+            progressTrack.setAttribute('aria-valuemax', '100');
+            progressTrack.setAttribute('aria-valuenow', String(Math.max(0, Math.min(100, Number(job.progress_percent) || 0))));
+            const progressFill = document.createElement('span');
+            progressFill.style.width = Math.max(0, Math.min(100, Number(job.progress_percent) || 0)) + '%';
+            progressTrack.append(progressFill);
+            card.append(progressTrack);
             if (job.status === 'completed' && job.has_output) {
                 const preview = document.createElement('img');
                 preview.className = 'image-job-preview';
