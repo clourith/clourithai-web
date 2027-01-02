@@ -58,6 +58,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://clourithai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@v4-postgres:5432/clourithai_v4
       OLLAMA_BASE_URL: http://ollama-api:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      IMAGE_BACKEND_URL: ${IMAGE_BACKEND_URL:-}
       ALLOWED_ORIGINS: https://v4.clourithai.es
       FILE_STORAGE_PATH: /data/clourithai/files
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
