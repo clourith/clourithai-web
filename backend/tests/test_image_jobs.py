@@ -228,3 +228,92 @@ def test_completed_image_download_rejects_symlinked_output(image_api, tmp_path, 
     asyncio.run(seed_completed_job())
     response = client.get(f"/api/v1/images/jobs/{job_id}/download")
     assert response.status_code == 404
+
+
+def test_admin_uploads_verifies_reviews_and_activates_checkpoint(image_api, tmp_path, monkeypatch):
+    import asyncio
+    import hashlib
+
+    client, sessions = image_api
+    admin_id = "image-admin"
+    model_id = str(uuid4())
+    checkpoint = b"safe-test-checkpoint" * 128
+    digest = hashlib.sha256(checkpoint).hexdigest()
+    model_slug = f"test-model-{model_id[:8]}"
+
+    async def seed_admin_model():
+        async with sessions() as db:
+            db.add(User(
+                id=admin_id, username="image-admin", username_normalized="image-admin",
+                password_hash="not-used", role="admin", is_active=True,
+            ))
+            db.add(ImageModel(
+                id=model_id, slug=model_slug, display_name="Test checkpoint",
+                checkpoint_file="test-checkpoint.safetensors", sha256=digest,
+                license_id="test-license", source_url="https://example.invalid/model",
+                status="pending_review", enabled=False,
+            ))
+            await db.commit()
+
+    asyncio.run(seed_admin_model())
+    core.app.dependency_overrides[image_jobs.get_current_user] = (
+        lambda: SimpleNamespace(id=admin_id, role="admin", is_active=True)
+    )
+    monkeypatch.setenv("IMAGE_MODELS_DIR", str(tmp_path / "models"))
+
+    uploaded = client.post(
+        f"/api/v1/images/admin/models/{model_id}/upload",
+        files={"checkpoint": ("test-checkpoint.safetensors", checkpoint, "application/octet-stream")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["sha256_verified"] is True
+    assert uploaded.json()["model"]["status"] == "pending_review"
+    assert uploaded.json()["model"]["enabled"] is False
+
+    reviewed = client.post(f"/api/v1/images/admin/models/{model_id}/review?approved=true")
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["model"]["status"] == "ready"
+    assert reviewed.json()["model"]["enabled"] is False
+
+    activated = client.post(f"/api/v1/images/admin/models/{model_id}/activation?enabled=true")
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["model"]["enabled"] is True
+
+    deactivated = client.post(f"/api/v1/images/admin/models/{model_id}/activation?enabled=false")
+    assert deactivated.status_code == 200, deactivated.text
+    assert deactivated.json()["model"]["status"] == "ready"
+    assert deactivated.json()["model"]["enabled"] is False
+
+
+def test_admin_checkpoint_upload_rejects_hash_mismatch(image_api, tmp_path, monkeypatch):
+    import asyncio
+
+    client, sessions = image_api
+    admin_id = "image-admin"
+    model_id = str(uuid4())
+
+    async def seed_admin_model():
+        async with sessions() as db:
+            db.add(User(
+                id=admin_id, username="image-admin", username_normalized="image-admin",
+                password_hash="not-used", role="admin", is_active=True,
+            ))
+            db.add(ImageModel(
+                id=model_id, slug=f"bad-hash-{model_id[:8]}", display_name="Bad hash",
+                checkpoint_file="bad-checkpoint.safetensors", sha256="0" * 64,
+                license_id="test-license", status="pending_review", enabled=False,
+            ))
+            await db.commit()
+
+    asyncio.run(seed_admin_model())
+    core.app.dependency_overrides[image_jobs.get_current_user] = (
+        lambda: SimpleNamespace(id=admin_id, role="admin", is_active=True)
+    )
+    model_dir = tmp_path / "models"
+    monkeypatch.setenv("IMAGE_MODELS_DIR", str(model_dir))
+    response = client.post(
+        f"/api/v1/images/admin/models/{model_id}/upload",
+        files={"checkpoint": ("bad-checkpoint.safetensors", b"X" * 2048, "application/octet-stream")},
+    )
+    assert response.status_code == 422
+    assert not (model_dir / "bad-checkpoint.safetensors").exists()
