@@ -1100,3 +1100,6 @@ app.include_router(telegram_delivery_router)
 # Image Studio: local ComfyUI discovery; generation waits for reviewed workflows.
 from app.image_generation import router as image_generation_router
 app.include_router(image_generation_router)
+
+from app.image_jobs import router as image_jobs_router
+app.include_router(image_jobs_router)
