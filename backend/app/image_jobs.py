@@ -299,10 +299,6 @@ async def admin_set_image_model_activation(
     if enabled and (model.status != "ready" or model.installed_at is None or not model.reviewed_by_user_id):
         raise HTTPException(status_code=409, detail="Only reviewed and installed models can be enabled")
     model.enabled = enabled
-    if not enabled and model.status == "ready":
-        model.status = "disabled"
-    elif enabled and model.status == "disabled":
-        model.status = "ready"
     await db.commit()
     await db.refresh(model)
     return {"model": _model_response(model), "generation_enabled": False}
