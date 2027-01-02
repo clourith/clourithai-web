@@ -457,6 +457,35 @@ async function sendMessage(message) {
             });
             exportBar.appendChild(button);
         });
+        if (currentUser?.role === 'admin') {
+            const telegramButton = document.createElement('button');
+            telegramButton.type = 'button';
+            telegramButton.className = 'small-action';
+            telegramButton.textContent = 'Enviar a Telegram';
+            telegramButton.addEventListener('click', async () => {
+                telegramButton.disabled = true;
+                telegramButton.textContent = 'Enviando…';
+                try {
+                    const result = await fetch('/api/v1/telegram/send', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-Token': csrfToken
+                        },
+                        body: JSON.stringify({ text: assistantReply })
+                    });
+                    const data = await parseResponse(result);
+                    telegramButton.textContent = data.sent ? 'Enviado a Telegram ✓' : 'No enviado';
+                } catch (error) {
+                    telegramButton.textContent = 'Reintentar envío a Telegram';
+                    alert('No se pudo enviar a Telegram: ' + error.message);
+                } finally {
+                    telegramButton.disabled = false;
+                }
+            });
+            exportBar.appendChild(telegramButton);
+        }
         loading.querySelector('.message-content')?.appendChild(exportBar);
         if (Array.isArray(data.participants) && data.participants.length) {
             const detail = document.createElement('small');
