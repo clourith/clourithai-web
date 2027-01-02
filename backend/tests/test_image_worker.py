@@ -74,3 +74,61 @@ def test_output_path_is_private_and_owner_scoped(tmp_path):
     assert target.parent == tmp_path / "images" / owner_id
     with pytest.raises(ValueError):
         _private_output_path(tmp_path, "../escape", job_id)
+
+
+def test_worker_claim_rechecks_grant_and_finalize_rechecks_revocation(tmp_path):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.db import Base, ImageJob, ImageModel, ModelAccessGrant, User
+    from app.image_worker import _finalize_completed_job, claim_one_job
+
+    owner_id, model_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
+    async def scenario():
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'worker.db'}")
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id=owner_id, username="worker-user", username_normalized="worker-user",
+                password_hash="not-used", role="user", is_active=True,
+            ))
+            db.add(ImageModel(
+                id=model_id, slug="sd15-worker", display_name="SD 1.5",
+                checkpoint_file="sd15.safetensors", sha256="a" * 64,
+                license_id="test", status="ready", enabled=True,
+                installed_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            ))
+            db.add(ModelAccessGrant(
+                id=str(uuid4()), user_id=owner_id, resource_type="image_model",
+                resource_id=model_id, allowed=True, max_concurrent=1,
+            ))
+            db.add(ImageJob(
+                id=job_id, owner_user_id=owner_id, model_id=model_id,
+                idempotency_key="worker-claim-0001", prompt="test",
+                width=512, height=512, steps=20, status="queued",
+            ))
+            await db.commit()
+
+        claimed = await claim_one_job(sessions)
+        assert claimed == job_id
+        async with sessions() as db:
+            grant = await db.scalar(
+                __import__("sqlalchemy").select(ModelAccessGrant).where(
+                    ModelAccessGrant.user_id == owner_id
+                )
+            )
+            await db.delete(grant)
+            await db.commit()
+
+        published = await _finalize_completed_job(
+            job_id, f"images/{owner_id}/{job_id}.png", "b" * 64, sessions
+        )
+        assert published is False
+        async with sessions() as db:
+            job = await db.get(ImageJob, job_id)
+            assert job.status == "failed"
+            assert job.error_code == "image_model_permission_revoked"
+        await engine.dispose()
+
+    asyncio.run(scenario())
