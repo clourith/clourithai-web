@@ -175,6 +175,8 @@ La interfaz de Image Studio ya dispone de:
 
 La primera versión usa 512×512 como formato estándar; los formatos 3:2 y 2:3 quedan limitados a 768×512 y 512×768. El worker CPU procesa un solo trabajo cada vez y usa el workflow interno fijo.
 
+El formulario también admite un prompt negativo opcional (máximo 2.000 caracteres), enviado al nodo CLIP negativo del workflow fijo. La galería representa el porcentaje disponible en cada trabajo mediante una barra accesible; el valor sigue siendo aproximado porque ComfyUI aún no proporciona progreso granular a la interfaz.
+
 ### Criterio de finalización
 
 La implementación de API, catálogo, permisos, cola, worker, interfaz y pruebas automatizadas queda en la rama `v4-architecture`. No se considera puesta en servicio ni se habilita generación real hasta que, en staging aislado, se haya construido y arrancado ComfyUI CPU, se haya instalado y aprobado un checkpoint, se haya activado el worker, y se haya completado una generación real con medición de RAM/tiempo y pruebas de privacidad/cancelación. No se debe cambiar esta barrera a partir de una simple variable de entorno o de la disponibilidad HTTP del motor.
