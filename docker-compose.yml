@@ -59,6 +59,7 @@ services:
       OLLAMA_BASE_URL: http://ollama-api:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       IMAGE_BACKEND_URL: ${IMAGE_BACKEND_URL:-}
+      IMAGE_MODELS_DIR: /data/clourithai/image-models
       ALLOWED_ORIGINS: https://v4.clourithai.es
       FILE_STORAGE_PATH: /data/clourithai/files
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
@@ -79,6 +80,7 @@ services:
       TELEGRAM_OWNER_CHAT_ID: ${TELEGRAM_OWNER_CHAT_ID:-}
     volumes:
       - files_data:/data/clourithai/files
+      - image_models:/data/clourithai/image-models
     depends_on:
       postgres:
         condition: service_healthy
