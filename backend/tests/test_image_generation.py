@@ -64,15 +64,17 @@ def test_image_status_reports_comfyui_health_without_exposing_internal_url(monke
 
     class Client:
         def __init__(self, *args, **kwargs):
-            pass
+            self.closed = False
 
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *args):
+            self.closed = True
             return False
 
         async def get(self, url):
+            assert not self.closed
             if url == "http://comfyui:8188/system_stats":
                 return Response({"system": {"ram_total": 123}})
             assert url == "http://comfyui:8188/queue"
@@ -109,15 +111,17 @@ def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
 
     class Client:
         def __init__(self, *args, **kwargs):
-            pass
+            self.closed = False
 
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *args):
+            self.closed = True
             return False
 
         async def get(self, url):
+            assert not self.closed
             if url.endswith("/system_stats"):
                 return Response({"system": {}})
             return Response(queue_payload)
