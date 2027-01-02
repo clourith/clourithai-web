@@ -163,7 +163,7 @@ async def bootstrap_first_admin(session_factory=SessionLocal) -> None:
         if existing:
             return
         username = settings.bootstrap_admin_username.strip()
-        password_hash = settings.admin_password_hash.strip()
+        password_hash = settings.resolved_admin_password_hash
         if not username or not password_hash:
             return
         user = User(username=username, username_normalized=username.casefold(),
