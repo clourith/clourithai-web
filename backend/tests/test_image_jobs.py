@@ -295,6 +295,14 @@ def test_admin_uploads_verifies_reviews_and_activates_checkpoint(image_api, tmp_
     assert deactivated.json()["model"]["status"] == "ready"
     assert deactivated.json()["model"]["enabled"] is False
 
+    removed = client.delete(
+        f"/api/v1/images/admin/models/{model_id}/checkpoint?confirm=true"
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["checkpoint_removed"] is True
+    assert removed.json()["model"]["installed"] is False
+    assert not (tmp_path / "models" / "test-checkpoint.safetensors").exists()
+
 
 def test_admin_checkpoint_upload_rejects_invalid_safetensors_header(image_api, tmp_path, monkeypatch):
     import asyncio
