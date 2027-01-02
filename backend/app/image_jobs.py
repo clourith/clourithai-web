@@ -5,7 +5,7 @@ Jobs remain queued until a separately reviewed worker is installed and enabled.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone\nimport hashlib
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status\nfrom fastapi.responses import FileResponse
