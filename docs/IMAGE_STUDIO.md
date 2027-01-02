@@ -162,3 +162,19 @@ La descarga remota no se habilitará mediante una petición HTTP genérica desde
 - El resultado queda en estado pending_review, deshabilitado y sin grants automáticos. La revisión de licencia/origen, aprobación, activación y permisos siguen siendo acciones separadas del administrador.
 
 Hasta que la conexión TLS fijada a la IP validada y el aislamiento de egress estén probados con tests de red, el método admitido sigue siendo la subida local del checkpoint desde el panel de administración. Esta decisión es intencional: no se sacrifica la seguridad del VPS para automatizar una descarga.
+
+
+## Interfaz de generación y galería privada (2027-01-02)
+
+La interfaz de Image Studio ya dispone de:
+- Selector de modelos locales disponibles para la cuenta, usando exclusivamente el endpoint filtrado por permisos.
+- Envío de trabajos con clave de idempotencia, prompt, formato y parámetros acotados; no envía prompts a proveedores externos.
+- Galería de trabajos propios con estado, etapa, progreso, vista previa privada y descarga PNG.
+- Cancelación de trabajos en cola o en ejecución. La galería consulta de nuevo los trabajos activos y detiene el sondeo al salir del módulo.
+- La interfaz no habilita controles por el mero hecho de que ComfyUI responda: sigue dependiendo del indicador explícito `generation_enabled` de la API.
+
+La primera versión usa 512×512 como formato estándar; los formatos 3:2 y 2:3 quedan limitados a 768×512 y 512×768. El worker CPU procesa un solo trabajo cada vez y usa el workflow interno fijo.
+
+### Criterio de finalización
+
+La implementación de API, catálogo, permisos, cola, worker, interfaz y pruebas automatizadas queda en la rama `v4-architecture`. No se considera puesta en servicio ni se habilita generación real hasta que, en staging aislado, se haya construido y arrancado ComfyUI CPU, se haya instalado y aprobado un checkpoint, se haya activado el worker, y se haya completado una generación real con medición de RAM/tiempo y pruebas de privacidad/cancelación. No se debe cambiar esta barrera a partir de una simple variable de entorno o de la disponibilidad HTTP del motor.
