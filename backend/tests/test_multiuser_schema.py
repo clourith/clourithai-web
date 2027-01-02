@@ -69,3 +69,64 @@ def test_admin_action_proposals_restrict_creator_deletion():
     }
     assert foreign_keys["created_by_user_id"] == "RESTRICT"
     assert foreign_keys["reviewed_by_user_id"] == "SET NULL"
+
+
+def test_image_models_are_admin_managed_and_disabled_by_default():
+    from app.db import ImageModel
+
+    table = ImageModel.__table__
+    columns = set(table.columns.keys())
+    assert {
+        "slug", "display_name", "checkpoint_file", "sha256", "license_id",
+        "status", "enabled", "reviewed_by_user_id", "installed_at",
+    }.issubset(columns)
+    assert table.c.enabled.default.arg is False
+    assert any(
+        constraint.name == "uq_image_models_slug"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_image_models_status"
+        for constraint in table.constraints
+    )
+    reviewer_fk = next(
+        fk for fk in table.foreign_keys if fk.parent.name == "reviewed_by_user_id"
+    )
+    assert reviewer_fk.ondelete == "SET NULL"
+
+
+def test_image_jobs_are_private_bounded_and_idempotent_per_user():
+    from app.db import ImageJob
+
+    table = ImageJob.__table__
+    columns = set(table.columns.keys())
+    assert {
+        "owner_user_id", "model_id", "idempotency_key", "prompt",
+        "negative_prompt", "width", "height", "steps", "seed", "status",
+        "progress_percent", "cancel_requested", "output_storage_key",
+        "output_sha256", "error_code",
+    }.issubset(columns)
+    assert any(
+        constraint.name == "uq_image_jobs_idempotency"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_image_jobs_status"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_image_jobs_width"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_image_jobs_height"
+        for constraint in table.constraints
+    )
+    assert any(
+        constraint.name == "ck_image_jobs_steps"
+        for constraint in table.constraints
+    )
+    owner_fk = next(fk for fk in table.foreign_keys if fk.parent.name == "owner_user_id")
+    model_fk = next(fk for fk in table.foreign_keys if fk.parent.name == "model_id")
+    assert owner_fk.ondelete == "CASCADE"
+    assert model_fk.ondelete == "RESTRICT"
