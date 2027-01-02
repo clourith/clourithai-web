@@ -85,7 +85,7 @@ Official references:
 - Worker starts disabled by default. It must not claim queued jobs until both an explicit enable flag and a healthy backend are present.
 - The worker may use only an approved ImageModel row whose status is ready, enabled flag is true, checkpoint filename matches the strict catalogue filename rule, and checkpoint SHA-256 matches the recorded digest. No user-supplied path, workflow JSON, custom nodes, or model URL is accepted at execution time.
 - The initial server-owned workflow is text-to-image only, one image per job, 512x512, one worker process, bounded steps, and no user-controlled ComfyUI node graph.
-- Use PostgreSQL row locking with FOR UPDATE SKIP LOCKED for job claiming. Mark the job running in the same transaction that claims it; on worker shutdown, recover stale running jobs through a bounded lease/heartbeat policy rather than leaving them stuck indefinitely.
+- Use PostgreSQL row locking with FOR UPDATE SKIP LOCKED for job claiming. Mark the job running in the same transaction that claims it. The current implementation holds a PostgreSQL session advisory lock for the worker lifetime and checks that connection periodically; if the lock connection is lost, it cancels the active coroutine and exits rather than continuing as a second worker. On startup, jobs left in `running` are marked failed (not retried) to avoid duplicate generation. This is a conservative recovery policy, not a lease/heartbeat system; a bounded lease and heartbeat remain future work if automatic recovery is introduced.
 - Poll cancellation and re-check current user/model permissions while the job runs. The worker checks ComfyUI health before claiming a job. Progress reporting is currently coarse (stage-based); websocket-level ComfyUI progress is a later enhancement. A cancellation request must interrupt the active prompt where possible and must never publish a partial file as a completed result.
 - Validate output format, dimensions, file size, and image decode before storing. Write to a temporary file under the owner-specific private directory, fsync/close, then atomically rename to images/{owner_id}/{job_id}.png; persist the SHA-256 and exact storage key only after successful validation.
 - Download endpoint must continue resolving ownership from the database before touching the filesystem and must reject symlinks/path traversal.
@@ -99,6 +99,14 @@ Official references:
 4. Generate one 512x512 test image with a reviewed checkpoint and record elapsed time, peak RSS, CPU use, and output checksum.
 5. Verify user A cannot list/download user B's result, cancellation is honored, duplicate idempotency keys do not create extra jobs, and a worker restart safely recovers or fails an interrupted job.
 6. Keep generation disabled until every criterion passes. No production deployment is authorized by this document.
+
+## Exclusión mutua y cola de ComfyUI (2027-01-02)
+
+El worker mantiene un advisory lock de sesión PostgreSQL (`pg_try_advisory_lock(731904221)`) durante toda su vida. Un monitor consulta la conexión cada cinco segundos; si deja de responder, cancela la operación que esté esperando y el worker se detiene. Esto reduce el riesgo de que dos workers reclamen trabajos tras una pérdida de conexión.
+
+Antes de reclamar un trabajo, el worker consulta el endpoint privado `/queue` de ComfyUI. Solo considera la cola libre si la respuesta contiene ambas listas (`queue_running` y `queue_pending`) y las dos están vacías. Si la respuesta falta, es inválida o indica actividad, el worker no reclama otro trabajo y vuelve a comprobar más tarde. Esta protección evita que un worker recién iniciado envíe una segunda generación mientras ComfyUI todavía procesa una petición huérfana de un worker anterior.
+
+**Límite pendiente:** no hay todavía un timeout administrativo ni una señal visible específica para una cola que permanezca ocupada o no responda. La conducta actual es deliberadamente fail-closed: puede dejar trabajos en espera hasta que ComfyUI vuelva a informar de una cola vacía. La futura interfaz de administración debe mostrar este motivo y permitir una intervención controlada, sin interrumpir globalmente una generación que pudiera pertenecer a otro proceso.
 
 ## Implementación del worker CPU (2027-01-02)
 
