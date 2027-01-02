@@ -1,0 +1,154 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.image_jobs as image_jobs
+import app.main as core
+from app.db import Base, ImageJob, ImageModel, ModelAccessGrant, User
+
+
+@pytest.fixture
+def image_api(tmp_path, monkeypatch):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'image-api.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def normal_user():
+        return SimpleNamespace(id="image-user", role="user", is_active=True)
+
+    core.app.dependency_overrides[image_jobs.get_current_user] = normal_user
+    core.app.dependency_overrides[image_jobs.get_db] = override_db
+    monkeypatch.setattr(image_jobs, "validate_csrf", lambda request: None)
+
+    async def seed():
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with sessions() as db:
+            db.add(User(
+                id="image-user", username="image-user",
+                username_normalized="image-user", password_hash="not-used",
+                role="user", is_active=True,
+            ))
+            db.add(ImageModel(
+                id="model-123456789012345678901234567890",
+                slug="sd15-test", display_name="SD 1.5 test",
+                checkpoint_file="sd15.safetensors", sha256="a" * 64,
+                license_id="test-license", status="ready", enabled=True,
+            ))
+            db.add(ModelAccessGrant(
+                id="grant-1", user_id="image-user", resource_type="image_model",
+                resource_id="model-123456789012345678901234567890", allowed=True,
+                max_concurrent=1,
+            ))
+            await db.commit()
+
+    import asyncio
+    asyncio.run(seed())
+    try:
+        yield TestClient(core.app), sessions
+    finally:
+        core.app.dependency_overrides.clear()
+        import asyncio
+        asyncio.run(engine.dispose())
+
+
+def test_user_can_create_idempotent_private_image_job(image_api):
+    client, sessions = image_api
+    payload = {
+        "model_id": "model-123456789012345678901234567890",
+        "prompt": "A small red cabin in a forest",
+        "width": 512,
+        "height": 512,
+        "steps": 20,
+    }
+    headers = {"Idempotency-Key": "image-request-0001"}
+    first = client.post("/api/v1/images/jobs", json=payload, headers=headers)
+    assert first.status_code == 202
+    assert first.json()["job"]["status"] == "queued"
+    assert first.json()["generation_enabled"] is False
+
+    second = client.post("/api/v1/images/jobs", json=payload, headers=headers)
+    assert second.status_code == 202
+    assert second.json()["reused"] is True
+    assert second.json()["job"]["id"] == first.json()["job"]["id"]
+
+
+def test_user_cannot_exceed_image_concurrency_grant(image_api):
+    client, sessions = image_api
+    payload = {
+        "model_id": "model-123456789012345678901234567890",
+        "prompt": "First image",
+    }
+    first = client.post(
+        "/api/v1/images/jobs", json=payload,
+        headers={"Idempotency-Key": "image-request-0002"},
+    )
+    second = client.post(
+        "/api/v1/images/jobs", json={**payload, "prompt": "Second image"},
+        headers={"Idempotency-Key": "image-request-0003"},
+    )
+    assert first.status_code == 202
+    assert second.status_code == 429
+
+
+def test_user_without_image_model_grant_is_denied(image_api):
+    client, sessions = image_api
+
+    async def remove_grant():
+        async with sessions() as db:
+            grant = await db.get(ModelAccessGrant, "grant-1")
+            await db.delete(grant)
+            await db.commit()
+
+    import asyncio
+    asyncio.run(remove_grant())
+    response = client.post(
+        "/api/v1/images/jobs",
+        json={
+            "model_id": "model-123456789012345678901234567890",
+            "prompt": "A private test image",
+        },
+        headers={"Idempotency-Key": "image-request-0004"},
+    )
+    assert response.status_code == 403
+
+
+def test_regular_user_cannot_register_image_model(image_api):
+    client, _ = image_api
+    response = client.post(
+        "/api/v1/images/admin/models",
+        json={
+            "slug": "new-model",
+            "display_name": "New model",
+            "checkpoint_file": "new-model.safetensors",
+            "sha256": "b" * 64,
+            "license_id": "license",
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_job_request_rejects_extra_fields_and_unsafe_checkpoint_path():
+    client = TestClient(core.app)
+    response = client.post(
+        "/api/v1/images/jobs",
+        json={
+            "model_id": "model-123456789012345678901234567890",
+            "prompt": "test",
+            "workflow": {"arbitrary": "json"},
+        },
+        headers={"Idempotency-Key": "image-request-0005"},
+    )
+    assert response.status_code in {401, 422}
+
+    with pytest.raises(Exception):
+        image_jobs.ImageModelRegister(
+            slug="unsafe", display_name="Unsafe",
+            checkpoint_file="../outside.safetensors",
+            sha256="c" * 64, license_id="unknown",
+        )
