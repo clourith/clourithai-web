@@ -236,3 +236,29 @@ def test_worker_singleton_lock_waits_when_another_worker_owns_it(monkeypatch):
         assert connection.closed is True
 
     asyncio.run(scenario())
+
+def test_worker_stops_operation_when_singleton_lock_monitor_fails():
+    import asyncio
+    from app.image_worker import WorkerLockLost, _await_with_lock_monitor
+
+    async def scenario():
+        cancelled = asyncio.Event()
+
+        async def long_operation():
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        async def failed_monitor():
+            raise WorkerLockLost("lock_lost")
+
+        monitor = asyncio.create_task(failed_monitor())
+        await asyncio.sleep(0)
+        with pytest.raises(WorkerLockLost, match="lock_lost"):
+            await _await_with_lock_monitor(long_operation(), monitor)
+        assert cancelled.is_set()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+    asyncio.run(scenario())
