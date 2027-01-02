@@ -1,0 +1,81 @@
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+import app.image_generation as images
+import app.main as core
+
+
+def test_image_status_requires_authenticated_user(monkeypatch):
+    async def normal_user():
+        return SimpleNamespace(id="image-user", role="user", is_active=True)
+
+    core.app.dependency_overrides[images.get_current_user] = normal_user
+    monkeypatch.setattr(images.settings, "image_backend_url", "")
+    try:
+        client = TestClient(core.app)
+        response = client.get("/api/v1/images/status")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["provider"] == "comfyui"
+        assert body["configured"] is False
+        assert body["generation_enabled"] is False
+        assert "secret" not in body
+        assert "url" not in body
+    finally:
+        core.app.dependency_overrides.clear()
+
+
+def test_image_status_rejects_invalid_backend_url(monkeypatch):
+    async def normal_user():
+        return SimpleNamespace(id="image-user", role="user", is_active=True)
+
+    core.app.dependency_overrides[images.get_current_user] = normal_user
+    monkeypatch.setattr(images.settings, "image_backend_url", "file:///etc/passwd")
+    try:
+        response = TestClient(core.app).get("/api/v1/images/status")
+        assert response.status_code == 200
+        assert response.json()["state"] == "invalid_configuration"
+        assert response.json()["generation_enabled"] is False
+    finally:
+        core.app.dependency_overrides.clear()
+
+
+def test_image_status_reports_comfyui_health_without_exposing_internal_url(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"system": {"ram_total": 123}}
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url):
+            assert url == "http://comfyui:8188/system_stats"
+            return Response()
+
+    async def normal_user():
+        return SimpleNamespace(id="image-user", role="user", is_active=True)
+
+    core.app.dependency_overrides[images.get_current_user] = normal_user
+    monkeypatch.setattr(images.settings, "image_backend_url", "http://comfyui:8188")
+    monkeypatch.setattr(images.httpx, "AsyncClient", Client)
+    try:
+        response = TestClient(core.app).get("/api/v1/images/status")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["state"] == "ready"
+        assert body["available"] is True
+        assert body["generation_enabled"] is False
+        assert "comfyui:8188" not in response.text
+    finally:
+        core.app.dependency_overrides.clear()
