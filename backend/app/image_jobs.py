@@ -297,6 +297,7 @@ async def admin_upload_image_checkpoint(
     temp_path = root / f".upload-{uuid4().hex}.tmp"
     digest = hashlib.sha256()
     total = 0
+    checkpoint_moved = False
     try:
         fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "wb") as output:
@@ -317,6 +318,7 @@ async def admin_upload_image_checkpoint(
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=422, detail="Uploaded file is not a valid safetensors checkpoint") from exc
         os.replace(temp_path, target)
+        checkpoint_moved = True
         os.chmod(target, 0o444)
         model.installed_at = datetime.now(timezone.utc)
         model.status = "pending_review"
@@ -327,11 +329,23 @@ async def admin_upload_image_checkpoint(
         return {"model": _model_response(model), "sha256_verified": True,
                 "generation_enabled": False, "requires_review": True}
     except HTTPException:
+        await db.rollback()
         temp_path.unlink(missing_ok=True)
+        if checkpoint_moved:
+            target.unlink(missing_ok=True)
         raise
     except OSError as exc:
+        await db.rollback()
         temp_path.unlink(missing_ok=True)
+        if checkpoint_moved:
+            target.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Checkpoint could not be stored safely") from exc
+    except Exception as exc:
+        await db.rollback()
+        temp_path.unlink(missing_ok=True)
+        if checkpoint_moved:
+            target.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Checkpoint upload could not be committed safely") from exc
     finally:
         await checkpoint.close()
 
