@@ -1,0 +1,127 @@
+{
+  "name": "ClourithAI - Telegram to local Ollama (owner only)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "1a4c7f5e-2b9d-4c11-8f20-7a6b3d9e1c01",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fail-closed owner allowlist. Replace this placeholder with your numeric Telegram user ID before testing.\nconst OWNER_TELEGRAM_USER_ID = 'REPLACE_WITH_YOUR_NUMERIC_TELEGRAM_USER_ID';\nconst update = $input.first()?.json?.message;\nif (!update) return [];\nconst chat = update.chat ?? {};\nconst sender = update.from ?? {};\nconst text = typeof update.text === 'string' ? update.text.trim() : '';\nif (OWNER_TELEGRAM_USER_ID.startsWith('REPLACE_')) return [];\nif (chat.type !== 'private') return [];\nif (String(sender.id) !== OWNER_TELEGRAM_USER_ID) return [];\nif (String(chat.id) !== OWNER_TELEGRAM_USER_ID) return [];\nif (!text || text.length > 4000) return [];\nreturn [{ json: { chatId: chat.id, message: text } }];"
+      },
+      "id": "2b5d8a6f-3c0e-4d22-9a31-8b7c4e0f2d12",
+      "name": "Validate private owner",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'qwen2.5:3b', messages: [{ role: 'user', content: $json.message }], stream: false } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "3c6e9b7a-4d1f-4e33-ab42-9c8d5f1a3e23",
+      "name": "Ask local Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Validate private owner').first().json.chatId }}",
+        "text": "={{ $json.message?.content || 'No he recibido una respuesta del modelo local.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4d7f0c8b-5e2a-4f44-bc53-ad9e6a2b4f34",
+      "name": "Reply in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        180,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate private owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate private owner": {
+      "main": [
+        [
+          {
+            "node": "Ask local Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask local Ollama": {
+      "main": [
+        [
+          {
+            "node": "Reply in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
