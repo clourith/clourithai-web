@@ -1510,6 +1510,169 @@ async function apiRequest(path, options = {}) {
 }
 
 
+let imageStudioRefreshTimer = null;
+
+async function loadImageModels() {
+    const select = document.getElementById('imageModelSelect');
+    if (!select) return [];
+    const previous = select.value;
+    try {
+        const data = await apiRequest('/api/v1/images/models');
+        select.replaceChildren();
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = data.models?.length ? 'Selecciona un modelo…' : 'No tienes modelos autorizados';
+        select.append(placeholder);
+        (data.models || []).forEach(model => {
+            const option = document.createElement('option');
+            option.value = model.id;
+            option.textContent = model.display_name;
+            select.append(option);
+        });
+        if ((data.models || []).some(model => model.id === previous)) select.value = previous;
+        return data.models || [];
+    } catch (error) {
+        select.replaceChildren();
+        const option = document.createElement('option');
+        option.value = '';
+        option.textContent = 'No se pudieron cargar los modelos';
+        select.append(option);
+        return [];
+    }
+}
+
+function imageJobLabel(job) {
+    const labels = {
+        queued: 'En cola',
+        running: 'Generando',
+        completed: 'Completada',
+        failed: 'Error',
+        cancelled: 'Cancelada'
+    };
+    return labels[job.status] || job.status;
+}
+
+async function loadImageGallery() {
+    const gallery = document.getElementById('imageGallery');
+    const empty = document.getElementById('imageGalleryEmpty');
+    if (!gallery) return;
+    try {
+        const data = await apiRequest('/api/v1/images/jobs');
+        gallery.replaceChildren();
+        const jobs = data.jobs || [];
+        if (empty) empty.hidden = jobs.length > 0;
+        jobs.forEach(job => {
+            const card = document.createElement('article');
+            card.className = 'image-job-card';
+            const header = document.createElement('div');
+            header.className = 'image-job-head';
+            const status = document.createElement('strong');
+            status.textContent = imageJobLabel(job);
+            const progress = document.createElement('span');
+            progress.textContent = job.progress_percent + '%';
+            header.append(status, progress);
+            card.append(header);
+            if (job.status === 'completed' && job.has_output) {
+                const preview = document.createElement('img');
+                preview.className = 'image-job-preview';
+                preview.alt = job.prompt;
+                preview.loading = 'lazy';
+                preview.src = '/api/v1/images/jobs/' + encodeURIComponent(job.id) + '/download';
+                card.append(preview);
+                const download = document.createElement('a');
+                download.className = 'secondary-action image-job-download';
+                download.href = preview.src;
+                download.textContent = 'Descargar PNG';
+                download.setAttribute('download', 'clourithai-' + job.id + '.png');
+                card.append(download);
+            } else {
+                const detail = document.createElement('p');
+                detail.className = 'image-job-detail';
+                detail.textContent = job.status === 'failed'
+                    ? 'No se pudo completar: ' + (job.error_code || 'error del motor')
+                    : (job.progress_stage || 'Esperando al worker');
+                card.append(detail);
+            }
+            const prompt = document.createElement('p');
+            prompt.className = 'image-job-prompt';
+            prompt.textContent = job.prompt;
+            card.append(prompt);
+            if (job.status === 'queued' || job.status === 'running') {
+                const cancel = document.createElement('button');
+                cancel.type = 'button';
+                cancel.className = 'secondary-action';
+                cancel.textContent = 'Cancelar';
+                cancel.addEventListener('click', async () => {
+                    cancel.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/jobs/' + encodeURIComponent(job.id), { method: 'DELETE' });
+                        await loadImageGallery();
+                    } catch (error) {
+                        cancel.disabled = false;
+                        const detail = document.createElement('p');
+                        detail.className = 'image-job-detail';
+                        detail.textContent = 'No se pudo cancelar: ' + error.message;
+                        card.append(detail);
+                    }
+                });
+                card.append(cancel);
+            }
+            gallery.append(card);
+        });
+        if (jobs.some(job => job.status === 'queued' || job.status === 'running')) {
+            if (imageStudioRefreshTimer) clearTimeout(imageStudioRefreshTimer);
+            imageStudioRefreshTimer = setTimeout(loadImageGallery, 4000);
+        } else if (imageStudioRefreshTimer) {
+            clearTimeout(imageStudioRefreshTimer);
+            imageStudioRefreshTimer = null;
+        }
+    } catch (error) {
+        if (empty) {
+            empty.hidden = false;
+            empty.textContent = 'No se pudo cargar la galería: ' + error.message;
+        }
+    }
+}
+
+document.getElementById('generateImageButton')?.addEventListener('click', async () => {
+    const prompt = document.getElementById('imagePrompt')?.value.trim();
+    const modelId = document.getElementById('imageModelSelect')?.value;
+    const aspect = document.getElementById('imageAspect')?.value || '1:1';
+    const feedback = document.getElementById('imageGenerationFeedback');
+    const button = document.getElementById('generateImageButton');
+    if (!prompt || !modelId) {
+        if (feedback) feedback.textContent = 'Escribe una descripción y selecciona un modelo autorizado.';
+        return;
+    }
+    const dimensions = aspect === '3:2' ? [768, 512] : aspect === '2:3' ? [512, 768] : [512, 512];
+    button.disabled = true;
+    if (feedback) feedback.textContent = 'Enviando el trabajo a la cola local…';
+    try {
+        const key = (window.crypto?.randomUUID?.() || ('img-' + Date.now() + '-' + Math.random().toString(16).slice(2)));
+        const result = await apiRequest('/api/v1/images/jobs', {
+            method: 'POST',
+            headers: { 'Idempotency-Key': key },
+            body: JSON.stringify({
+                model_id: modelId,
+                prompt,
+                width: dimensions[0],
+                height: dimensions[1],
+                steps: 20
+            })
+        });
+        if (feedback) feedback.textContent = result.job?.status === 'queued'
+            ? 'Trabajo añadido a la cola local.'
+            : 'Trabajo recibido.';
+        document.getElementById('imagePrompt').value = '';
+        await loadImageGallery();
+    } catch (error) {
+        if (feedback) feedback.textContent = 'No se pudo crear la imagen: ' + error.message;
+    } finally {
+        button.disabled = false;
+        await loadImageStudioStatus();
+    }
+});
+
 async function loadImageStudioStatus() {
     const state = document.getElementById('imageBackendState');
     const message = document.getElementById('imageBackendMessage');
@@ -1527,6 +1690,8 @@ async function loadImageStudioStatus() {
         const adminPanel = document.getElementById('imageAdminPanel');
         if (adminPanel) adminPanel.hidden = currentUser?.role !== 'admin';
         if (currentUser?.role === 'admin') await loadImageAdminModels();
+        await loadImageModels();
+        await loadImageGallery();
         provider.textContent = data.provider === 'comfyui' ? 'ComfyUI local' : 'Motor local';
         message.textContent = data.message || 'Estado del motor actualizado.';
         state.textContent = data.state === 'ready' ? 'Motor conectado' :
@@ -1829,7 +1994,7 @@ function showWorkspaceView(view) {
     if (view === 'code') loadProjectWorkspace();
     if (view === 'code') loadCodeScaffolds();
     if (view === 'files') loadFiles();
-    if (view === 'images') loadImageStudioStatus();
+    if (view === 'images') { loadImageStudioStatus(); loadImageGallery(); }
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
