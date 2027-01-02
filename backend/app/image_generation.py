@@ -69,11 +69,32 @@ async def image_generation_status(_user=Depends(get_current_user)):
             payload = response.json()
             if not isinstance(payload, dict):
                 raise ValueError("Invalid backend response")
+        queue_state = "unknown"
+        queue_running = None
+        queue_pending = None
+        try:
+            queue_response = await client.get(f"{base_url}/queue")
+            queue_response.raise_for_status()
+            queue_payload = queue_response.json()
+            if isinstance(queue_payload, dict):
+                running = queue_payload.get("queue_running")
+                pending = queue_payload.get("queue_pending")
+                if isinstance(running, list) and isinstance(pending, list):
+                    queue_running = len(running)
+                    queue_pending = len(pending)
+                    queue_state = "idle" if not running and not pending else "busy"
+        except (httpx.HTTPError, ValueError):
+            # Engine health and queue observability are separate; an unavailable
+            # queue endpoint must never be reported as idle.
+            pass
         return {
             "provider": "comfyui",
             "configured": True,
             "available": True,
             "state": "ready",
+            "queue_state": queue_state,
+            "queue_running": queue_running,
+            "queue_pending": queue_pending,
             "generation_enabled": False,
             "message": "Motor local conectado. La generación se habilitará al instalar y validar un flujo.",
         }
