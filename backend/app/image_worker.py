@@ -308,9 +308,15 @@ async def process_claimed_job(
                 history_response = await client.get(f"{PRIVATE_COMFY_URL}/history/{prompt_id}")
                 history_response.raise_for_status()
                 history_payload = history_response.json()
+                if not isinstance(history_payload, dict):
+                    raise ValueError("invalid_comfyui_history")
                 history = history_payload.get(prompt_id)
                 if isinstance(history, dict) and isinstance(history.get("outputs"), dict):
                     break
+                if isinstance(history, dict):
+                    run_status = history.get("status")
+                    if isinstance(run_status, dict) and run_status.get("completed") is True:
+                        raise ValueError("comfyui_generation_failed")
                 await _set_job(job_id, session_factory, progress_percent=5,
                                progress_stage="generating_on_cpu")
 
@@ -328,6 +334,7 @@ async def process_claimed_job(
             subfolder = image_meta.get("subfolder", "")
             image_type = image_meta.get("type", "output")
             if (not isinstance(filename, str) or not filename or Path(filename).name != filename
+                or "/" in filename or "\\" in filename
                 or subfolder not in {"", None} or image_type != "output"):
                 raise ValueError("unsafe_comfyui_output_reference")
 
