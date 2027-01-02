@@ -1,0 +1,320 @@
+"""Disabled-by-default CPU image generation worker.
+
+Claims authorized jobs, verifies administrator-installed checkpoints, submits a
+server-owned ComfyUI workflow, and stores validated PNGs privately per owner.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import re
+import struct
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlencode
+from uuid import UUID
+
+import httpx
+from sqlalchemy import select
+from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User
+
+logger = logging.getLogger("clourithai.image-worker")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CHECKPOINT_NAME = re.compile(r"^[A-Za-z0-9._-]+\.safetensors$")
+PRIVATE_COMFY_URL = "http://comfyui:8188"
+MAX_OUTPUT_BYTES = 20 * 1024 * 1024
+
+
+def worker_enabled() -> bool:
+    return os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+
+
+def checkpoint_path(model: ImageModel, models_dir: str | Path) -> Path:
+    if not CHECKPOINT_NAME.fullmatch(model.checkpoint_file):
+        raise ValueError("unsafe_checkpoint_filename")
+    root = Path(models_dir).resolve()
+    target = (root / model.checkpoint_file).resolve()
+    if root not in target.parents or target.is_symlink() or not target.is_file():
+        raise ValueError("checkpoint_not_installed")
+    return target
+
+
+def verify_checkpoint(model: ImageModel, models_dir: str | Path) -> Path:
+    target = checkpoint_path(model, models_dir)
+    digest = hashlib.sha256()
+    with target.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest().lower() != model.sha256.lower():
+        raise ValueError("checkpoint_checksum_mismatch")
+    return target
+
+
+def build_server_workflow(job: ImageJob, checkpoint_file: str) -> dict:
+    """Fixed text-to-image workflow. User-provided graph JSON is never accepted."""
+    if not CHECKPOINT_NAME.fullmatch(checkpoint_file):
+        raise ValueError("unsafe_checkpoint_filename")
+    seed = job.seed if job.seed is not None else int.from_bytes(os.urandom(4), "big")
+    return {
+        "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint_file}},
+        "5": {"class_type": "EmptyLatentImage", "inputs": {
+            "width": job.width, "height": job.height, "batch_size": 1}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": job.prompt, "clip": ["4", 1]}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": job.negative_prompt, "clip": ["4", 1]}},
+        "3": {"class_type": "KSampler", "inputs": {
+            "seed": seed, "steps": job.steps, "cfg": 7.0, "sampler_name": "euler",
+            "scheduler": "normal", "denoise": 1.0, "model": ["4", 0],
+            "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["5", 0]}},
+        "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
+        "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "clourithai", "images": ["8", 0]}},
+    }
+
+
+async def claim_one_job(session_factory=SessionLocal) -> str | None:
+    """Claim one queued job and re-check current user/model permissions."""
+    async with session_factory() as db:
+        row = (await db.execute(
+            select(ImageJob).where(ImageJob.status == "queued")
+            .order_by(ImageJob.created_at, ImageJob.id).limit(1)
+            .with_for_update(skip_locked=True)
+        )).scalar_one_or_none()
+        if row is None:
+            return None
+
+        owner = await db.get(User, row.owner_user_id)
+        model = await db.get(ImageModel, row.model_id)
+        denial = None
+        if owner is None or not owner.is_active:
+            denial = "owner_disabled"
+        elif model is None or model.status != "ready" or not model.enabled:
+            denial = "image_model_unavailable"
+        elif owner.role != "admin":
+            grant = await db.scalar(select(ModelAccessGrant).where(
+                ModelAccessGrant.user_id == owner.id,
+                ModelAccessGrant.resource_type == "image_model",
+                ModelAccessGrant.resource_id.in_([model.id, "*"]),
+                ModelAccessGrant.allowed.is_(True),
+            ))
+            if grant is None:
+                denial = "image_model_permission_revoked"
+
+        now = datetime.now(timezone.utc)
+        if denial:
+            row.status = "failed"
+            row.error_code = denial
+            row.progress_stage = "failed"
+            row.finished_at = now
+            await db.commit()
+            return None
+
+        row.status = "running"
+        row.progress_percent = 1
+        row.progress_stage = "validating_model"
+        row.started_at = now
+        await db.commit()
+        return row.id
+
+
+async def _load_job(job_id: str, session_factory=SessionLocal):
+    async with session_factory() as db:
+        row = await db.get(ImageJob, job_id)
+        if row is None:
+            return None
+        model = await db.get(ImageModel, row.model_id)
+        return {
+            "id": row.id, "owner_user_id": row.owner_user_id, "model_id": row.model_id,
+            "prompt": row.prompt, "negative_prompt": row.negative_prompt,
+            "width": row.width, "height": row.height, "steps": row.steps, "seed": row.seed,
+            "status": row.status, "cancel_requested": row.cancel_requested,
+            "model_status": model.status if model else None,
+            "model_enabled": model.enabled if model else False,
+            "checkpoint_file": model.checkpoint_file if model else None,
+            "checkpoint_sha256": model.sha256 if model else None,
+            "installed_at": model.installed_at if model else None,
+        }
+
+
+async def _set_job(job_id: str, session_factory=SessionLocal, **values) -> None:
+    async with session_factory() as db:
+        row = await db.get(ImageJob, job_id)
+        if row is None or row.status not in {"queued", "running"}:
+            return
+        for key, value in values.items():
+            setattr(row, key, value)
+        await db.commit()
+
+
+async def _is_cancel_requested(job_id: str, session_factory=SessionLocal) -> bool:
+    async with session_factory() as db:
+        row = await db.get(ImageJob, job_id)
+        return row is None or row.status == "cancelled" or row.cancel_requested
+
+
+def _validate_png(data: bytes, width: int, height: int) -> None:
+    if len(data) < 24 or len(data) > MAX_OUTPUT_BYTES or not data.startswith(PNG_SIGNATURE):
+        raise ValueError("invalid_png_output")
+    actual_width, actual_height = struct.unpack(">II", data[16:24])
+    if (actual_width, actual_height) != (width, height):
+        raise ValueError("unexpected_png_dimensions")
+
+
+def _private_output_path(storage_root: str | Path, owner_id: str, job_id: str) -> tuple[Path, str]:
+    owner = str(UUID(owner_id))
+    job = str(UUID(job_id))
+    root = Path(storage_root).resolve()
+    relative = f"images/{owner}/{job}.png"
+    target = (root / relative).resolve()
+    if root not in target.parents:
+        raise ValueError("unsafe_output_path")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.parent.is_symlink() or target.exists() or target.is_symlink():
+        raise ValueError("output_path_conflict")
+    return target, relative
+
+
+async def _interrupt_comfy(client: httpx.AsyncClient) -> None:
+    try:
+        await client.post(f"{PRIVATE_COMFY_URL}/interrupt", timeout=5.0)
+    except httpx.HTTPError:
+        logger.warning("ComfyUI interrupt request failed")
+
+
+async def process_claimed_job(
+    job_id: str,
+    session_factory=SessionLocal,
+    models_dir: str | Path = "/data/clourithai/image-models",
+    storage_root: str | Path = "/data/clourithai/files",
+) -> None:
+    snapshot = await _load_job(job_id, session_factory)
+    if snapshot is None or snapshot["status"] != "running":
+        return
+
+    temporary_path: Path | None = None
+    try:
+        if snapshot["model_status"] != "ready" or not snapshot["model_enabled"] or not snapshot["installed_at"]:
+            raise ValueError("image_model_unavailable")
+        model = ImageModel(
+            id=snapshot["model_id"], slug="worker", display_name="worker",
+            checkpoint_file=snapshot["checkpoint_file"], sha256=snapshot["checkpoint_sha256"],
+            license_id="worker", status="ready", enabled=True,
+            installed_at=snapshot["installed_at"],
+        )
+        checkpoint = verify_checkpoint(model, models_dir)
+        await _set_job(job_id, session_factory, progress_percent=3, progress_stage="submitting_to_cpu_worker")
+
+        job = ImageJob(
+            id=snapshot["id"], owner_user_id=snapshot["owner_user_id"],
+            model_id=snapshot["model_id"], idempotency_key="worker",
+            prompt=snapshot["prompt"], negative_prompt=snapshot["negative_prompt"],
+            width=snapshot["width"], height=snapshot["height"], steps=snapshot["steps"],
+            seed=snapshot["seed"], status="running",
+        )
+        workflow = build_server_workflow(job, checkpoint.name)
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=15.0), follow_redirects=False) as client:
+            response = await client.post(
+                f"{PRIVATE_COMFY_URL}/prompt",
+                json={"prompt": workflow, "client_id": f"clourithai-{job_id}"},
+            )
+            response.raise_for_status()
+            prompt_id = response.json().get("prompt_id")
+            if not isinstance(prompt_id, str) or not re.fullmatch(r"[A-Fa-f0-9-]{8,64}", prompt_id):
+                raise ValueError("invalid_comfyui_prompt_id")
+
+            started = time.monotonic()
+            history: dict | None = None
+            while time.monotonic() - started < 1800:
+                if await _is_cancel_requested(job_id, session_factory):
+                    await _interrupt_comfy(client)
+                    await _set_job(job_id, session_factory, status="cancelled",
+                                   progress_stage="cancelled", finished_at=datetime.now(timezone.utc))
+                    return
+                await asyncio.sleep(3)
+                history_response = await client.get(f"{PRIVATE_COMFY_URL}/history/{prompt_id}")
+                history_response.raise_for_status()
+                history_payload = history_response.json()
+                history = history_payload.get(prompt_id)
+                if isinstance(history, dict) and isinstance(history.get("outputs"), dict):
+                    break
+                await _set_job(job_id, session_factory, progress_percent=5,
+                               progress_stage="generating_on_cpu")
+
+            if not isinstance(history, dict) or not isinstance(history.get("outputs"), dict):
+                raise TimeoutError("image_generation_timeout")
+
+            images = []
+            for node_output in history["outputs"].values():
+                if isinstance(node_output, dict) and isinstance(node_output.get("images"), list):
+                    images.extend(item for item in node_output["images"] if isinstance(item, dict))
+            if len(images) != 1:
+                raise ValueError("unexpected_image_output_count")
+            image_meta = images[0]
+            filename = image_meta.get("filename")
+            subfolder = image_meta.get("subfolder", "")
+            image_type = image_meta.get("type", "output")
+            if (not isinstance(filename, str) or not filename or Path(filename).name != filename
+                or subfolder not in {"", None} or image_type != "output"):
+                raise ValueError("unsafe_comfyui_output_reference")
+
+            params = urlencode({"filename": filename, "subfolder": "", "type": "output"})
+            image_response = await client.get(f"{PRIVATE_COMFY_URL}/view?{params}")
+            image_response.raise_for_status()
+            image_bytes = image_response.content
+            _validate_png(image_bytes, snapshot["width"], snapshot["height"])
+
+        target, storage_key = _private_output_path(storage_root, snapshot["owner_user_id"], job_id)
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".image-", suffix=".tmp", delete=False) as tmp:
+            temporary_path = Path(tmp.name)
+            tmp.write(image_bytes)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(temporary_path, target)
+        temporary_path = None
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        await _set_job(
+            job_id, session_factory, status="completed", progress_percent=100,
+            progress_stage="completed", output_storage_key=storage_key,
+            output_sha256=digest, finished_at=datetime.now(timezone.utc), error_code=None,
+        )
+    except Exception as exc:
+        logger.exception("Image job %s failed", job_id)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        await _set_job(
+            job_id, session_factory, status="failed", progress_stage="failed",
+            error_code=(str(exc) if isinstance(exc, (ValueError, TimeoutError)) else "image_worker_error")[:80],
+            finished_at=datetime.now(timezone.utc),
+        )
+
+
+async def run_worker() -> None:
+    if not worker_enabled():
+        logger.info("Image worker disabled; waiting without claiming jobs")
+        while True:
+            await asyncio.sleep(30)
+
+    poll_seconds = max(1.0, min(float(os.getenv("IMAGE_WORKER_POLL_SECONDS", "3")), 30.0))
+    models_dir = os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models")
+    storage_root = os.getenv("FILE_STORAGE_PATH", "/data/clourithai/files")
+    logger.info("CPU image worker started")
+    while True:
+        try:
+            job_id = await claim_one_job()
+            if job_id:
+                await process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root)
+            else:
+                await asyncio.sleep(poll_seconds)
+        except Exception:
+            logger.exception("Image worker loop failed")
+            await asyncio.sleep(poll_seconds)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(run_worker())
