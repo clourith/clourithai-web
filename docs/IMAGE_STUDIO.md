@@ -199,3 +199,12 @@ La ficha también publica una variante de precisión completa de aproximadamente
 La licencia CreativeML OpenRAIL-M no equivale a ausencia de condiciones: hay que revisar y conservar sus restricciones de uso y redistribución, y entregar los términos correspondientes a los usuarios cuando proceda.
 
 **Estado:** investigación y verificación de metadatos completadas; no se ha descargado ni instalado el checkpoint. La instalación requiere una acción explícita del administrador en el entorno de staging.
+
+
+## Validación de integración continua (2027-01-02)
+
+La ejecución de GitHub Actions asociada al commit `22b4d09ab2e69224ae1b5aedd40c0fac14cf2872` ha finalizado correctamente. Se completaron los tests de backend y las validaciones de Compose, JavaScript y scripts; además, CI construyó los contenedores de API, worker de automatización, worker de imágenes, worker de voz, frontend y la imagen ComfyUI CPU fijada. La prueba de arranque de ComfyUI se ejecutó sin acceso a red y también pasó.
+
+Esta validación confirma reproducibilidad de la construcción y arranque básico del contenedor, no una inferencia de Stable Diffusion: el checkpoint sigue sin instalarse y no se ha medido el rendimiento real de generación en el VPS. El worker permanece desactivado por defecto y no se ha desplegado ningún servicio.
+
+Ejecución: https://github.com/clourith/clourithai-web/actions/runs/53291390225
