@@ -5,6 +5,7 @@ will be enabled only through reviewed, server-owned workflow templates.
 """
 from __future__ import annotations
 
+import os
 from urllib.parse import urlparse
 
 import httpx
@@ -98,8 +99,9 @@ async def image_generation_status(_user=Depends(get_current_user)):
             "queue_state": queue_state,
             "queue_running": queue_running,
             "queue_pending": queue_pending,
-            "generation_enabled": False,
-            "message": "Motor local conectado. La generación se habilitará al instalar y validar un flujo.",
+            "worker_enabled": os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"},
+            "generation_enabled": os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"} and queue_state in {"idle", "busy"},
+            "message": "Motor local y worker disponibles." if os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"} and queue_state in {"idle", "busy"} else "Motor local conectado; el worker sigue desactivado o no se puede consultar la cola.",
         }
     except (httpx.HTTPError, ValueError):
         return {
