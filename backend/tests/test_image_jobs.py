@@ -152,3 +152,13 @@ def test_job_request_rejects_extra_fields_and_unsafe_checkpoint_path():
             checkpoint_file="../outside.safetensors",
             sha256="c" * 64, license_id="unknown",
         )
+
+
+
+def test_regular_user_cannot_change_image_model_grants(image_api):
+    client, _ = image_api
+    response = client.post(
+        "/api/v1/images/admin/models/model-123456789012345678901234567890/grants",
+        json={"user_id": "image-user", "allowed": True, "max_concurrent": 1},
+    )
+    assert response.status_code == 403
