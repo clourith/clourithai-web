@@ -258,7 +258,7 @@ async def cancel_image_job(
     return {"job": _job_response(job)}
 
 
-@router.put("/admin/models/{model_id}/grants")
+@router.post("/admin/models/{model_id}/grants")
 async def admin_update_image_model_grant(
     model_id: str,
     payload: ImageModelGrantUpdate,
