@@ -84,6 +84,9 @@ def test_user_can_create_idempotent_private_image_job(image_api):
     first = client.post("/api/v1/images/jobs", json=payload, headers=headers)
     assert first.status_code == 202
     assert first.json()["job"]["status"] == "queued"
+    assert first.json()["job"]["created_at"] is not None
+    assert first.json()["job"]["updated_at"] is not None
+    assert first.json()["job"]["started_at"] is None
     assert first.json()["generation_enabled"] is False
 
     second = client.post("/api/v1/images/jobs", json=payload, headers=headers)
