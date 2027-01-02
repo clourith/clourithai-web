@@ -180,3 +180,22 @@ El formulario también admite un prompt negativo opcional (máximo 2.000 caracte
 ### Criterio de finalización
 
 La implementación de API, catálogo, permisos, cola, worker, interfaz y pruebas automatizadas queda en la rama `v4-architecture`. No se considera puesta en servicio ni se habilita generación real hasta que, en staging aislado, se haya construido y arrancado ComfyUI CPU, se haya instalado y aprobado un checkpoint, se haya activado el worker, y se haya completado una generación real con medición de RAM/tiempo y pruebas de privacidad/cancelación. No se debe cambiar esta barrera a partir de una simple variable de entorno o de la disponibilidad HTTP del motor.
+
+
+## Checkpoint candidato para la primera prueba (2027-01-02)
+
+Se ha verificado la ficha y los metadatos publicados por Hugging Face para el repositorio oficial de Comfy-Org:
+
+- Repositorio: https://huggingface.co/Comfy-Org/stable-diffusion-1.5
+- Archivo candidato compacto: `v1-5-pruned-emaonly-fp16.safetensors`
+- Tamaño publicado: aproximadamente 2.13 GB.
+- SHA-256 publicado: `e9476a13728cd75d8279f6ec8bad753a66a1957ca375a1464dc63b37db6e3916`
+- Licencia declarada en la ficha: `creativeml-openrail-m`.
+- Revisión inmutable del archivo consultado: `4aedb17505a15fdb3651f37091bd7a714af88623`.
+- URL informativa fijada a esa revisión: https://huggingface.co/Comfy-Org/stable-diffusion-1.5/blob/4aedb17505a15fdb3651f37091bd7a714af88623/v1-5-pruned-emaonly-fp16.safetensors
+
+La ficha también publica una variante de precisión completa de aproximadamente 4.27 GB, con SHA-256 `6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa`. No se selecciona automáticamente: la variante FP16 es solo el candidato inicial por tamaño y deberá superar la prueba real de carga e inferencia CPU. Si la ruta CPU no soporta correctamente ese checkpoint, se evaluará la variante FP32 antes de activar el módulo.
+
+La licencia CreativeML OpenRAIL-M no equivale a ausencia de condiciones: hay que revisar y conservar sus restricciones de uso y redistribución, y entregar los términos correspondientes a los usuarios cuando proceda.
+
+**Estado:** investigación y verificación de metadatos completadas; no se ha descargado ni instalado el checkpoint. La instalación requiere una acción explícita del administrador en el entorno de staging.
