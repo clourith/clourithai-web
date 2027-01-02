@@ -1562,7 +1562,10 @@ async function loadImageAdminModels() {
     loading.textContent = 'Cargando catálogo…';
     list.append(loading);
     try {
-        const data = await apiRequest('/api/v1/images/admin/models');
+        const [data, usersData] = await Promise.all([
+            apiRequest('/api/v1/images/admin/models'),
+            apiRequest('/api/v1/admin/users?limit=500')
+        ]);
         list.replaceChildren();
         if (!data.models?.length) {
             const empty = document.createElement('div');
@@ -1590,7 +1593,8 @@ async function loadImageAdminModels() {
             const meta = document.createElement('div');
             meta.className = 'image-admin-model-meta';
             meta.textContent = 'Archivo: ' + model.checkpoint_file + ' · Licencia: ' + model.license_id +
-                ' · Instalado: ' + (model.installed ? 'sí' : 'no') + ' · SHA-256: ' + model.sha256;
+                ' · Instalado: ' + (model.installed ? 'sí' : 'no') + ' · SHA-256: ' + model.sha256 +
+                (model.source_url ? ' · Origen: ' + model.source_url : ' · Origen no indicado');
             card.append(head, meta);
 
             const actions = document.createElement('div');
@@ -1630,6 +1634,25 @@ async function loadImageAdminModels() {
                     }
                 });
                 actions.append(file, upload);
+            }
+            if (model.installed && !model.enabled) {
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'secondary-action';
+                remove.textContent = 'Retirar checkpoint';
+                remove.addEventListener('click', async () => {
+                    if (!window.confirm('Se eliminará el archivo local de este modelo. Los trabajos activos impedirán la operación. ¿Continuar?')) return;
+                    remove.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/checkpoint?confirm=true', { method: 'DELETE' });
+                        setImageAdminFeedback('Checkpoint retirado. Puedes cargar una versión nueva con el mismo nombre.');
+                        await loadImageAdminModels();
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo retirar el checkpoint: ' + error.message, true);
+                        remove.disabled = false;
+                    }
+                });
+                actions.append(remove);
             }
             if (model.installed && model.status !== 'ready') {
                 const approve = document.createElement('button');
@@ -1676,37 +1699,65 @@ async function loadImageAdminModels() {
                 const grant = document.createElement('div');
                 grant.className = 'image-admin-grant';
                 const userLabel = document.createElement('label');
-                userLabel.textContent = 'ID de usuario';
-                const userInput = document.createElement('input');
-                userInput.type = 'text';
-                userInput.maxLength = 36;
-                userInput.placeholder = 'UUID de la cuenta';
-                userLabel.append(userInput);
+                userLabel.textContent = 'Cuenta';
+                const userSelect = document.createElement('select');
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = 'Selecciona un usuario';
+                userSelect.append(placeholder);
+                (usersData.users || []).filter(item => item.role !== 'admin').forEach(item => {
+                    const option = document.createElement('option');
+                    option.value = item.id;
+                    option.textContent = item.username + (item.is_active ? '' : ' · desactivado');
+                    option.disabled = !item.is_active;
+                    userSelect.append(option);
+                });
+                userLabel.append(userSelect);
                 const grantButton = document.createElement('button');
                 grantButton.type = 'button';
                 grantButton.className = 'secondary-action';
-                grantButton.textContent = 'Autorizar modelo';
+                grantButton.textContent = 'Autorizar';
                 grantButton.addEventListener('click', async () => {
-                    const userId = userInput.value.trim();
-                    if (!userId) {
-                        setImageAdminFeedback('Introduce el ID de usuario para conceder acceso.', true);
+                    if (!userSelect.value) {
+                        setImageAdminFeedback('Selecciona una cuenta para conceder acceso.', true);
                         return;
                     }
                     grantButton.disabled = true;
                     try {
                         await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/grants', {
                             method: 'POST',
-                            body: JSON.stringify({ user_id: userId, allowed: true, max_concurrent: 1 })
+                            body: JSON.stringify({ user_id: userSelect.value, allowed: true, max_concurrent: 1 })
                         });
-                        setImageAdminFeedback('Permiso concedido para el usuario indicado.');
-                        userInput.value = '';
+                        setImageAdminFeedback('Permiso concedido para ' + userSelect.selectedOptions[0].textContent + '.');
                     } catch (error) {
                         setImageAdminFeedback('No se pudo conceder el permiso: ' + error.message, true);
                     } finally {
                         grantButton.disabled = false;
                     }
                 });
-                grant.append(userLabel, grantButton);
+                const revokeButton = document.createElement('button');
+                revokeButton.type = 'button';
+                revokeButton.className = 'secondary-action';
+                revokeButton.textContent = 'Revocar';
+                revokeButton.addEventListener('click', async () => {
+                    if (!userSelect.value) {
+                        setImageAdminFeedback('Selecciona una cuenta para revocar el acceso.', true);
+                        return;
+                    }
+                    revokeButton.disabled = true;
+                    try {
+                        await apiRequest('/api/v1/images/admin/models/' + encodeURIComponent(model.id) + '/grants', {
+                            method: 'POST',
+                            body: JSON.stringify({ user_id: userSelect.value, allowed: false, max_concurrent: 1 })
+                        });
+                        setImageAdminFeedback('Permiso revocado para ' + userSelect.selectedOptions[0].textContent + '.');
+                    } catch (error) {
+                        setImageAdminFeedback('No se pudo revocar el permiso: ' + error.message, true);
+                    } finally {
+                        revokeButton.disabled = false;
+                    }
+                });
+                grant.append(userLabel, grantButton, revokeButton);
                 card.append(grant);
             }
             list.append(card);
