@@ -298,6 +298,7 @@ async def admin_upload_image_checkpoint(
     digest = hashlib.sha256()
     total = 0
     checkpoint_moved = False
+    database_committed = False
     try:
         fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "wb") as output:
@@ -325,25 +326,26 @@ async def admin_upload_image_checkpoint(
         model.enabled = False
         model.reviewed_by_user_id = None
         await db.commit()
+        database_committed = True
         await db.refresh(model)
         return {"model": _model_response(model), "sha256_verified": True,
                 "generation_enabled": False, "requires_review": True}
     except HTTPException:
         await db.rollback()
         temp_path.unlink(missing_ok=True)
-        if checkpoint_moved:
+        if checkpoint_moved and not database_committed:
             target.unlink(missing_ok=True)
         raise
     except OSError as exc:
         await db.rollback()
         temp_path.unlink(missing_ok=True)
-        if checkpoint_moved:
+        if checkpoint_moved and not database_committed:
             target.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Checkpoint could not be stored safely") from exc
     except Exception as exc:
         await db.rollback()
         temp_path.unlink(missing_ok=True)
-        if checkpoint_moved:
+        if checkpoint_moved and not database_committed:
             target.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail="Checkpoint upload could not be committed safely") from exc
     finally:
