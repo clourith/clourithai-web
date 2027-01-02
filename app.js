@@ -1509,6 +1509,47 @@ async function apiRequest(path, options = {}) {
     }
 }
 
+
+async function loadImageStudioStatus() {
+    const state = document.getElementById('imageBackendState');
+    const message = document.getElementById('imageBackendMessage');
+    const provider = document.getElementById('imageBackendProvider');
+    const availability = document.getElementById('imageGenerationAvailability');
+    const prompt = document.getElementById('imagePrompt');
+    const aspect = document.getElementById('imageAspect');
+    const quality = document.getElementById('imageQuality');
+    const generate = document.getElementById('generateImageButton');
+    if (!state || !message) return;
+    state.textContent = 'Comprobando…';
+    state.className = 'service-status not_configured';
+    try {
+        const data = await apiRequest('/api/v1/images/status');
+        provider.textContent = data.provider === 'comfyui' ? 'ComfyUI local' : 'Motor local';
+        message.textContent = data.message || 'Estado del motor actualizado.';
+        state.textContent = data.state === 'ready' ? 'Motor conectado' :
+            data.state === 'backend_unavailable' ? 'Motor no disponible' :
+            data.state === 'invalid_configuration' ? 'Configuración no válida' : 'Pendiente de configuración';
+        state.className = 'service-status ' + (data.available ? 'healthy' :
+            data.state === 'backend_unavailable' || data.state === 'invalid_configuration' ? 'unavailable' : 'not_configured');
+        availability.textContent = data.generation_enabled ? 'Disponible' : 'Pendiente de validación';
+        // Never enable generation based on backend reachability alone. The server
+        // must explicitly expose a reviewed, enabled generation workflow.
+        const enabled = data.generation_enabled === true;
+        [prompt, aspect, quality, generate].forEach(control => { if (control) control.disabled = !enabled; });
+    } catch (error) {
+        state.textContent = 'No se pudo comprobar';
+        state.className = 'service-status unavailable';
+        message.textContent = error.status === 401
+            ? 'Tu sesión ha caducado. Inicia sesión de nuevo.'
+            : 'No se pudo consultar el motor local: ' + error.message;
+        availability.textContent = 'No verificado';
+        [prompt, aspect, quality, generate].forEach(control => { if (control) control.disabled = true; });
+        if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
+    }
+}
+
+document.getElementById('refreshImageStudio')?.addEventListener('click', loadImageStudioStatus);
+
 function showWorkspaceView(view) {
     if (view !== 'automations' && automationRefreshTimer) {
         clearTimeout(automationRefreshTimer);
@@ -1521,7 +1562,7 @@ function showWorkspaceView(view) {
     document.querySelectorAll('.main-nav [data-view]').forEach(link => {
         link.classList.toggle('active', link.dataset.view === view);
     });
-    const labels = { home: 'Inicio', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', research: 'Investigación web', code: 'Code Studio', files: 'Archivos' };
+    const labels = { home: 'Inicio', images: 'Estudio de imágenes', projects: 'Proyectos', calendar: 'Calendario', automations: 'Automatizaciones', admin: 'Administración', models: 'Modelos', integrations: 'Conexiones', agents: 'Agentes', research: 'Investigación web', code: 'Code Studio', files: 'Archivos' };
     document.querySelector('.breadcrumb b').textContent = labels[view] || 'Inicio';
     if (view === 'projects') loadProjects();
     if (view === 'calendar') loadCalendar();
@@ -1533,6 +1574,7 @@ function showWorkspaceView(view) {
     if (view === 'code') loadProjectWorkspace();
     if (view === 'code') loadCodeScaffolds();
     if (view === 'files') loadFiles();
+    if (view === 'images') loadImageStudioStatus();
 }
 
 document.querySelectorAll('.main-nav [data-view]').forEach(link => {
