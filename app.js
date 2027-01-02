@@ -1602,6 +1602,19 @@ async function loadImageGallery() {
                     ? 'No se pudo completar: ' + (job.error_code || 'error del motor')
                     : (job.progress_stage || 'Esperando al worker');
                 card.append(detail);
+                if (job.status === 'running' && typeof job.updated_at === 'string') {
+                    const lastActivity = Date.parse(job.updated_at);
+                    const inactiveFor = Date.now() - lastActivity;
+                    if (Number.isFinite(lastActivity) && inactiveFor > 120000) {
+                        const warning = document.createElement('p');
+                        warning.className = 'image-job-stale-warning';
+                        warning.setAttribute('role', 'status');
+                        const inactiveMinutes = Math.floor(inactiveFor / 60000);
+                        warning.textContent = 'Sin actividad reciente (' + inactiveMinutes +
+                            ' min). Estamos comprobando el estado. No vuelvas a enviar este trabajo.';
+                        card.append(warning);
+                    }
+                }
             }
             const prompt = document.createElement('p');
             prompt.className = 'image-job-prompt';
