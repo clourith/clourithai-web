@@ -8,19 +8,40 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
-from app.config import settings
 from app.auth import get_current_user
+from app.config import settings
 
 
 router = APIRouter(prefix="/api/v1/images", tags=["image-generation"])
 
 
+def _private_comfyui_url(value: str):
+    """Accept only the private Docker service address; prevent URL-based SSRF."""
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname != "comfyui"
+        or port != 8188
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    return "http://comfyui:8188"
+
+
 @router.get("/status")
 async def image_generation_status(_user=Depends(get_current_user)):
-    base_url = settings.image_backend_url.strip().rstrip("/")
-    if not base_url:
+    configured_url = settings.image_backend_url.strip()
+    if not configured_url:
         return {
             "provider": "comfyui",
             "configured": False,
@@ -30,15 +51,15 @@ async def image_generation_status(_user=Depends(get_current_user)):
             "message": "El administrador debe configurar el motor local de imágenes.",
         }
 
-    parsed = urlparse(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    base_url = _private_comfyui_url(configured_url)
+    if base_url is None:
         return {
             "provider": "comfyui",
             "configured": True,
             "available": False,
             "state": "invalid_configuration",
             "generation_enabled": False,
-            "message": "La dirección del motor de imágenes no es válida.",
+            "message": "La dirección debe apuntar al servicio privado ComfyUI de ClourithAI.",
         }
 
     try:
