@@ -454,6 +454,36 @@ async def _try_acquire_worker_lock():
         raise
 
 
+class WorkerLockLost(RuntimeError):
+    """Raised when the PostgreSQL session holding the singleton lock is lost."""
+
+
+async def _monitor_worker_lock(connection, lost_event: asyncio.Event, interval: float = 5.0) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await connection.scalar(text("SELECT 1"))
+            await connection.commit()
+        except Exception as exc:
+            lost_event.set()
+            raise WorkerLockLost("image_worker_singleton_lock_connection_lost") from exc
+
+
+async def _await_with_lock_monitor(operation, monitor_task: asyncio.Task):
+    operation_task = asyncio.create_task(operation)
+    done, _ = await asyncio.wait(
+        {operation_task, monitor_task}, return_when=asyncio.FIRST_COMPLETED
+    )
+    if monitor_task in done:
+        operation_task.cancel()
+        try:
+            await operation_task
+        except asyncio.CancelledError:
+            pass
+        raise WorkerLockLost("image_worker_singleton_lock_connection_lost") from monitor_task.exception()
+    return await operation_task
+
+
 async def run_worker() -> None:
     if not worker_enabled():
         logger.info("Image worker disabled; waiting without claiming jobs")
@@ -464,6 +494,7 @@ async def run_worker() -> None:
     models_dir = os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models")
     storage_root = os.getenv("FILE_STORAGE_PATH", "/data/clourithai/files")
     lock_connection = None
+    monitor_task = None
     try:
         while lock_connection is None:
             try:
@@ -475,24 +506,41 @@ async def run_worker() -> None:
                 logger.exception("Could not acquire image worker singleton lock")
                 await asyncio.sleep(poll_seconds)
 
-        recovered = await recover_interrupted_jobs()
+        lost_event = asyncio.Event()
+        monitor_task = asyncio.create_task(_monitor_worker_lock(lock_connection, lost_event))
+        recovered = await _await_with_lock_monitor(recover_interrupted_jobs(), monitor_task)
         if recovered:
             logger.warning("Marked %s interrupted image jobs as failed", recovered)
-        logger.info("CPU image worker started with singleton lock")
+        logger.info("CPU image worker started with monitored singleton lock")
         while True:
             try:
-                if not await comfy_backend_ready():
-                    await asyncio.sleep(poll_seconds)
+                ready = await _await_with_lock_monitor(comfy_backend_ready(), monitor_task)
+                if not ready:
+                    await _await_with_lock_monitor(asyncio.sleep(poll_seconds), monitor_task)
                     continue
-                job_id = await claim_one_job()
+                job_id = await _await_with_lock_monitor(claim_one_job(), monitor_task)
                 if job_id:
-                    await process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root)
+                    await _await_with_lock_monitor(
+                        process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root),
+                        monitor_task,
+                    )
                 else:
-                    await asyncio.sleep(poll_seconds)
+                    await _await_with_lock_monitor(asyncio.sleep(poll_seconds), monitor_task)
+            except WorkerLockLost:
+                logger.critical("Image worker is stopping because its singleton lock was lost")
+                raise
             except Exception:
                 logger.exception("Image worker loop failed")
-                await asyncio.sleep(poll_seconds)
+                await _await_with_lock_monitor(asyncio.sleep(poll_seconds), monitor_task)
     finally:
+        if monitor_task is not None:
+            monitor_task.cancel()
+            try:
+                await monitor_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
         if lock_connection is not None:
             try:
                 await lock_connection.execute(text("SELECT pg_advisory_unlock(731904221)"))
