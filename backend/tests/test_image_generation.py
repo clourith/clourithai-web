@@ -157,15 +157,16 @@ def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
 
     _authenticated_user()
     monkeypatch.setattr(images.settings, "image_backend_url", "http://comfyui:8188")
+    monkeypatch.setenv("IMAGE_WORKER_ENABLED", "true")
     try:
         cases = [
-            ({"queue_running": [["prompt-1", "id", {}]], "queue_pending": []}, "busy", 1, 0),
-            ({"queue_running": [], "queue_pending": [["prompt-2", "id", {}]]}, "busy", 0, 1),
-            ({"queue_running": [], "queue_pending": None}, "unknown", None, None),
-            ({"queue_running": []}, "unknown", None, None),
-            ([], "unknown", None, None),
+            ({"queue_running": [["prompt-1", "id", {}]], "queue_pending": []}, "busy", 1, 0, True),
+            ({"queue_running": [], "queue_pending": [["prompt-2", "id", {}]]}, "busy", 0, 1, True),
+            ({"queue_running": [], "queue_pending": None}, "unknown", None, None, False),
+            ({"queue_running": []}, "unknown", None, None, False),
+            ([], "unknown", None, None, False),
         ]
-        for queue_payload, expected_state, running, pending in cases:
+        for queue_payload, expected_state, running, pending, can_generate in cases:
             monkeypatch.setattr(images.httpx, "AsyncClient", Client)
             response = TestClient(core.app).get("/api/v1/images/status")
             assert response.status_code == 200
@@ -173,6 +174,7 @@ def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
             assert body["queue_state"] == expected_state
             assert body["queue_running"] == running
             assert body["queue_pending"] == pending
-            assert body["generation_enabled"] is False
+            assert body["worker_enabled"] is True
+            assert body["generation_enabled"] is can_generate
     finally:
         core.app.dependency_overrides.clear()
