@@ -197,3 +197,34 @@ def test_completed_image_download_uses_private_owner_scoped_storage(image_api, t
     assert response.status_code == 200
     assert response.content == b"fake-png-content"
     assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_completed_image_download_rejects_symlinked_output(image_api, tmp_path, monkeypatch):
+    client, sessions = image_api
+    job_id = str(uuid4())
+    owner_id = "image-user"
+    storage_key = f"images/{owner_id}/{job_id}.png"
+    root = tmp_path / "storage"
+    owner_dir = root / "images" / owner_id
+    owner_dir.mkdir(parents=True)
+    outside = root / "other.png"
+    outside.write_bytes(b"not-the-requested-output")
+    (owner_dir / f"{job_id}.png").symlink_to(outside)
+    monkeypatch.setattr(image_jobs.settings, "file_storage_path", str(root))
+
+    async def seed_completed_job():
+        async with sessions() as db:
+            db.add(ImageJob(
+                id=job_id, owner_user_id=owner_id,
+                model_id="model-123456789012345678901234567890",
+                idempotency_key="download-image-symlink-0001",
+                prompt="private image", width=512, height=512, steps=20,
+                status="completed", progress_percent=100,
+                progress_stage="completed", output_storage_key=storage_key,
+            ))
+            await db.commit()
+
+    import asyncio
+    asyncio.run(seed_completed_job())
+    response = client.get(f"/api/v1/images/jobs/{job_id}/download")
+    assert response.status_code == 404
