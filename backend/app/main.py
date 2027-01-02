@@ -1095,3 +1095,8 @@ app.include_router(coolify_router)
 # Telegram delivery: explicit admin-only forwarding from the web chat.
 from app.telegram_delivery import router as telegram_delivery_router
 app.include_router(telegram_delivery_router)
+
+
+# Image Studio: local ComfyUI discovery; generation waits for reviewed workflows.
+from app.image_generation import router as image_generation_router
+app.include_router(image_generation_router)
