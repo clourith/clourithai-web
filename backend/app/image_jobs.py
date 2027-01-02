@@ -173,6 +173,11 @@ async def create_image_job(
     model = await db.get(ImageModel, payload.model_id)
     if model is None or model.status != "ready" or not model.enabled:
         raise HTTPException(status_code=409, detail="Image model is not available")
+    # Serialize per-user submissions so simultaneous requests cannot bypass
+    # the configured active-job limit.
+    locked_user = await db.scalar(select(User).where(User.id == user.id).with_for_update())
+    if locked_user is None or not locked_user.is_active:
+        raise HTTPException(status_code=403, detail="User account is inactive")
     grant = None
     if user.role != "admin":
         grant = await _image_grant(db, user.id, model.id)
@@ -251,3 +256,44 @@ async def cancel_image_job(
     await db.commit()
     await db.refresh(job)
     return {"job": _job_response(job)}
+
+
+@router.put("/admin/models/{model_id}/grants")
+async def admin_update_image_model_grant(
+    model_id: str,
+    payload: ImageModelGrantUpdate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    validate_csrf(request)
+    model = await db.get(ImageModel, model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Image model not found")
+    target_user = await db.get(User, payload.user_id)
+    if target_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    grant = await db.scalar(select(ModelAccessGrant).where(
+        ModelAccessGrant.user_id == target_user.id,
+        ModelAccessGrant.resource_type == "image_model",
+        ModelAccessGrant.resource_id == model.id,
+    ))
+    if grant is None:
+        grant = ModelAccessGrant(
+            id=str(uuid4()), user_id=target_user.id,
+            resource_type="image_model", resource_id=model.id,
+            allowed=payload.allowed, max_concurrent=payload.max_concurrent,
+        )
+        db.add(grant)
+    else:
+        grant.allowed = payload.allowed
+        grant.max_concurrent = payload.max_concurrent
+    await db.commit()
+    return {
+        "user_id": target_user.id,
+        "model_id": model.id,
+        "allowed": grant.allowed,
+        "max_concurrent": grant.max_concurrent,
+    }
