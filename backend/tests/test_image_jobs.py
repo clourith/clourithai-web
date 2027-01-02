@@ -404,7 +404,7 @@ def test_checkpoint_is_preserved_if_response_fails_after_database_commit(image_a
         raise RuntimeError("simulated response serialization failure")
 
     monkeypatch.setattr(image_jobs, "_model_response", fail_response)
-    response = client.post(
+    response = TestClient(core.app, raise_server_exceptions=False).post(
         f"/api/v1/images/admin/models/{model_id}/upload",
         files={"checkpoint": ("post-commit.safetensors", checkpoint, "application/octet-stream")},
     )
