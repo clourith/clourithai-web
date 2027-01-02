@@ -1703,6 +1703,8 @@ async function loadImageStudioStatus() {
     const message = document.getElementById('imageBackendMessage');
     const provider = document.getElementById('imageBackendProvider');
     const availability = document.getElementById('imageGenerationAvailability');
+    const workerAvailability = document.getElementById('imageWorkerAvailability');
+    const queueAvailability = document.getElementById('imageQueueAvailability');
     const prompt = document.getElementById('imagePrompt');
     const aspect = document.getElementById('imageAspect');
     const quality = document.getElementById('imageQuality');
@@ -1725,6 +1727,18 @@ async function loadImageStudioStatus() {
         state.className = 'service-status ' + (data.available ? 'healthy' :
             data.state === 'backend_unavailable' || data.state === 'invalid_configuration' ? 'unavailable' : 'not_configured');
         availability.textContent = data.generation_enabled ? 'Disponible' : 'Pendiente de validación';
+        if (workerAvailability) {
+            workerAvailability.textContent = data.worker_running === true
+                ? 'Activo y con bloqueo exclusivo'
+                : data.worker_enabled === true ? 'Habilitado, pero no operativo' : 'Desactivado';
+        }
+        if (queueAvailability) {
+            queueAvailability.textContent = data.queue_state === 'idle'
+                ? 'Vacía'
+                : data.queue_state === 'busy'
+                    ? (Number(data.queue_running || 0) + ' en ejecución · ' + Number(data.queue_pending || 0) + ' pendientes')
+                    : 'No disponible';
+        }
         // Never enable generation based on backend reachability alone. The server
         // must explicitly expose a reviewed, enabled generation workflow.
         const enabled = data.generation_enabled === true;
@@ -1736,6 +1750,8 @@ async function loadImageStudioStatus() {
             ? 'Tu sesión ha caducado. Inicia sesión de nuevo.'
             : 'No se pudo consultar el motor local: ' + error.message;
         availability.textContent = 'No verificado';
+        if (workerAvailability) workerAvailability.textContent = 'No verificado';
+        if (queueAvailability) queueAvailability.textContent = 'No verificado';
         [prompt, aspect, quality, generate, document.getElementById('imageModelSelect'), document.getElementById('imageNegativePrompt')].forEach(control => { if (control) control.disabled = true; });
         if (error.status === 401) showLogin('Tu sesión ha caducado. Inicia sesión de nuevo.');
     }
