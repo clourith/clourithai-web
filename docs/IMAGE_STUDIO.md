@@ -208,3 +208,20 @@ La ejecución de GitHub Actions asociada al commit `22b4d09ab2e69224ae1b5aedd40c
 Esta validación confirma reproducibilidad de la construcción y arranque básico del contenedor, no una inferencia de Stable Diffusion: el checkpoint sigue sin instalarse y no se ha medido el rendimiento real de generación en el VPS. El worker permanece desactivado por defecto y no se ha desplegado ningún servicio.
 
 Ejecución: https://github.com/clourith/clourithai-web/actions/runs/53291390225
+
+
+## CI ampliado: readiness y worker singleton (2027-01-02)
+
+La ejecución más reciente, asociada al commit `0b47083e167aef3c43db03d8255da1ec90101f2c`, ha terminado con resultado **success**. Además de los tests y builds anteriores, esta ejecución confirma:
+
+- Suite completa de pytest.
+- Pruebas PostgreSQL de reservas concurrentes de modelos y reclamación concurrente de trabajos de automatización.
+- Construcción del contenedor ComfyUI CPU fijado desde el código upstream.
+- Smoke test de arranque de ComfyUI CPU sin acceso a Internet.
+- Validación de configuración Nginx y Compose de staging.
+
+La prueba de readiness ahora exige que el worker real mantenga su advisory lock PostgreSQL, además de que el backend responda y la cola ComfyUI tenga un estado conocido. Una cola desconocida o un worker que no esté vivo no habilitan la generación.
+
+Ejecución: https://github.com/clourith/clourithai-web/actions/runs/53311281339
+
+**Pendiente para declarar el generador operativo:** desplegar únicamente en staging aislado con autorización, instalar el checkpoint tras la revisión administrativa de licencia y hash, y ejecutar una generación 512×512 real midiendo latencia, memoria pico y CPU. La generación real continúa desactivada; esta ejecución CI no equivale a una prueba de inferencia.
