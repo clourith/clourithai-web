@@ -2653,7 +2653,8 @@ footer span {
   font-size: .88rem;
 }
 .image-admin-form input,
-.image-admin-grant input {
+.image-admin-grant input,
+.image-admin-grant select {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--line);
