@@ -314,6 +314,47 @@ async def admin_upload_image_checkpoint(
         await checkpoint.close()
 
 
+@router.delete("/admin/models/{model_id}/checkpoint")
+async def admin_remove_image_checkpoint(
+    model_id: str,
+    request: Request,
+    confirm: bool,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    validate_csrf(request)
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+    model = await db.get(ImageModel, model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Image model not found")
+    if model.enabled:
+        raise HTTPException(status_code=409, detail="Disable the model before removing its checkpoint")
+    active_jobs = await db.scalar(select(func.count()).select_from(ImageJob).where(
+        ImageJob.model_id == model.id,
+        ImageJob.status.in_(["queued", "running"]),
+    ))
+    if active_jobs:
+        raise HTTPException(status_code=409, detail="The model has active generation jobs")
+    root = Path(os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models"))
+    target = root / model.checkpoint_file
+    if root.is_symlink() or target.is_symlink():
+        raise HTTPException(status_code=409, detail="Checkpoint storage path is unsafe")
+    if target.exists():
+        if not target.is_file():
+            raise HTTPException(status_code=409, detail="Checkpoint path is not a regular file")
+        target.unlink()
+    model.installed_at = None
+    model.status = "pending_review"
+    model.enabled = False
+    model.reviewed_by_user_id = None
+    await db.commit()
+    await db.refresh(model)
+    return {"model": _model_response(model), "checkpoint_removed": True}
+
+
 @router.post("/admin/models/{model_id}/review")
 async def admin_review_image_model(
     model_id: str,
