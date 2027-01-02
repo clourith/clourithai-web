@@ -337,8 +337,16 @@ async def download_image_job_result(
     if job.output_storage_key != expected_key:
         raise HTTPException(status_code=404, detail="Image result not found")
     root = Path(settings.file_storage_path).resolve()
-    target = (root / expected_key).resolve()
-    if root not in target.parents or not target.is_file() or target.is_symlink():
+    candidate = root / expected_key
+    images_dir = root / "images"
+    owner_dir = images_dir / owner_id
+    if images_dir.is_symlink() or owner_dir.is_symlink() or candidate.is_symlink():
+        raise HTTPException(status_code=404, detail="Image result not found")
+    try:
+        target = candidate.resolve(strict=True)
+    except OSError:
+        raise HTTPException(status_code=404, detail="Image result not found")
+    if root not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Image result not found")
     return FileResponse(
         path=target,
