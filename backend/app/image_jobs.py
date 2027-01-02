@@ -8,12 +8,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status\nfrom fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user, validate_csrf
+from app.auth import get_current_user, validate_csrf\nfrom app.config import settings
 from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User
 
 router = APIRouter(prefix="/api/v1/images", tags=["image-generation"])
@@ -297,3 +297,38 @@ async def admin_update_image_model_grant(
         "allowed": grant.allowed,
         "max_concurrent": grant.max_concurrent,
     }
+
+
+@router.get("/jobs/{job_id}/download")
+async def download_image_job_result(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    # Resolve ownership in the database before touching the filesystem.
+    job = await db.scalar(select(ImageJob).where(
+        ImageJob.id == job_id,
+        ImageJob.owner_user_id == user.id,
+    ))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Image job not found")
+    if job.status != "completed" or not job.output_storage_key:
+        raise HTTPException(status_code=409, detail="Image result is not available")
+    try:
+        owner_id = str(UUID(user.id))
+        result_id = str(UUID(job.id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Image result not found")
+    expected_key = f"images/{owner_id}/{result_id}.png"
+    if job.output_storage_key != expected_key:
+        raise HTTPException(status_code=404, detail="Image result not found")
+    root = Path(settings.file_storage_path).resolve()
+    target = (root / expected_key).resolve()
+    if root not in target.parents or not target.is_file() or target.is_symlink():
+        raise HTTPException(status_code=404, detail="Image result not found")
+    return FileResponse(
+        path=target,
+        media_type="image/png",
+        filename=f"clourithai-{result_id}.png",
+        headers={"Cache-Control": "private, no-store"},
+    )
