@@ -66,3 +66,36 @@ Controles de integridad en base de datos:
 - La migración no descarga checkpoints, no habilita modelos y no enciende la generación.
 
 Siguiente puerta de implementación: endpoints de catálogo solo para administradores, autorización explícita `image_model` por usuario, creación/listado/cancelación de trabajos con comprobación de propiedad, y worker que solo consuma plantillas internas. La generación seguirá desactivada hasta que esas piezas y el almacenamiento privado estén probados.
+
+
+## Worker CPU: implementation gate (2027-01-02)
+
+The official ComfyUI documentation confirms that Linux CPU execution is supported with the --cpu flag, but explicitly describes it as slower. The official project does not publish an official Docker image; community images are third-party and are not supported by ComfyUI. Therefore ClourithAI must build its own image from the official source rather than trust an unverified image tag.
+
+Pinned upstream source reviewed for the next build: Comfy-Org/ComfyUI commit 756a14f758682361d57a5332f837080b1624df5f. Do not silently move this pin; updates require review and a rebuild/test.
+
+Official references:
+- https://docs.comfy.org/installation/system_requirements (CPU supported via --cpu, slower)
+- https://github.com/Comfy-Org/ComfyUI/blob/master/docs/installation.md (manual install and model locations)
+
+### Worker rollout rules
+
+- ComfyUI and the image worker are separate private services; neither publishes a host port or joins the public proxy network.
+- API and worker reach ComfyUI only by the internal service DNS name. Public IMAGE_BACKEND_URL remains unset unless the private service is healthy and the staging configuration has been reviewed.
+- Worker starts disabled by default. It must not claim queued jobs until both an explicit enable flag and a healthy backend are present.
+- The worker may use only an approved ImageModel row whose status is ready, enabled flag is true, checkpoint filename matches the strict catalogue filename rule, and checkpoint SHA-256 matches the recorded digest. No user-supplied path, workflow JSON, custom nodes, or model URL is accepted at execution time.
+- The initial server-owned workflow is text-to-image only, one image per job, 512x512, one worker process, bounded steps, and no user-controlled ComfyUI node graph.
+- Use PostgreSQL row locking with FOR UPDATE SKIP LOCKED for job claiming. Mark the job running in the same transaction that claims it; on worker shutdown, recover stale running jobs through a bounded lease/heartbeat policy rather than leaving them stuck indefinitely.
+- Poll cancellation and ComfyUI progress. A cancellation request must interrupt the active prompt where possible and must never publish a partial file as a completed result.
+- Validate output format, dimensions, file size, and image decode before storing. Write to a temporary file under the owner-specific private directory, fsync/close, then atomically rename to images/{owner_id}/{job_id}.png; persist the SHA-256 and exact storage key only after successful validation.
+- Download endpoint must continue resolving ownership from the database before touching the filesystem and must reject symlinks/path traversal.
+- Container limits must be conservative (single worker, bounded memory/CPU, no GPU assumptions). Measure actual peak RAM and wall time on staging before enabling for users. Existing Ollama/n8n services must not be starved.
+
+### Staging acceptance criteria
+
+1. Build the pinned CPU image from source in CI and scan/test the resulting container.
+2. Start the private ComfyUI service with no published ports and verify health only over the internal network.
+3. Install no checkpoint automatically. Admin performs a separately authorized model install after license/source/checksum review.
+4. Generate one 512x512 test image with a reviewed checkpoint and record elapsed time, peak RSS, CPU use, and output checksum.
+5. Verify user A cannot list/download user B's result, cancellation is honored, duplicate idempotency keys do not create extra jobs, and a worker restart safely recovers or fails an interrupted job.
+6. Keep generation disabled until every criterion passes. No production deployment is authorized by this document.
