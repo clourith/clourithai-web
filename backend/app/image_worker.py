@@ -11,7 +11,6 @@ import io
 import logging
 import os
 import re
-import struct
 import tempfile
 import time
 from datetime import datetime, timezone
