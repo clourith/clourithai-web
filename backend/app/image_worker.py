@@ -328,6 +328,22 @@ def _write_private_output(storage_root: str | Path, owner_id: str, job_id: str, 
         if images_fd is not None: os.close(images_fd)
         os.close(root_fd)
 
+def _remove_private_output(storage_root: str | Path, owner_id: str, job_id: str) -> None:
+    """Remove one owner/job result without following directory symlinks."""
+    owner, job = str(UUID(owner_id)), str(UUID(job_id))
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    root_fd = os.open(Path(storage_root), flags)
+    try:
+        images_fd = os.open("images", flags, dir_fd=root_fd)
+        try:
+            owner_fd = os.open(owner, flags, dir_fd=images_fd)
+            try:
+                try: os.unlink(f"{job}.png", dir_fd=owner_fd)
+                except FileNotFoundError: pass
+            finally: os.close(owner_fd)
+        finally: os.close(images_fd)
+    finally: os.close(root_fd)
+
 async def _interrupt_comfy(client: httpx.AsyncClient) -> None:
     try:
         await client.post(f"{PRIVATE_COMFY_URL}/interrupt", timeout=5.0)
@@ -347,6 +363,7 @@ async def process_claimed_job(
 
     temporary_path: Path | None = None
     final_path: Path | None = None
+    storage_key: str | None = None
     try:
         if not snapshot["owner_active"]:
             raise ValueError("owner_disabled")
@@ -446,18 +463,8 @@ async def process_claimed_job(
         digest = hashlib.sha256(image_bytes).hexdigest()
         published = await _finalize_completed_job(job_id, storage_key, digest, session_factory)
         if not published:
-            owner_id = str(UUID(snapshot["owner_user_id"]))
-            root_fd = os.open(Path(storage_root), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
-            try:
-                images_fd = os.open("images", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=root_fd)
-                try:
-                    owner_fd = os.open(owner_id, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=images_fd)
-                    try:
-                        os.unlink(f"{job_id}.png", dir_fd=owner_fd)
-                    except FileNotFoundError: pass
-                    finally: os.close(owner_fd)
-                finally: os.close(images_fd)
-            finally: os.close(root_fd)
+            _remove_private_output(storage_root, snapshot["owner_user_id"], job_id)
+            storage_key = None
             return
     except Exception as exc:
         logger.exception("Image job %s failed", job_id)
@@ -465,6 +472,11 @@ async def process_claimed_job(
             temporary_path.unlink(missing_ok=True)
         if final_path is not None:
             final_path.unlink(missing_ok=True)
+        if storage_key is not None:
+            try:
+                _remove_private_output(storage_root, snapshot["owner_user_id"], job_id)
+            except OSError:
+                logger.exception("Could not remove unpublished image for job %s", job_id)
         await _set_job(
             job_id, session_factory, status="failed", progress_stage="failed",
             error_code=(str(exc) if isinstance(exc, (ValueError, TimeoutError)) else "image_worker_error")[:80],
