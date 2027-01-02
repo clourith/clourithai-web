@@ -256,7 +256,7 @@ def test_worker_stops_operation_when_singleton_lock_monitor_fails():
 
         monitor = asyncio.create_task(failed_monitor())
         await asyncio.sleep(0)
-        with pytest.raises(WorkerLockLost, match="lock_lost"):
+        with pytest.raises(WorkerLockLost, match="singleton_lock_connection_lost"):
             await _await_with_lock_monitor(long_operation(), monitor)
         assert cancelled.is_set()
         await asyncio.gather(monitor, return_exceptions=True)
