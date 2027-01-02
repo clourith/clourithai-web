@@ -509,3 +509,78 @@ class FileTextChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+
+class ImageModel(Base):
+    """Administrator-managed local image checkpoint catalogue."""
+
+    __tablename__ = "image_models"
+    __table_args__ = (
+        UniqueConstraint("slug", name="uq_image_models_slug"),
+        CheckConstraint("status IN ('disabled', 'pending_review', 'ready', 'unavailable')",
+                        name="ck_image_models_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    slug: Mapped[str] = mapped_column(String(100), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    checkpoint_file: Mapped[str] = mapped_column(String(255), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    license_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending_review", index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    installed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ImageJob(Base):
+    """Private, per-user image generation request and result metadata."""
+
+    __tablename__ = "image_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_image_jobs_status",
+        ),
+        CheckConstraint("width BETWEEN 256 AND 1024", name="ck_image_jobs_width"),
+        CheckConstraint("height BETWEEN 256 AND 1024", name="ck_image_jobs_height"),
+        CheckConstraint("steps BETWEEN 1 AND 40", name="ck_image_jobs_steps"),
+        CheckConstraint("progress_percent BETWEEN 0 AND 100", name="ck_image_jobs_progress"),
+        UniqueConstraint("owner_user_id", "idempotency_key", name="uq_image_jobs_idempotency"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    model_id: Mapped[str] = mapped_column(
+        ForeignKey("image_models.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    negative_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    width: Mapped[int] = mapped_column(Integer, nullable=False, default=512)
+    height: Mapped[int] = mapped_column(Integer, nullable=False, default=512)
+    steps: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued", index=True)
+    progress_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_stage: Mapped[str] = mapped_column(String(80), nullable=False, default="queued")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    output_storage_key: Mapped[str | None] = mapped_column(String(500), nullable=True, unique=True)
+    output_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
