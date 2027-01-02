@@ -353,3 +353,25 @@ def test_private_output_writer_rejects_symlinked_owner_directory(tmp_path):
     with pytest.raises(OSError):
         _write_private_output(tmp_path, owner_id, job_id, b"payload")
     assert list(outside.iterdir()) == []
+
+def test_private_output_writer_rolls_back_if_directory_sync_fails(tmp_path, monkeypatch):
+    import os
+
+    owner_id, job_id = str(uuid4()), str(uuid4())
+    real_fsync = os.fsync
+    calls = 0
+
+    def fail_directory_sync(fd):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated_directory_sync_failure")
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", fail_directory_sync)
+    with pytest.raises(OSError, match="simulated_directory_sync_failure"):
+        _write_private_output(tmp_path, owner_id, job_id, b"payload")
+
+    owner_dir = tmp_path / "images" / owner_id
+    assert list(owner_dir.iterdir()) == []
+
