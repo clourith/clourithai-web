@@ -47,3 +47,22 @@ Do not depend on an unverified third-party ComfyUI image tag. Build a reproducib
 
 ### CPU acceptance test
 Before enabling generation, benchmark one 512×512 image with one worker and bounded steps. Record peak RAM, elapsed time, CPU utilization and output validity. Reject the deployment if it starves Ollama, the API, or n8n, or exceeds configured memory/time limits. The benchmark must run in staging, not production.
+
+
+## Persistencia de modelos y trabajos (migración 0024)
+
+La migración `0024_image_jobs` introduce dos tablas:
+
+- `image_models`: catálogo de checkpoints locales administrado por el administrador. Cada entrada conserva nombre lógico, nombre de archivo, SHA-256, licencia, procedencia, estado de revisión y estado de instalación. Los modelos nacen deshabilitados y no se consideran utilizables hasta estar revisados, instalados y habilitados.
+- `image_jobs`: solicitudes privadas asociadas a un usuario y a un modelo del catálogo. Conserva prompt, prompt negativo, dimensiones acotadas, pasos, semilla, estado, progreso, cancelación y metadatos de salida privada.
+
+Controles de integridad en base de datos:
+
+- Los estados de modelo y trabajo están limitados mediante CHECK constraints.
+- Dimensiones: 256–1024 píxeles por lado; pasos: 1–40; progreso: 0–100.
+- La clave de idempotencia es única por usuario.
+- La salida guarda una clave de almacenamiento privada, no una URL pública.
+- La eliminación de un usuario elimina sus trabajos; un modelo referenciado por trabajos no se puede borrar por cascada.
+- La migración no descarga checkpoints, no habilita modelos y no enciende la generación.
+
+Siguiente puerta de implementación: endpoints de catálogo solo para administradores, autorización explícita `image_model` por usuario, creación/listado/cancelación de trabajos con comprobación de propiedad, y worker que solo consuma plantillas internas. La generación seguirá desactivada hasta que esas piezas y el almacenamiento privado estén probados.
