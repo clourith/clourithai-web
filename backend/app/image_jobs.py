@@ -8,6 +8,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import os
+import json
+import math
+import struct
 from pathlib import Path
 from uuid import uuid4
 from uuid import UUID
@@ -15,7 +18,6 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from safetensors import safe_open
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,6 +67,74 @@ class ImageJobCreate(BaseModel):
         if not value:
             raise ValueError("Prompt cannot be blank")
         return value
+
+
+_SAFETENSORS_DTYPE_BYTES = {
+    "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
+    "F8_E4M3FN": 1, "F8_E5M2FNUZ": 1, "F8_E4M3FNUZ": 1,
+    "I16": 2, "U16": 2, "F16": 2, "BF16": 2,
+    "I32": 4, "U32": 4, "F32": 4,
+    "I64": 8, "U64": 8, "F64": 8,
+}
+
+
+def _validate_safetensors_file(path: Path) -> None:
+    """Validate the safetensors header and tensor byte ranges without loading tensors."""
+    size = path.stat().st_size
+    if size < 10:
+        raise ValueError("safetensors_file_too_small")
+    with path.open("rb") as stream:
+        prefix = stream.read(8)
+        if len(prefix) != 8:
+            raise ValueError("invalid_safetensors_header")
+        header_length = struct.unpack("<Q", prefix)[0]
+        if header_length < 2 or header_length > 100 * 1024 * 1024 or 8 + header_length > size:
+            raise ValueError("invalid_safetensors_header_length")
+        try:
+            header = json.loads(stream.read(header_length).decode("utf-8").rstrip(" "))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("invalid_safetensors_json") from exc
+
+    if not isinstance(header, dict):
+        raise ValueError("invalid_safetensors_header")
+    metadata = header.pop("__metadata__", None)
+    if metadata is not None and (
+        not isinstance(metadata, dict)
+        or any(not isinstance(key, str) or not isinstance(value, str) for key, value in metadata.items())
+    ):
+        raise ValueError("invalid_safetensors_metadata")
+
+    data_size = size - 8 - header_length
+    ranges = []
+    for name, tensor in header.items():
+        if not isinstance(name, str) or not name or not isinstance(tensor, dict):
+            raise ValueError("invalid_safetensors_tensor")
+        dtype = tensor.get("dtype")
+        shape = tensor.get("shape")
+        offsets = tensor.get("data_offsets")
+        if dtype not in _SAFETENSORS_DTYPE_BYTES or not isinstance(shape, list) or not isinstance(offsets, list) or len(offsets) != 2:
+            raise ValueError("invalid_safetensors_tensor")
+        if any(not isinstance(dim, int) or isinstance(dim, bool) or dim < 0 for dim in shape):
+            raise ValueError("invalid_safetensors_shape")
+        start, end = offsets
+        if any(not isinstance(value, int) or isinstance(value, bool) for value in offsets):
+            raise ValueError("invalid_safetensors_offsets")
+        if start < 0 or end < start or end > data_size:
+            raise ValueError("invalid_safetensors_offsets")
+        element_count = math.prod(shape) if shape else 1
+        if element_count * _SAFETENSORS_DTYPE_BYTES[dtype] != end - start:
+            raise ValueError("invalid_safetensors_tensor_size")
+        ranges.append((start, end))
+
+    if not ranges:
+        raise ValueError("safetensors_contains_no_tensors")
+    cursor = 0
+    for start, end in sorted(ranges):
+        if start != cursor:
+            raise ValueError("invalid_safetensors_data_layout")
+        cursor = end
+    if cursor != data_size:
+        raise ValueError("invalid_safetensors_data_layout")
 
 
 def _model_response(model: ImageModel) -> dict:
@@ -221,10 +291,8 @@ async def admin_upload_image_checkpoint(
         if digest.hexdigest().lower() != model.sha256.lower():
             raise HTTPException(status_code=422, detail="Checkpoint SHA-256 does not match the registered model")
         try:
-            with safe_open(str(temp_path), framework="pt", device="cpu") as checkpoint_file:
-                if not checkpoint_file.keys():
-                    raise ValueError("empty_checkpoint")
-        except Exception as exc:
+            _validate_safetensors_file(temp_path)
+        except (ValueError, OSError) as exc:
             raise HTTPException(status_code=422, detail="Uploaded file is not a valid safetensors checkpoint") from exc
         os.replace(temp_path, target)
         os.chmod(target, 0o444)
