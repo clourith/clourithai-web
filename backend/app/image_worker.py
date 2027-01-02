@@ -427,6 +427,16 @@ async def process_claimed_job(
         )
 
 
+async def comfy_backend_ready() -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
+            response = await client.get(f"{PRIVATE_COMFY_URL}/system_stats")
+            response.raise_for_status()
+            return isinstance(response.json(), dict)
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
 async def run_worker() -> None:
     if not worker_enabled():
         logger.info("Image worker disabled; waiting without claiming jobs")
@@ -442,6 +452,9 @@ async def run_worker() -> None:
     logger.info("CPU image worker started")
     while True:
         try:
+            if not await comfy_backend_ready():
+                await asyncio.sleep(poll_seconds)
+                continue
             job_id = await claim_one_job()
             if job_id:
                 await process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root)
