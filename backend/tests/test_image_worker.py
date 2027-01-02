@@ -132,3 +132,12 @@ def test_worker_claim_rechecks_grant_and_finalize_rechecks_revocation(tmp_path):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_worker_is_disabled_unless_explicitly_enabled(monkeypatch):
+    from app.image_worker import worker_enabled
+
+    monkeypatch.delenv("IMAGE_WORKER_ENABLED", raising=False)
+    assert worker_enabled() is False
+    monkeypatch.setenv("IMAGE_WORKER_ENABLED", "true")
+    assert worker_enabled() is True
