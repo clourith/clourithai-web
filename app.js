@@ -1646,6 +1646,7 @@ async function loadImageGallery() {
 
 document.getElementById('generateImageButton')?.addEventListener('click', async () => {
     const prompt = document.getElementById('imagePrompt')?.value.trim();
+    const negativePrompt = document.getElementById('imageNegativePrompt')?.value.trim() || '';
     const modelId = document.getElementById('imageModelSelect')?.value;
     const aspect = document.getElementById('imageAspect')?.value || '1:1';
     const feedback = document.getElementById('imageGenerationFeedback');
@@ -1665,6 +1666,7 @@ document.getElementById('generateImageButton')?.addEventListener('click', async 
             body: JSON.stringify({
                 model_id: modelId,
                 prompt,
+                negative_prompt: negativePrompt,
                 width: dimensions[0],
                 height: dimensions[1],
                 steps: 20
