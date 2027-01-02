@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
+from safetensors import safe_open
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -219,6 +220,12 @@ async def admin_upload_image_checkpoint(
             raise HTTPException(status_code=400, detail="Checkpoint file is too small")
         if digest.hexdigest().lower() != model.sha256.lower():
             raise HTTPException(status_code=422, detail="Checkpoint SHA-256 does not match the registered model")
+        try:
+            with safe_open(str(temp_path), framework="pt", device="cpu") as checkpoint_file:
+                if not checkpoint_file.keys():
+                    raise ValueError("empty_checkpoint")
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="Uploaded file is not a valid safetensors checkpoint") from exc
         os.replace(temp_path, target)
         os.chmod(target, 0o444)
         model.installed_at = datetime.now(timezone.utc)
