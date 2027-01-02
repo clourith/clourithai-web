@@ -88,6 +88,7 @@ services:
         condition: service_started
     networks:
       - v4_internal
+      - image_internal
       - ollama_shared
       - coolify
     healthcheck:
@@ -112,7 +113,7 @@ services:
     volumes:
       - image_models:/opt/ComfyUI/models/checkpoints:ro
     networks:
-      - v4_internal
+      - image_internal
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=3)"]
       interval: 30s
@@ -149,6 +150,7 @@ services:
         condition: service_healthy
     networks:
       - v4_internal
+      - image_internal
     security_opt:
       - no-new-privileges:true
 
@@ -230,6 +232,9 @@ volumes:
 networks:
   v4_internal:
     driver: bridge
+  image_internal:
+    driver: bridge
+    internal: true
   coolify:
     external: true
     name: coolify
