@@ -72,10 +72,13 @@ async def image_generation_status(_user=Depends(get_current_user)):
         queue_state = "unknown"
         queue_running = None
         queue_pending = None
+        # Use a live client for the queue request: the health-check client above
+        # has already left its async context and must not be reused.
         try:
-            queue_response = await client.get(f"{base_url}/queue")
-            queue_response.raise_for_status()
-            queue_payload = queue_response.json()
+            async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as queue_client:
+                queue_response = await queue_client.get(f"{base_url}/queue")
+                queue_response.raise_for_status()
+                queue_payload = queue_response.json()
             if isinstance(queue_payload, dict):
                 running = queue_payload.get("queue_running")
                 pending = queue_payload.get("queue_pending")
