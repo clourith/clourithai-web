@@ -78,6 +78,9 @@ jobs:
         run: docker build -t clourithai-core-ci -f Dockerfile .
       - name: Build dedicated automation worker container
         run: docker build -t clourithai-worker-ci -f Dockerfile.worker .
+      - name: Build dedicated image generation worker container
+        run: docker build -t clourithai-image-worker-ci -f Dockerfile.image-worker .
+        working-directory: backend
       - name: Build local voice transcription worker container
         run: docker build -t clourithai-voice-ci -f Dockerfile.voice .
       - name: Build frontend container
