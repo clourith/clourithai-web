@@ -115,17 +115,51 @@ def test_image_status_enables_generation_only_when_worker_and_queue_are_ready(mo
     _authenticated_user()
     monkeypatch.setattr(images.settings, 'image_backend_url', 'http://comfyui:8188')
     monkeypatch.setattr(images.httpx, 'AsyncClient', Client)
+    async def worker_lock_held():
+        return True
+    monkeypatch.setattr(images, '_image_worker_lock_held', worker_lock_held)
     monkeypatch.setenv('IMAGE_WORKER_ENABLED', 'true')
     try:
         response = TestClient(core.app).get('/api/v1/images/status')
         assert response.status_code == 200
         assert response.json()['worker_enabled'] is True
+        assert response.json()['worker_running'] is True
         assert response.json()['generation_enabled'] is True
         monkeypatch.setenv('IMAGE_WORKER_ENABLED', 'false')
         response = TestClient(core.app).get('/api/v1/images/status')
         assert response.json()['generation_enabled'] is False
     finally:
         core.app.dependency_overrides.clear()
+
+def test_image_status_requires_a_live_worker_lock(monkeypatch):
+    class Response:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): return None
+        def json(self): return self.payload
+    class Client:
+        def __init__(self, *args, **kwargs): self.closed = False
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): self.closed = True; return False
+        async def get(self, url):
+            if url.endswith('/system_stats'): return Response({'system': {}})
+            return Response({'queue_running': [], 'queue_pending': []})
+    _authenticated_user()
+    monkeypatch.setattr(images.settings, 'image_backend_url', 'http://comfyui:8188')
+    monkeypatch.setattr(images.httpx, 'AsyncClient', Client)
+    async def worker_lock_missing():
+        return False
+    monkeypatch.setattr(images, '_image_worker_lock_held', worker_lock_missing)
+    monkeypatch.setenv('IMAGE_WORKER_ENABLED', 'true')
+    try:
+        response = TestClient(core.app).get('/api/v1/images/status')
+        assert response.status_code == 200
+        body = response.json()
+        assert body['worker_enabled'] is True
+        assert body['worker_running'] is False
+        assert body['generation_enabled'] is False
+    finally:
+        core.app.dependency_overrides.clear()
+
 
 def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
     class Response:
