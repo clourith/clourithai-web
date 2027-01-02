@@ -5,13 +5,12 @@ Jobs remain queued until a separately reviewed worker is installed and enabled.
 """
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, validate_csrf
@@ -152,7 +151,7 @@ async def admin_register_image_model(
         source_url=payload.source_url,
         status="pending_review",
         enabled=False,
-        reviewed_by_user_id=user.id,
+        reviewed_by_user_id=None,
     )
     db.add(model)
     await db.commit()
