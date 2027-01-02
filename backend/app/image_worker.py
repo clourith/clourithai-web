@@ -20,8 +20,8 @@ from uuid import UUID
 
 import httpx
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select
-from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User
+from sqlalchemy import select, text
+from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User, engine
 
 logger = logging.getLogger("clourithai.image-worker")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -437,6 +437,23 @@ async def comfy_backend_ready() -> bool:
         return False
 
 
+async def _try_acquire_worker_lock():
+    """Hold a PostgreSQL session advisory lock for this worker's full lifetime."""
+    connection = await engine.connect()
+    try:
+        if connection.dialect.name != "postgresql":
+            raise RuntimeError("image_worker_requires_postgresql_advisory_lock")
+        acquired = await connection.scalar(text("SELECT pg_try_advisory_lock(731904221)"))
+        await connection.commit()
+        if not acquired:
+            await connection.close()
+            return None
+        return connection
+    except Exception:
+        await connection.close()
+        raise
+
+
 async def run_worker() -> None:
     if not worker_enabled():
         logger.info("Image worker disabled; waiting without claiming jobs")
@@ -446,23 +463,42 @@ async def run_worker() -> None:
     poll_seconds = max(1.0, min(float(os.getenv("IMAGE_WORKER_POLL_SECONDS", "3")), 30.0))
     models_dir = os.getenv("IMAGE_MODELS_DIR", "/data/clourithai/image-models")
     storage_root = os.getenv("FILE_STORAGE_PATH", "/data/clourithai/files")
-    recovered = await recover_interrupted_jobs()
-    if recovered:
-        logger.warning("Marked %s interrupted image jobs as failed", recovered)
-    logger.info("CPU image worker started")
-    while True:
-        try:
-            if not await comfy_backend_ready():
+    lock_connection = None
+    try:
+        while lock_connection is None:
+            try:
+                lock_connection = await _try_acquire_worker_lock()
+                if lock_connection is None:
+                    logger.warning("Another image worker holds the singleton lock; waiting")
+                    await asyncio.sleep(poll_seconds)
+            except Exception:
+                logger.exception("Could not acquire image worker singleton lock")
                 await asyncio.sleep(poll_seconds)
-                continue
-            job_id = await claim_one_job()
-            if job_id:
-                await process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root)
-            else:
+
+        recovered = await recover_interrupted_jobs()
+        if recovered:
+            logger.warning("Marked %s interrupted image jobs as failed", recovered)
+        logger.info("CPU image worker started with singleton lock")
+        while True:
+            try:
+                if not await comfy_backend_ready():
+                    await asyncio.sleep(poll_seconds)
+                    continue
+                job_id = await claim_one_job()
+                if job_id:
+                    await process_claimed_job(job_id, models_dir=models_dir, storage_root=storage_root)
+                else:
+                    await asyncio.sleep(poll_seconds)
+            except Exception:
+                logger.exception("Image worker loop failed")
                 await asyncio.sleep(poll_seconds)
-        except Exception:
-            logger.exception("Image worker loop failed")
-            await asyncio.sleep(poll_seconds)
+    finally:
+        if lock_connection is not None:
+            try:
+                await lock_connection.execute(text("SELECT pg_advisory_unlock(731904221)"))
+                await lock_connection.commit()
+            finally:
+                await lock_connection.close()
 
 
 if __name__ == "__main__":
