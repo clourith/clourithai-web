@@ -65,7 +65,7 @@ Controles de integridad en base de datos:
 - La eliminación de un usuario elimina sus trabajos; un modelo referenciado por trabajos no se puede borrar por cascada.
 - La migración no descarga checkpoints, no habilita modelos y no enciende la generación.
 
-Siguiente puerta de implementación: endpoints de catálogo solo para administradores, autorización explícita `image_model` por usuario, creación/listado/cancelación de trabajos con comprobación de propiedad, y worker que solo consuma plantillas internas. La generación seguirá desactivada hasta que esas piezas y el almacenamiento privado estén probados.
+Implementado en código: endpoints de catálogo solo para administradores, autorización explícita `image_model` por usuario, creación/listado/cancelación de trabajos con comprobación de propiedad, descarga privada por propietario y worker CPU que solo consume una plantilla interna. El worker todavía no se considera validado en ejecución y la generación sigue desactivada hasta instalar un modelo de forma administrativa y superar las pruebas de staging.
 
 
 ## Worker CPU: implementation gate (2027-01-02)
@@ -99,3 +99,25 @@ Official references:
 4. Generate one 512x512 test image with a reviewed checkpoint and record elapsed time, peak RSS, CPU use, and output checksum.
 5. Verify user A cannot list/download user B's result, cancellation is honored, duplicate idempotency keys do not create extra jobs, and a worker restart safely recovers or fails an interrupted job.
 6. Keep generation disabled until every criterion passes. No production deployment is authorized by this document.
+
+## Implementación del worker CPU (2027-01-02)
+
+Se ha añadido el primer recorrido de ejecución, aún no habilitado:
+
+- `backend/app/image_worker.py`: worker separado; reclama un único trabajo con `FOR UPDATE SKIP LOCKED`, revalida cuenta, modelo y permiso antes de ejecutar, verifica SHA-256 del checkpoint, crea internamente el grafo T2I, consulta ComfyUI, valida el PNG con Pillow y lo guarda atómicamente bajo `images/{owner_id}/{job_id}.png`.
+- El worker no acepta workflows JSON, rutas ni URLs de modelo aportadas por usuarios. Solo acepta checkpoints con nombre de archivo seguro y digest coincidente con el catálogo.
+- Revalida permisos durante la generación y solicita `/interrupt` al cancelar o revocar acceso. Si el proceso se reinicia, marca los trabajos que quedaron en estado running como fallidos; no los repite automáticamente para evitar duplicar generación.
+- `backend/Dockerfile.image-worker` crea una imagen separada sin listener HTTP. El UID 10001 coincide con el propietario del volumen privado de archivos.
+- `docker-compose.yml` incorpora el perfil opcional `image-generation`. ComfyUI y el worker no publican puertos; ComfyUI solo se conecta a una red Docker `internal: true`, y el worker comparte esa red además de la red privada de datos. Límites iniciales: ComfyUI 2 CPU / 8 GiB y worker 1 CPU / 1 GiB.
+- Ambos servicios solo existen al activar el perfil. Además, `IMAGE_WORKER_ENABLED` permanece en `false` por defecto. Activar el perfil no habilita por sí solo la generación.
+- El volumen de checkpoints es de solo lectura para ComfyUI y para el worker. Aún falta implementar el instalador administrativo de modelos; no se descarga ningún checkpoint ni se puede marcar un modelo como instalado mediante la API actual.
+- La validación de progreso es todavía básica (etapa de generación y progreso grueso); no hay streaming de progreso real de ComfyUI en la interfaz.
+
+### Lo que falta antes de la primera imagen real
+
+1. Confirmar que CI pasa con los nuevos tests y la compilación del contenedor worker.
+2. Construir y arrancar la imagen ComfyUI CPU en un entorno de staging aislado; hasta ahora solo se ha añadido la receta Docker fijada, no se ha validado una build completa de varios GB.
+3. Implementar instalación/revisión/activación de checkpoints exclusivamente por administrador, incluyendo origen, licencia y SHA-256.
+4. Configurar `IMAGE_BACKEND_URL=http://comfyui:8188` únicamente en staging, activar el perfil opcional con el worker todavía deshabilitado y comprobar conectividad privada.
+5. Ejecutar benchmark 512×512 con un checkpoint revisado; medir RAM pico, CPU y duración, comprobar cancelación, revocación y aislamiento multiusuario.
+6. Solo después, decidir si se habilita el worker en staging. Producción y VPS existente permanecen intactos.
