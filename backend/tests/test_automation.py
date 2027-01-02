@@ -1051,3 +1051,33 @@ def test_unexpected_dispatch_exception_preserves_callback_eligibility(monkeypatc
         asyncio.run(verify())
     finally:
         asyncio.run(engine.dispose())
+
+
+
+def test_automation_status_reports_readiness_without_exposing_secrets(monkeypatch):
+    async def override_user():
+        return SimpleNamespace(id="status-user", role="user")
+
+    core.app.dependency_overrides[automation.get_current_user] = override_user
+    monkeypatch.setattr(automation.settings, "n8n_webhook_base_url", "https://n8n.example.test")
+    monkeypatch.setattr(automation.settings, "automation_webhook_secret", "s" * 48)
+    try:
+        response = TestClient(core.app).get("/api/v1/automations/status")
+        assert response.status_code == 200
+        assert response.json() == {
+            "provider": "n8n",
+            "configured": True,
+            "state": "ready",
+            "webhook_url_exposed": False,
+            "secret_exposed": False,
+        }
+        assert "n8n.example.test" not in response.text
+        assert "s" * 48 not in response.text
+
+        monkeypatch.setattr(automation.settings, "automation_webhook_secret", "short")
+        not_ready = TestClient(core.app).get("/api/v1/automations/status")
+        assert not_ready.status_code == 200
+        assert not_ready.json()["configured"] is False
+        assert not_ready.json()["state"] == "needs_configuration"
+    finally:
+        core.app.dependency_overrides.clear()
