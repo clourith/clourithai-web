@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     web_research_timeout_seconds: float = 15.0
     coolify_base_url: str = "http://coolify:8080/api/v1"
     coolify_api_token: str = ""
+    telegram_bot_token: str = ""
+    telegram_owner_chat_id: str = ""
 
     @property
     def resolved_admin_password_hash(self) -> str:
