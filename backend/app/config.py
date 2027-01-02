@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     trusted_proxy_ips: str = ""
     ollama_base_url: str = "http://ollama-api:11434"
     ollama_model: str = "qwen2.5:3b"
+    image_backend_url: str = ""
     allowed_origins: str = "https://app.clourithai.es"
     request_timeout_seconds: float = 120.0
     database_url: str = "sqlite+aiosqlite:///./clourithai.db"
