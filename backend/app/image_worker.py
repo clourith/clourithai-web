@@ -287,6 +287,47 @@ def _private_output_path(storage_root: str | Path, owner_id: str, job_id: str) -
     return target, relative
 
 
+def _write_private_output(storage_root: str | Path, owner_id: str, job_id: str, data: bytes) -> str:
+    """Atomically publish using directory file descriptors; reject symlinked directories."""
+    owner, job = str(UUID(owner_id)), str(UUID(job_id))
+    root = Path(storage_root)
+    if not root.is_absolute():
+        raise ValueError("unsafe_output_path")
+    dflags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fflags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    root_fd = os.open(root, dflags)
+    images_fd = owner_fd = temp_fd = None
+    temp_name, target_name = f".{job}.{uuid4().hex}.tmp", f"{job}.png"
+    try:
+        try: os.mkdir("images", mode=0o700, dir_fd=root_fd)
+        except FileExistsError: pass
+        images_fd = os.open("images", dflags, dir_fd=root_fd)
+        try: os.mkdir(owner, mode=0o700, dir_fd=images_fd)
+        except FileExistsError: pass
+        owner_fd = os.open(owner, dflags, dir_fd=images_fd)
+        temp_fd = os.open(temp_name, fflags, 0o600, dir_fd=owner_fd)
+        view = memoryview(data)
+        while view:
+            written = os.write(temp_fd, view)
+            if written <= 0: raise OSError("short_image_write")
+            view = view[written:]
+        os.fsync(temp_fd)
+        os.close(temp_fd); temp_fd = None
+        os.link(temp_name, target_name, src_dir_fd=owner_fd, dst_dir_fd=owner_fd, follow_symlinks=False)
+        os.unlink(temp_name, dir_fd=owner_fd)
+        os.fsync(owner_fd)
+        return f"images/{owner}/{target_name}"
+    except FileExistsError as exc:
+        raise ValueError("output_path_conflict") from exc
+    finally:
+        if temp_fd is not None: os.close(temp_fd)
+        if owner_fd is not None:
+            try: os.unlink(temp_name, dir_fd=owner_fd)
+            except FileNotFoundError: pass
+            os.close(owner_fd)
+        if images_fd is not None: os.close(images_fd)
+        os.close(root_fd)
+
 async def _interrupt_comfy(client: httpx.AsyncClient) -> None:
     try:
         await client.post(f"{PRIVATE_COMFY_URL}/interrupt", timeout=5.0)
@@ -401,21 +442,23 @@ async def process_claimed_job(
             image_bytes = b"".join(chunks)
             _validate_png(image_bytes, snapshot["width"], snapshot["height"])
 
-        target, storage_key = _private_output_path(storage_root, snapshot["owner_user_id"], job_id)
-        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".image-", suffix=".tmp", delete=False) as tmp:
-            temporary_path = Path(tmp.name)
-            tmp.write(image_bytes)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(temporary_path, target)
-        temporary_path = None
-        final_path = target
+        storage_key = _write_private_output(storage_root, snapshot["owner_user_id"], job_id, image_bytes)
         digest = hashlib.sha256(image_bytes).hexdigest()
         published = await _finalize_completed_job(job_id, storage_key, digest, session_factory)
         if not published:
-            final_path.unlink(missing_ok=True)
+            owner_id = str(UUID(snapshot["owner_user_id"]))
+            root_fd = os.open(Path(storage_root), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                images_fd = os.open("images", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=root_fd)
+                try:
+                    owner_fd = os.open(owner_id, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=images_fd)
+                    try:
+                        os.unlink(f"{job_id}.png", dir_fd=owner_fd)
+                    except FileNotFoundError: pass
+                    finally: os.close(owner_fd)
+                finally: os.close(images_fd)
+            finally: os.close(root_fd)
             return
-        final_path = None
     except Exception as exc:
         logger.exception("Image job %s failed", job_id)
         if temporary_path is not None:
