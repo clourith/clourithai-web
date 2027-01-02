@@ -12,9 +12,8 @@ import json
 import math
 import struct
 from pathlib import Path
-from uuid import uuid4
-from uuid import UUID
-from uuid import uuid4
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
@@ -45,8 +44,31 @@ class ImageModelRegister(BaseModel):
     @field_validator("source_url")
     @classmethod
     def secure_source_url(cls, value):
-        if value is not None and not value.startswith("https://"):
-            raise ValueError("Model source must use HTTPS")
+        # This is provenance metadata only; remote fetching is deliberately not
+        # implemented by the API. Restrict saved links to canonical HF model pages.
+        if value is None:
+            return value
+        try:
+            parsed = urlsplit(value)
+            hostname = (parsed.hostname or "").lower()
+            valid_path = (
+                parsed.path.startswith("/")
+                and len([part for part in parsed.path.split("/") if part]) >= 2
+                and "/resolve/" not in parsed.path
+            )
+            if (
+                parsed.scheme != "https"
+                or hostname != "huggingface.co"
+                or parsed.port not in (None, 443)
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+                or not valid_path
+            ):
+                raise ValueError
+        except ValueError as exc:
+            raise ValueError("Model source must be a canonical HTTPS Hugging Face model page") from exc
         return value
 
 
