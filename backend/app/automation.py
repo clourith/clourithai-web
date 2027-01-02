@@ -392,6 +392,27 @@ async def automation_callback(
     return run_out(row)
 
 
+@router.get("/api/v1/automations/status")
+async def automation_bridge_status(user: User = Depends(get_current_user)):
+    """Expose configuration readiness without disclosing the webhook URL or secret."""
+    base_configured = bool(settings.n8n_webhook_base_url.strip())
+    secret_configured = len(settings.automation_webhook_secret.strip()) >= 32
+    bridge_valid = False
+    if base_configured and secret_configured:
+        try:
+            _validate_bridge_config()
+            bridge_valid = True
+        except HTTPException:
+            bridge_valid = False
+    return {
+        "provider": "n8n",
+        "configured": bridge_valid,
+        "state": "ready" if bridge_valid else "needs_configuration",
+        "webhook_url_exposed": False,
+        "secret_exposed": False,
+    }
+
+
 @router.get("/api/v1/automations/templates")
 async def list_available_templates(user: User = Depends(get_current_user),
                                    db: AsyncSession = Depends(get_db)):
