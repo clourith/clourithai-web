@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+from pathlib import Path\nfrom types import SimpleNamespace\nfrom uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -162,3 +162,35 @@ def test_regular_user_cannot_change_image_model_grants(image_api):
         json={"user_id": "image-user", "allowed": True, "max_concurrent": 1},
     )
     assert response.status_code == 403
+
+
+
+def test_completed_image_download_uses_private_owner_scoped_storage(image_api, tmp_path, monkeypatch):
+    client, sessions = image_api
+    job_id = str(uuid4())
+    owner_id = "image-user"
+    storage_key = f"images/{owner_id}/{job_id}.png"
+    target = tmp_path / storage_key
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"fake-png-content")
+    monkeypatch.setattr(image_jobs.settings, "file_storage_path", str(tmp_path))
+
+    async def seed_completed_job():
+        async with sessions() as db:
+            db.add(ImageJob(
+                id=job_id, owner_user_id=owner_id,
+                model_id="model-123456789012345678901234567890",
+                idempotency_key="download-image-0001",
+                prompt="private image", width=512, height=512, steps=20,
+                status="completed", progress_percent=100,
+                progress_stage="completed", output_storage_key=storage_key,
+                output_sha256="a" * 64,
+            ))
+            await db.commit()
+
+    import asyncio
+    asyncio.run(seed_completed_job())
+    response = client.get(f"/api/v1/images/jobs/{job_id}/download")
+    assert response.status_code == 200
+    assert response.content == b"fake-png-content"
+    assert response.headers["cache-control"] == "private, no-store"
