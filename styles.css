@@ -2735,3 +2735,55 @@ footer span {
   .image-admin-model-head { flex-direction: column; }
   .image-admin-model-actions { align-items: stretch; }
 }
+
+
+/* Private image-generation queue and gallery */
+.image-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+.image-job-card {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(7, 12, 29, .62);
+}
+.image-job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text);
+  font-size: .88rem;
+}
+.image-job-head span, .image-job-detail {
+  color: var(--muted);
+  font-size: .8rem;
+}
+.image-job-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, .24);
+}
+.image-job-prompt {
+  margin: 0;
+  color: var(--muted);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.image-job-download {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  text-decoration: none;
+}
+.image-job-card .secondary-action { width: fit-content; }
+#imageModelSelect { width: 100%; margin: 8px 0 16px; }
