@@ -338,3 +338,33 @@ def test_admin_checkpoint_upload_rejects_invalid_safetensors_header(image_api, t
     assert response.status_code == 422
     assert response.json()["detail"] == "Uploaded file is not a valid safetensors checkpoint"
     assert not (model_dir / "bad-checkpoint.safetensors").exists()
+
+
+
+@pytest.mark.parametrize("source_url", [
+    "http://huggingface.co/org/model",
+    "https://huggingface.co.evil.example/org/model",
+    "https://user@huggingface.co/org/model",
+    "https://huggingface.co:8443/org/model",
+    "https://huggingface.co/org/model?download=true",
+    "https://huggingface.co/org/model#fragment",
+    "https://huggingface.co/org/model/resolve/main/model.safetensors",
+    "https://example.com/org/model",
+])
+def test_image_model_source_url_rejects_noncanonical_or_download_urls(source_url):
+    with pytest.raises(Exception):
+        image_jobs.ImageModelRegister(
+            slug="safe-model", display_name="Safe model",
+            checkpoint_file="safe.safetensors", sha256="d" * 64,
+            license_id="license", source_url=source_url,
+        )
+
+
+def test_image_model_source_url_accepts_canonical_huggingface_model_page():
+    model = image_jobs.ImageModelRegister(
+        slug="safe-model", display_name="Safe model",
+        checkpoint_file="safe.safetensors", sha256="d" * 64,
+        license_id="license",
+        source_url="https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",
+    )
+    assert model.source_url == "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"
