@@ -296,8 +296,9 @@ def test_admin_uploads_verifies_reviews_and_activates_checkpoint(image_api, tmp_
     assert deactivated.json()["model"]["enabled"] is False
 
 
-def test_admin_checkpoint_upload_rejects_hash_mismatch(image_api, tmp_path, monkeypatch):
+def test_admin_checkpoint_upload_rejects_invalid_safetensors_header(image_api, tmp_path, monkeypatch):
     import asyncio
+    import hashlib
 
     client, sessions = image_api
     admin_id = "image-admin"
@@ -311,7 +312,7 @@ def test_admin_checkpoint_upload_rejects_hash_mismatch(image_api, tmp_path, monk
             ))
             db.add(ImageModel(
                 id=model_id, slug=f"bad-hash-{model_id[:8]}", display_name="Bad hash",
-                checkpoint_file="bad-checkpoint.safetensors", sha256="0" * 64,
+                checkpoint_file="bad-checkpoint.safetensors", sha256=hashlib.sha256(b"X" * 2048).hexdigest(),
                 license_id="test-license", status="pending_review", enabled=False,
             ))
             await db.commit()
@@ -327,4 +328,5 @@ def test_admin_checkpoint_upload_rejects_hash_mismatch(image_api, tmp_path, monk
         files={"checkpoint": ("bad-checkpoint.safetensors", b"X" * 2048, "application/octet-stream")},
     )
     assert response.status_code == 422
+    assert response.json()["detail"] == "Uploaded file is not a valid safetensors checkpoint"
     assert not (model_dir / "bad-checkpoint.safetensors").exists()
