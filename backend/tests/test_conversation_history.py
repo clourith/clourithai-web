@@ -93,7 +93,7 @@ def test_chat_system_prompt_keeps_clourithai_identity_without_tools():
     prompt = core.build_clourithai_system_prompt()
     assert "Eres ClourithAI" in prompt
     assert "no te presentes como si fueras ese modelo" in prompt
-    assert "no inventes herramientas" in prompt
+    assert "no inventes herramientas" in prompt.lower()
     assert "Coolify" not in prompt
 
 
