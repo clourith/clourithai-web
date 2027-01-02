@@ -141,3 +141,67 @@ def test_worker_is_disabled_unless_explicitly_enabled(monkeypatch):
     assert worker_enabled() is False
     monkeypatch.setenv("IMAGE_WORKER_ENABLED", "true")
     assert worker_enabled() is True
+
+def test_worker_singleton_lock_requires_postgres_and_acquires_session_lock(monkeypatch):
+    import asyncio
+    from app import image_worker
+
+    class FakeConnection:
+        dialect = SimpleNamespace(name="postgresql")
+        def __init__(self):
+            self.committed = False
+            self.closed = False
+            self.statements = []
+        async def scalar(self, statement):
+            self.statements.append(str(statement))
+            return True
+        async def commit(self):
+            self.committed = True
+        async def execute(self, statement):
+            self.statements.append(str(statement))
+        async def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+
+    class FakeEngine:
+        async def connect(self):
+            return connection
+
+    monkeypatch.setattr(image_worker, "engine", FakeEngine())
+
+    async def scenario():
+        acquired = await image_worker._try_acquire_worker_lock()
+        assert acquired is connection
+        assert connection.committed is True
+        assert connection.closed is False
+        assert "pg_try_advisory_lock" in connection.statements[0]
+
+    asyncio.run(scenario())
+
+
+def test_worker_singleton_lock_rejects_non_postgres_and_closes_connection(monkeypatch):
+    import asyncio
+    from app import image_worker
+
+    class FakeConnection:
+        dialect = SimpleNamespace(name="sqlite")
+        closed = False
+        async def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+
+    class FakeEngine:
+        async def connect(self):
+            return connection
+
+    monkeypatch.setattr(image_worker, "engine", FakeEngine())
+
+    async def scenario():
+        with pytest.raises(RuntimeError, match="requires_postgresql"):
+            await image_worker._try_acquire_worker_lock()
+        assert connection.closed is True
+
+    asyncio.run(scenario())
+
