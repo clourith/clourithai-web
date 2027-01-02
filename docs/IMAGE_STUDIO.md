@@ -33,3 +33,17 @@ The current VPS has 8 CPU cores, about 24 GB RAM and no NVIDIA GPU. Therefore:
 4. Implement owner-scoped jobs and private output storage.
 5. Add the Image Studio UI and admin model catalogue.
 6. Run security, concurrency and resource-limit tests before enabling generation.
+
+## CPU runtime decision (January 2027)
+The upstream ComfyUI installation documentation explicitly supports CPU-only execution with the `--cpu` flag, and its system requirements describe CPU execution as slower. This confirms that a no-GPU prototype is technically supported, but does not guarantee acceptable latency on this VPS.
+
+- Reference: https://docs.comfy.org/installation/system_requirements
+- Reference: https://github.com/Comfy-Org/ComfyUI/blob/master/docs/installation.md
+- Initial model candidate: Stable Diffusion v1.5, 512×512, subject to an administrator reviewing the exact checkpoint, its source, checksum and CreativeML OpenRAIL-M terms before download.
+- Model card: https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5
+
+### Container policy
+Do not depend on an unverified third-party ComfyUI image tag. Build a reproducible CPU image from the upstream ComfyUI source at a pinned commit, with CPU-only PyTorch dependencies, non-root runtime, read-only application filesystem where practical, and a dedicated writable model/output volume. Pin and scan the base image and Python dependencies. Keep the service on the private staging network only; do not publish port 8188 through Coolify or Traefik.
+
+### CPU acceptance test
+Before enabling generation, benchmark one 512×512 image with one worker and bounded steps. Record peak RAM, elapsed time, CPU utilization and output validity. Reject the deployment if it starves Ollama, the API, or n8n, or exceeds configured memory/time limits. The benchmark must run in staging, not production.
