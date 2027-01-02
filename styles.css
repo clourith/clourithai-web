@@ -2787,3 +2787,6 @@ footer span {
 }
 .image-job-card .secondary-action { width: fit-content; }
 #imageModelSelect { width: 100%; margin: 8px 0 16px; }
+
+.image-job-progress { width: 100%; height: 6px; overflow: hidden; border-radius: 999px; background: rgba(148, 163, 184, .18); }
+.image-job-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3978ff, #9b6cff); transition: width .25s ease; }
