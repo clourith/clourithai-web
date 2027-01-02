@@ -52,6 +52,7 @@
         <a class="nav-item" href="#" data-view="research"><span class="nav-icon">⌕</span> Investigación web</a>
         <a class="nav-item" href="#" data-view="code"><span class="nav-icon">⌘</span> Code Studio</a>
         <a class="nav-item" href="#" data-view="files"><span class="nav-icon">▤</span> Archivos</a>
+        <a class="nav-item" href="#" data-view="images"><span class="nav-icon">✧</span> Estudio de imágenes</a>
         <a class="nav-item" href="#" data-view="automations"><span class="nav-icon">⟳</span> Automatizaciones</a>
         <a class="nav-item hidden" href="#" id="adminNav" data-view="admin"><span class="nav-icon">⚙</span> Administración</a>
       </nav>
@@ -521,6 +522,37 @@
         <p class="module-note">La instalación de agentes permanece desactivada hasta completar revisión de licencia, dependencias, actividad, permisos, requisitos y aislamiento. Solo el administrador podrá instalar o eliminar agentes aprobados.</p>
       </section>
 
+
+      <section class="module-view hidden" id="imagesView">
+        <div class="module-header">
+          <div><div class="eyebrow">IMAGE STUDIO · GENERACIÓN LOCAL</div><h2>Estudio de imágenes</h2><p>Crea imágenes con modelos abiertos alojados en tu propia infraestructura.</p></div>
+          <button class="secondary-action" id="refreshImageStudio" type="button">↻ Comprobar motor</button>
+        </div>
+        <div class="panel-card module-panel image-studio-status" aria-live="polite">
+          <div class="panel-title"><h3>Estado del motor local</h3><span class="service-status not_configured" id="imageBackendState">Comprobando…</span></div>
+          <p id="imageBackendMessage" class="module-note">Consultando la conexión privada con ComfyUI.</p>
+          <div class="image-studio-grid">
+            <div><b>Proveedor</b><span id="imageBackendProvider">ComfyUI</span></div>
+            <div><b>Generación</b><span id="imageGenerationAvailability">Pendiente de configurar</span></div>
+            <div><b>Privacidad</b><span>Motor previsto en red interna</span></div>
+          </div>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Crear una imagen</h3></div>
+          <label class="image-prompt-label" for="imagePrompt">Describe la imagen que quieres crear</label>
+          <textarea id="imagePrompt" rows="5" maxlength="4000" placeholder="Ej. Un paisaje fantástico al atardecer, estilo cinematográfico…" disabled></textarea>
+          <div class="image-studio-controls">
+            <label>Formato<select id="imageAspect" disabled><option value="1:1">Cuadrado · 1:1</option><option value="3:2">Horizontal · 3:2</option><option value="2:3">Vertical · 2:3</option></select></label>
+            <label>Calidad<select id="imageQuality" disabled><option value="standard">Estándar · 512 px</option></select></label>
+            <button class="primary-action" id="generateImageButton" type="button" disabled>Generar imagen</button>
+          </div>
+          <p class="form-feedback" id="imageGenerationFeedback">La generación se activará cuando el administrador instale y valide el modelo local y el flujo de trabajo. No se enviará tu prompt a servicios externos.</p>
+        </div>
+        <div class="panel-card module-panel">
+          <div class="panel-title"><h3>Tus creaciones</h3></div>
+          <div class="empty-state" id="imageGalleryEmpty">Todavía no hay imágenes generadas.</div>
+        </div>
+      </section>
 
       <section class="module-view hidden" id="filesView">
         <div class="module-header">
