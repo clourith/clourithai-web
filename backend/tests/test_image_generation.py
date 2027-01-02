@@ -93,10 +93,39 @@ def test_image_status_reports_comfyui_health_without_exposing_internal_url(monke
         assert body["queue_running"] == 0
         assert body["queue_pending"] == 0
         assert body["generation_enabled"] is False
+        assert body["worker_enabled"] is False
         assert "comfyui:8188" not in response.text
     finally:
         core.app.dependency_overrides.clear()
 
+
+def test_image_status_enables_generation_only_when_worker_and_queue_are_ready(monkeypatch):
+    class Response:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): return None
+        def json(self): return self.payload
+    class Client:
+        def __init__(self, *args, **kwargs): self.closed = False
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): self.closed = True; return False
+        async def get(self, url):
+            assert not self.closed
+            if url.endswith('/system_stats'): return Response({'system': {}})
+            return Response({'queue_running': [], 'queue_pending': []})
+    _authenticated_user()
+    monkeypatch.setattr(images.settings, 'image_backend_url', 'http://comfyui:8188')
+    monkeypatch.setattr(images.httpx, 'AsyncClient', Client)
+    monkeypatch.setenv('IMAGE_WORKER_ENABLED', 'true')
+    try:
+        response = TestClient(core.app).get('/api/v1/images/status')
+        assert response.status_code == 200
+        assert response.json()['worker_enabled'] is True
+        assert response.json()['generation_enabled'] is True
+        monkeypatch.setenv('IMAGE_WORKER_ENABLED', 'false')
+        response = TestClient(core.app).get('/api/v1/images/status')
+        assert response.json()['generation_enabled'] is False
+    finally:
+        core.app.dependency_overrides.clear()
 
 def test_image_status_never_reports_busy_or_unknown_queue_as_idle(monkeypatch):
     class Response:
