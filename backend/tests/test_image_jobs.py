@@ -368,3 +368,54 @@ def test_image_model_source_url_accepts_canonical_huggingface_model_page():
         source_url="https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",
     )
     assert model.source_url == "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"
+
+
+def test_checkpoint_is_preserved_if_response_fails_after_database_commit(image_api, tmp_path, monkeypatch):
+    import asyncio
+    import hashlib
+
+    client, sessions = image_api
+    admin_id = "image-admin"
+    model_id = str(uuid4())
+    checkpoint = _minimal_safetensors()
+    digest = hashlib.sha256(checkpoint).hexdigest()
+
+    async def seed_admin_model():
+        async with sessions() as db:
+            db.add(User(
+                id=admin_id, username="image-admin", username_normalized="image-admin",
+                password_hash="not-used", role="admin", is_active=True,
+            ))
+            db.add(ImageModel(
+                id=model_id, slug=f"post-commit-{model_id[:8]}", display_name="Post-commit test",
+                checkpoint_file="post-commit.safetensors", sha256=digest,
+                license_id="test-license", status="pending_review", enabled=False,
+            ))
+            await db.commit()
+
+    asyncio.run(seed_admin_model())
+    core.app.dependency_overrides[image_jobs.get_current_user] = (
+        lambda: SimpleNamespace(id=admin_id, role="admin", is_active=True)
+    )
+    model_dir = tmp_path / "models"
+    monkeypatch.setenv("IMAGE_MODELS_DIR", str(model_dir))
+
+    def fail_response(_model):
+        raise RuntimeError("simulated response serialization failure")
+
+    monkeypatch.setattr(image_jobs, "_model_response", fail_response)
+    response = client.post(
+        f"/api/v1/images/admin/models/{model_id}/upload",
+        files={"checkpoint": ("post-commit.safetensors", checkpoint, "application/octet-stream")},
+    )
+    assert response.status_code == 500
+    assert (model_dir / "post-commit.safetensors").is_file()
+
+    async def check_committed_state():
+        async with sessions() as db:
+            model = await db.get(ImageModel, model_id)
+            assert model.installed_at is not None
+            assert model.status == "pending_review"
+            assert model.enabled is False
+
+    asyncio.run(check_committed_state())
