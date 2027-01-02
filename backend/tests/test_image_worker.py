@@ -54,6 +54,7 @@ def test_workflow_is_server_owned_and_limits_to_one_image():
     assert workflow["3"]["inputs"]["seed"] == 123
     assert workflow["3"]["inputs"]["denoise"] == 1.0
     assert workflow["6"]["inputs"]["text"] == job.prompt
+    assert workflow["7"]["inputs"]["text"] == job.negative_prompt
     with pytest.raises(ValueError, match="unsafe"):
         build_server_workflow(job, "../../outside.safetensors")
 
