@@ -10,12 +10,29 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
 
 from app.auth import get_current_user
 from app.config import settings
+from app.db import engine
 
 
 router = APIRouter(prefix="/api/v1/images", tags=["image-generation"])
+
+
+async def _image_worker_lock_held() -> bool:
+    """Check the worker's PostgreSQL session advisory lock, not just its env flag."""
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                "WHERE locktype = 'advisory' AND classid = 0 "
+                "AND objid = 731904221 AND objsubid = 1 AND granted)"
+            ))
+            return bool(result.scalar())
+    except Exception:
+        # Fail closed when worker liveness cannot be confirmed.
+        return False
 
 
 def _private_comfyui_url(value: str):
@@ -91,6 +108,9 @@ async def image_generation_status(_user=Depends(get_current_user)):
             # Engine health and queue observability are separate; an unavailable
             # queue endpoint must never be reported as idle.
             pass
+        worker_enabled = os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+        worker_running = await _image_worker_lock_held() if worker_enabled else False
+        generation_enabled = worker_enabled and worker_running and queue_state in {"idle", "busy"}
         return {
             "provider": "comfyui",
             "configured": True,
@@ -99,9 +119,14 @@ async def image_generation_status(_user=Depends(get_current_user)):
             "queue_state": queue_state,
             "queue_running": queue_running,
             "queue_pending": queue_pending,
-            "worker_enabled": os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"},
-            "generation_enabled": os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"} and queue_state in {"idle", "busy"},
-            "message": "Motor local y worker disponibles." if os.getenv("IMAGE_WORKER_ENABLED", "false").strip().lower() in {"1", "true", "yes"} and queue_state in {"idle", "busy"} else "Motor local conectado; el worker sigue desactivado o no se puede consultar la cola.",
+            "worker_enabled": worker_enabled,
+            "worker_running": worker_running,
+            "generation_enabled": generation_enabled,
+            "message": (
+                "Motor local y worker disponibles."
+                if generation_enabled
+                else "Motor local conectado; el worker no está operativo o no se puede consultar la cola."
+            ),
         }
     except (httpx.HTTPError, ValueError):
         return {
