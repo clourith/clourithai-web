@@ -87,3 +87,19 @@ def test_conversation_history_is_private_and_bounded(monkeypatch, tmp_path):
     finally:
         core.app.dependency_overrides.clear()
         asyncio.run(engine.dispose())
+
+
+def test_chat_system_prompt_keeps_clourithai_identity_without_tools():
+    prompt = core.build_clourithai_system_prompt()
+    assert "Eres ClourithAI" in prompt
+    assert "no te presentes como si fueras ese modelo" in prompt
+    assert "no inventes herramientas" in prompt
+    assert "Coolify" not in prompt
+
+
+def test_chat_system_prompt_adds_guarded_coolify_instructions_when_tools_exist():
+    prompt = core.build_clourithai_system_prompt(has_tools=True)
+    assert "Eres ClourithAI" in prompt
+    assert "coolify_create_action_proposal" in prompt
+    assert "no ejecuta la acción" in prompt
+    assert "no confiables" in prompt
