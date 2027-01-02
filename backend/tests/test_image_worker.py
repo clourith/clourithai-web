@@ -11,6 +11,7 @@ from PIL import Image
 
 from app.image_worker import (
     _private_output_path,
+    _write_private_output,
     _validate_png,
     build_server_workflow,
     checkpoint_path,
@@ -330,3 +331,25 @@ def test_worker_heartbeat_updates_timestamp_when_progress_is_unchanged(tmp_path)
         await engine.dispose()
 
     asyncio.run(scenario())
+
+def test_private_output_writer_is_atomic_owner_scoped_and_no_clobbering(tmp_path):
+    owner_id, job_id = str(uuid4()), str(uuid4())
+    payload = b"validated-png-payload"
+    key = _write_private_output(tmp_path, owner_id, job_id, payload)
+    target = tmp_path / key
+    assert key == f"images/{owner_id}/{job_id}.png"
+    assert target.read_bytes() == payload
+    assert target.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(ValueError, match="conflict"):
+        _write_private_output(tmp_path, owner_id, job_id, b"replacement")
+    assert target.read_bytes() == payload
+
+def test_private_output_writer_rejects_symlinked_owner_directory(tmp_path):
+    owner_id, job_id = str(uuid4()), str(uuid4())
+    outside = tmp_path.parent / f"outside-{uuid4()}"
+    outside.mkdir()
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / owner_id).symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        _write_private_output(tmp_path, owner_id, job_id, b"payload")
+    assert list(outside.iterdir()) == []
