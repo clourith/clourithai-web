@@ -53,11 +53,14 @@ def test_image_status_rejects_non_private_backend_urls(monkeypatch):
 
 def test_image_status_reports_comfyui_health_without_exposing_internal_url(monkeypatch):
     class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
         def raise_for_status(self):
             return None
 
         def json(self):
-            return {"system": {"ram_total": 123}}
+            return self.payload
 
     class Client:
         def __init__(self, *args, **kwargs):
@@ -70,8 +73,10 @@ def test_image_status_reports_comfyui_health_without_exposing_internal_url(monke
             return False
 
         async def get(self, url):
-            assert url == "http://comfyui:8188/system_stats"
-            return Response()
+            if url == "http://comfyui:8188/system_stats":
+                return Response({"system": {"ram_total": 123}})
+            assert url == "http://comfyui:8188/queue"
+            return Response({"queue_running": [], "queue_pending": []})
 
     _authenticated_user()
     monkeypatch.setattr(images.settings, "image_backend_url", "http://comfyui:8188")
@@ -82,6 +87,9 @@ def test_image_status_reports_comfyui_health_without_exposing_internal_url(monke
         body = response.json()
         assert body["state"] == "ready"
         assert body["available"] is True
+        assert body["queue_state"] == "idle"
+        assert body["queue_running"] == 0
+        assert body["queue_pending"] == 0
         assert body["generation_enabled"] is False
         assert "comfyui:8188" not in response.text
     finally:
