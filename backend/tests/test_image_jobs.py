@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
-from types import SimpleNamespace\nfrom uuid import uuid4
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
