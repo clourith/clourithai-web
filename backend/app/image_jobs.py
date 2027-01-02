@@ -112,7 +112,7 @@ def _validate_safetensors_file(path: Path) -> None:
         dtype = tensor.get("dtype")
         shape = tensor.get("shape")
         offsets = tensor.get("data_offsets")
-        if dtype not in _SAFETENSORS_DTYPE_BYTES or not isinstance(shape, list) or not isinstance(offsets, list) or len(offsets) != 2:
+        if not isinstance(dtype, str) or dtype not in _SAFETENSORS_DTYPE_BYTES or not isinstance(shape, list) or not isinstance(offsets, list) or len(offsets) != 2:
             raise ValueError("invalid_safetensors_tensor")
         if any(not isinstance(dim, int) or isinstance(dim, bool) or dim < 0 for dim in shape):
             raise ValueError("invalid_safetensors_shape")
