@@ -1703,7 +1703,7 @@ async function loadImageStudioStatus() {
         // Never enable generation based on backend reachability alone. The server
         // must explicitly expose a reviewed, enabled generation workflow.
         const enabled = data.generation_enabled === true;
-        [prompt, aspect, quality, generate].forEach(control => { if (control) control.disabled = !enabled; });
+        [prompt, aspect, quality, generate, document.getElementById('imageModelSelect')].forEach(control => { if (control) control.disabled = !enabled; });
     } catch (error) {
         state.textContent = 'No se pudo comprobar';
         state.className = 'service-status unavailable';
@@ -1971,6 +1971,10 @@ document.getElementById('refreshImageModels')?.addEventListener('click', loadIma
 document.getElementById('refreshImageStudio')?.addEventListener('click', loadImageStudioStatus);
 
 function showWorkspaceView(view) {
+    if (view !== 'images' && imageStudioRefreshTimer) {
+        clearTimeout(imageStudioRefreshTimer);
+        imageStudioRefreshTimer = null;
+    }
     if (view !== 'automations' && automationRefreshTimer) {
         clearTimeout(automationRefreshTimer);
         automationRefreshTimer = null;
