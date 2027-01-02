@@ -319,7 +319,7 @@ async def download_image_job_result(
         result_id = str(UUID(job.id))
     except ValueError:
         raise HTTPException(status_code=404, detail="Image result not found")
-    expected_key = f"images/{owner_id}/{result_id}.png"
+    expected_key = f"images/{user.id}/{result_id}.png"
     if job.output_storage_key != expected_key:
         raise HTTPException(status_code=404, detail="Image result not found")
     root = Path(settings.file_storage_path).resolve()
