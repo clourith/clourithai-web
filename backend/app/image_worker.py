@@ -298,6 +298,7 @@ def _write_private_output(storage_root: str | Path, owner_id: str, job_id: str, 
     root_fd = os.open(root, dflags)
     images_fd = owner_fd = temp_fd = None
     temp_name, target_name = f".{job}.{uuid4().hex}.tmp", f"{job}.png"
+    published = False
     try:
         try: os.mkdir("images", mode=0o700, dir_fd=root_fd)
         except FileExistsError: pass
@@ -314,11 +315,20 @@ def _write_private_output(storage_root: str | Path, owner_id: str, job_id: str, 
         os.fsync(temp_fd)
         os.close(temp_fd); temp_fd = None
         os.link(temp_name, target_name, src_dir_fd=owner_fd, dst_dir_fd=owner_fd, follow_symlinks=False)
+        published = True
         os.unlink(temp_name, dir_fd=owner_fd)
         os.fsync(owner_fd)
         return f"images/{owner}/{target_name}"
     except FileExistsError as exc:
         raise ValueError("output_path_conflict") from exc
+    except BaseException:
+        if published and owner_fd is not None:
+            try:
+                os.unlink(target_name, dir_fd=owner_fd)
+                os.fsync(owner_fd)
+            except OSError:
+                logger.exception("Could not roll back unpublished image output %s", target_name)
+        raise
     finally:
         if temp_fd is not None: os.close(temp_fd)
         if owner_fd is not None:
