@@ -191,6 +191,8 @@ def _job_response(job: ImageJob) -> dict:
         "progress_stage": job.progress_stage,
         "cancel_requested": job.cancel_requested,
         "created_at": job.created_at.isoformat() if job.created_at else None,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "updated_at": job.updated_at.isoformat() if job.updated_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         "has_output": bool(job.output_storage_key),
         "error_code": job.error_code,
