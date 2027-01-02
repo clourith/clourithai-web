@@ -42,6 +42,14 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  image-models-init:
+    image: busybox:1.37.0
+    command: ["sh", "-c", "mkdir -p /data/clourithai/image-models && chown 10001:10001 /data/clourithai/image-models && chmod 0755 /data/clourithai/image-models"]
+    user: "0:0"
+    volumes:
+      - image_models:/data/clourithai/image-models
+    restart: "no"
+
   core:
     build:
       context: ./backend
@@ -86,6 +94,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      image-models-init:
+        condition: service_completed_successfully
       voice-worker:
         condition: service_started
     networks:
@@ -114,6 +124,9 @@ services:
     mem_limit: 8g
     volumes:
       - image_models:/opt/ComfyUI/models/checkpoints:ro
+    depends_on:
+      image-models-init:
+        condition: service_completed_successfully
     networks:
       - image_internal
     healthcheck:
@@ -147,6 +160,8 @@ services:
       postgres:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      image-models-init:
         condition: service_completed_successfully
       comfyui:
         condition: service_healthy
