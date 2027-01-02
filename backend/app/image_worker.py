@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
 import os
 import re
@@ -19,6 +20,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
 from app.db import ImageJob, ImageModel, ModelAccessGrant, SessionLocal, User
 
@@ -170,9 +172,13 @@ async def _is_cancel_requested(job_id: str, session_factory=SessionLocal) -> boo
 def _validate_png(data: bytes, width: int, height: int) -> None:
     if len(data) < 24 or len(data) > MAX_OUTPUT_BYTES or not data.startswith(PNG_SIGNATURE):
         raise ValueError("invalid_png_output")
-    actual_width, actual_height = struct.unpack(">II", data[16:24])
-    if (actual_width, actual_height) != (width, height):
-        raise ValueError("unexpected_png_dimensions")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != "PNG" or image.size != (width, height):
+                raise ValueError("unexpected_png_dimensions")
+            image.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+        raise ValueError("invalid_png_output") from exc
 
 
 def _private_output_path(storage_root: str | Path, owner_id: str, job_id: str) -> tuple[Path, str]:
