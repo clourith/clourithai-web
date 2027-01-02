@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from starlette.requests import Request
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.main as core
-from app.db import Base, Conversation, Message
+from app.db import Base, Conversation, Message, User
 
 
 def test_login_session_csrf_and_logout(monkeypatch, tmp_path):
@@ -572,3 +573,33 @@ def test_core_ollama_inventory_rejects_oversized_and_malformed_payloads():
 
     with pytest.raises(ValueError):
         asyncio.run(read(b'{"models":[]}' + b" " * 2_000_001))
+
+
+
+def test_bootstrap_admin_uses_base64_encoded_argon_hash(monkeypatch, tmp_path):
+    import asyncio
+    from argon2 import PasswordHasher
+    from sqlalchemy import select
+    from app.auth import bootstrap_first_admin
+    from app.config import settings
+
+    expected_hash = PasswordHasher().hash("test-password-from-b64")
+    encoded_hash = base64.b64encode(expected_hash.encode("utf-8")).decode("ascii")
+    monkeypatch.setattr(settings, "admin_password_hash", "not-the-hash")
+    monkeypatch.setattr(settings, "admin_password_hash_b64", encoded_hash)
+    monkeypatch.setattr(settings, "bootstrap_admin_username", "admin-b64")
+    monkeypatch.setattr(settings, "auth_pepper", "test-pepper")
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'bootstrap-b64.db'}")
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def verify():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        await bootstrap_first_admin(session_factory=sessions)
+        async with sessions() as db:
+            user = (await db.execute(select(User).where(User.username == "admin-b64"))).scalar_one()
+            assert user.password_hash == expected_hash
+        await engine.dispose()
+
+    asyncio.run(verify())
